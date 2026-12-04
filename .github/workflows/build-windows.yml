@@ -85,7 +85,14 @@ jobs:
       - if: github.event_name == 'release'
         run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe --clobber
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-      - name: Release erstellen (bei Tag v*)
+      - name: Release erstellen oder Installer anhaengen (bei Tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "${{ github.ref_name }}" Output/SparkAuslesen-Setup.exe --title "Spark Auslesen ${{ github.ref_name }}" --notes-file RELEASE_NOTES.md --verify-tag
+        run: |
+          gh release view "${{ github.ref_name }}" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "${{ github.ref_name }}" Output/SparkAuslesen-Setup.exe --clobber
+          } else {
+            gh release create "${{ github.ref_name }}" Output/SparkAuslesen-Setup.exe --title "Spark Auslesen ${{ github.ref_name }}" --notes-file RELEASE_NOTES.md --verify-tag
+          }
+          $global:LASTEXITCODE = 0
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
