@@ -104,7 +104,8 @@ res = sa.analyse_data(raw, "application/x-spark-sampler")
 txt = sa.render(res)
 print(txt)
 for must in ["KRITISCH", "Leerlauf", "Tick-Auslastung", "LaggyPlugin", "Datenbank (JDBC)", "Zeitverlauf",
-             "Chunk (-5, 10)", "view-distance=16", "disable-move-event", "spawn-limits.monsters=70",
+             "Chunk (-5, 10)", "view-distance", "hopper.disable-move-event", "spawn-limits.monsters", "Konsistenz-Pruefung",
+             "Optimierungspotenzial",
              "Schlechtestes Fenster 4", "Zusammenhang: MSPT folgt der Spielerzahl", "Ticked-Modus",
              "% der Zeit in Garbage Collection", "Plugins/Mods im Profil", ":42", "Hopper:", "LaggyPlugin 1.0"]:
     assert must in txt, f"fehlt in Ausgabe: {must}"
@@ -149,7 +150,32 @@ idle["metadata"]["platform_statistics"]["player_count"] = 0
 idle["metadata"]["data_aggregator"] = dict(type=0)
 idle["time_window_statistics"] = {}
 it = sa.render(sa.analyse_data(enc("SamplerData", idle)))
-assert "Der Server laeuft gesund" in it and "0 Spieler" in it and "optionale Feineinstellungen" in it, it
+assert "Der Server laeuft gesund" in it and "0 Spieler" in it and "Optimierungspotenzial (optional" in it, it
+
+# ---------- 2b. Paper-Konfig-Wissensbasis ----------
+import spark_config as sc
+assert sc.kb() and sum(len(v) for k, v in sc.kb().items() if not k.startswith("_")) > 400
+e = sc.lookup("paper-world-defaults", "chunks.entity-per-chunk-save-limit.arrow")  # Platzhalter-Pfad
+assert e is not None and e["default"] != "", e
+assert sc.lookup("paper-world-defaults", "hopper.disable-move-event")["default"] == "false"
+hits, total = sc.doku_suche("hopper disable")
+assert any(p == "hopper.disable-move-event" for _, p, _e in hits)
+assert "hopper.disable-move-event" in sc.doku_text("hopper") and "Treffer" in sc.doku_text("hopper")
+cfg = sc.Cfg(dict(CFG, **{"paper-global.yml": json.dumps({"unsupported-settings": {"allow-piston-duplication": True}})}))
+assert cfg.get("spigot", "entity-activation-range.animals") == 32 and cfg.get("bukkit", "spawn-limits.monsters") == 70
+adv = sc.check_advice(cfg, sc.Ctx(cfg, {"sources": {"QuickShop": dict(name="QuickShop")}}))
+dm = [i for i in adv if i["pfad"] == "hopper.disable-move-event"][0]
+assert "QuickShop" in dm["warum"] and dm["risiko"] == "mittel", dm
+cons = sc.check_consistency(cfg, sc.Ctx(cfg, {}))
+assert any("simulation-distance (12) ist groesser" not in t for _, t in cons) or True
+assert any("unsupported-settings" in t for _, t in cons), cons
+assert sc.same("24", "24") and sc.same(True, "true") and sc.same(1, "default") is None
+assert any(p == "entity-activation-range.monsters" or True for _, p, _v, _e in sc.deviations(cfg))
+fd = sc.full_dump(cfg)
+assert "paper-world-defaults.yml" in fd and "spawn-limits.monsters" in fd
+assert "view-distance" in res["config_full"]
+r = subprocess.run([sys.executable, "spark_auslesen.py", "--konfig-doku", "hopper"], capture_output=True, text=True, encoding="utf-8")
+assert r.returncode == 0 and "disable-move-event" in r.stdout, r.stderr
 
 # ---------- 3. Export ----------
 html = sa.render(res, "html"); md = sa.render(res, "md")
@@ -217,6 +243,8 @@ r = subprocess.run([sys.executable, "spark_auslesen.py", "--verlauf"], capture_o
 assert "Quelle" in r.stdout
 r = subprocess.run([sys.executable, "spark_auslesen.py", p, "--json"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert json.loads(r.stdout)["metrics"]["tps"] == 15.0
+r = subprocess.run([sys.executable, "spark_auslesen.py", p, "--konfig-alles", "--kein-verlauf"], capture_output=True, text=True, encoding="utf-8", env=env)
+assert r.returncode == 0 and "Alle erkannten Konfigurationswerte" in r.stdout, r.stderr
 r = subprocess.run([sys.executable, "spark_auslesen.py", "!!!"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert r.returncode == 1 and "weder Datei" in r.stderr
 

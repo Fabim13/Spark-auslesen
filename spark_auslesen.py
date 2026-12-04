@@ -26,6 +26,8 @@ import urllib.request
 import zipfile
 from collections import Counter, defaultdict
 
+import spark_config
+
 USERCONTENT = "https://spark-usercontent.lucko.me/"
 UA = {"User-Agent": "spark-auslesen/2.0"}
 
@@ -681,54 +683,6 @@ def _is(val):
     return lambda v: str(v).lower() == str(val).lower()
 
 
-# (Dateimuster, Pfad-Regex, Pruefung, Meldung)
-CFG_RULES = [
-    (r"server\.properties", r"^view-distance$", _gt(10),
-     "view-distance={v} - 8 bis 10 spart viel CPU und Bandbreite (server.properties)."),
-    (r"server\.properties", r"^simulation-distance$", _gt(8),
-     "simulation-distance={v} - 5 bis 8 reicht meist (server.properties)."),
-    (r"bukkit", r"spawn-limits\.monsters$", _gt(50), "bukkit.yml spawn-limits.monsters={v} -> 20 bis 40."),
-    (r"bukkit", r"spawn-limits\.animals$", _gt(15), "bukkit.yml spawn-limits.animals={v} -> 5 bis 10."),
-    (r"bukkit", r"spawn-limits\.water-animals$", _gt(10), "bukkit.yml spawn-limits.water-animals={v} -> 3 bis 5."),
-    (r"bukkit", r"spawn-limits\.ambient$", _gt(5), "bukkit.yml spawn-limits.ambient={v} -> 1."),
-    (r"bukkit", r"ticks-per\.monster-spawns$", lambda v: _num(v) == 1,
-     "bukkit.yml ticks-per.monster-spawns=1 -> 5 bis 10 senkt Spawn-Last deutlich."),
-    (r"spigot", r"entity-activation-range\.animals$", _gt(16),
-     "spigot.yml entity-activation-range.animals={v} -> 16 oder weniger."),
-    (r"spigot", r"entity-activation-range\.monsters$", _gt(24),
-     "spigot.yml entity-activation-range.monsters={v} -> 24 oder weniger."),
-    (r"spigot", r"entity-activation-range\.misc$", _gt(8), "spigot.yml entity-activation-range.misc={v} -> 8."),
-    (r"spigot", r"mob-spawn-range$", _gt(6), "spigot.yml mob-spawn-range={v} -> 4 bis 6."),
-    (r"spigot", r"merge-radius\.item$", lambda v: _num(v) is not None and _num(v) < 2.5,
-     "spigot.yml merge-radius.item={v} -> 2.5 oder mehr (weniger Item-Entities)."),
-    (r"paper", r"max-auto-save-chunks-per-tick$", _gt(24),
-     "paper max-auto-save-chunks-per-tick={v} -> 8 bis 24 vermeidet Lagspitzen beim Speichern."),
-    (r"paper", r"hopper\.disable-move-event$", _is(False),
-     "paper hopper.disable-move-event=false -> true, wenn kein Plugin das Event braucht (spart Hopper-Last)."),
-    (r"paper", r"optimize-explosions$", _is(False), "paper optimize-explosions=false -> true."),
-    (r"paper", r"per-player-mob-spawns$", _is(False), "paper per-player-mob-spawns=false -> true (faireres Spawnen)."),
-    (r"paper", r"mob-spawner-tick-rate$", lambda v: _num(v) == 1, "paper mob-spawner-tick-rate=1 -> 2."),
-    (r"paper", r"keep-spawn-loaded(-range)?$", lambda v: v is True or (_num(v) or 0) > 0,
-     "Spawn-Chunks bleiben geladen (keep-spawn-loaded) - bei vielen Welten abschalten."),]
-
-
-def check_config(cfg):
-    out, seen = [], set()
-    for fname, raw in cfg.items():
-        try:
-            data = json.loads(raw)
-        except Exception:
-            continue
-        for path, val in _flatten(data):
-            for fpat, ppat, test, msg in CFG_RULES:
-                if re.search(fpat, fname, re.I) and re.search(ppat, path) and test(val):
-                    m = msg.format(v=val)
-                    if m not in seen:
-                        seen.add(m)
-                        out.append(m)
-    return out
-
-
 # ===========================================================================
 # 8. Regeln fuer bekannte Problemmuster
 # ===========================================================================
@@ -893,19 +847,10 @@ def analyse_platform(md, rep, m, tips):
     return plat, ps
 
 
-def config_section(md, rep, tips, healthy):
-    cfg_tips = check_config(md.get("server_configurations") or {})
-    if not cfg_tips:
-        return
-    if healthy:
-        c = rep.section("Konfiguration (optionale Feineinstellungen - der Server ist gesund)")
-        for t in cfg_tips:
-            c.append(("TEXT", "  " + t))
-    else:
-        c = rep.section("Konfiguration (konkrete Werte)")
-        for t in cfg_tips:
-            c.append(("TIP", t))
-            tips.append(t)
+def config_section(md, rep, tips, healthy, window_stats=None):
+    """Konfigurations-Analyse (Paper/Spigot/Bukkit/server.properties) - siehe spark_config.py."""
+    full, _ = spark_config.analyse_config(md, rep, tips, healthy, window_stats)
+    return full
 
 
 def analyse_sampler_settings(md, dur, rep, sd):
@@ -1173,7 +1118,8 @@ def analyse(sd, opts=None):
     analyse_sampler_settings(md, dur, rep, sd)
     mt = analyse_profile(sd, rep, m, tips)
     analyse_timeline(sd, md, rep, m, tips, mt)
-    config_section(md, rep, tips, healthy=not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45)
+    healthy = not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45
+    cfg_full = config_section(md, rep, tips, healthy, sd.get("time_window_statistics"))
     plugin_section(md, rep, m.get("sources"))
     if opts.get("updates"):
         n2 = []
@@ -1192,7 +1138,7 @@ def analyse(sd, opts=None):
     plat = md.get("platform_metadata") or {}
     info = {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip(), "dauer_s": dur}
     return {"typ": "sampler", "report": rep, "metrics": m, "info": info, "tips": tips,
-            "head": head_lines(md, dur)}
+            "head": head_lines(md, dur), "config_full": cfg_full}
 
 
 def analyse_health(hd, opts=None):
@@ -1337,7 +1283,12 @@ def main():
     ap.add_argument("--updates", action="store_true", help="Plugin-Updates via Modrinth pruefen (Internet)")
     ap.add_argument("--deobf", action="store_true", help="verschleierte Namen mit Mappings lesbar machen (Internet)")
     ap.add_argument("--kein-verlauf", action="store_true", help="Auswertung nicht im Verlauf speichern")
+    ap.add_argument("--konfig-alles", action="store_true", help="alle erkannten Konfigurationswerte mit Standard und Beschreibung")
+    ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.konfig_doku is not None:
+        print(spark_config.doku_text(a.konfig_doku))
+        return
     if a.verlauf:
         print(history_text())
         return
@@ -1354,6 +1305,9 @@ def main():
     res = compare(results[0][1], results[1][1]) if a.vergleich and len(results) == 2 else results[0][1]
     if a.vergleich and len(results) < 2:
         ap.error("--vergleich braucht zwei Profile")
+    if a.konfig_alles:
+        print(res.get("config_full") or "Keine Konfigurationsdaten im Profil.")
+        return
     if a.json:
         print(json.dumps({"info": res["info"], "metrics": res["metrics"], "tips": res["tips"]},
                          indent=2, ensure_ascii=False, default=str))

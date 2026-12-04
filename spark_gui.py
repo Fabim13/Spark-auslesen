@@ -6,6 +6,7 @@ import sys
 import webview
 
 import spark_auslesen as sa
+import spark_config
 
 VIEWER_URL = "https://spark.lucko.me/"
 
@@ -31,6 +32,8 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <button class="s" onclick="pick('in2')">…</button>
 <button class="s" onclick="cmp()">Vergleichen</button>
 <button class="s" onclick="hist()">Verlauf</button>
+<button class="s" onclick="cfgall()">Alle Konfig-Infos</button>
+<button class="s" onclick="doku()">Paper-Config-Doku (Suchwort im 1. Feld)</button>
 <button class="s" id="save" onclick="save()">Bericht speichern (HTML)</button>
 <label><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
 <label><input type="checkbox" id="deo"> Namen entschlüsseln</label>
@@ -45,6 +48,8 @@ async function wrap(p){go.disabled=true;out.textContent='Lade und werte aus …'
 function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,opts()))}
 function cur(){wrap(pywebview.api.analyze_viewer(opts()))}
 function cmp(){const a=$('in').value.trim(),b=$('in2').value.trim();if(a&&b)wrap(pywebview.api.compare(a,b,opts()));else show([['WARNUNG','Bitte beide Felder (vorher und nachher) füllen.']])}
+function cfgall(){wrap(pywebview.api.config_all())}
+function doku(){wrap(pywebview.api.config_doku($('in').value.trim()))}
 function hist(){wrap(pywebview.api.history())}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
 async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
@@ -102,6 +107,17 @@ class Api:
 
     def history(self):
         return classify("--- VERLAUF ---\n" + sa.history_text())
+
+    def config_all(self):
+        """Alle Konfigurationswerte des zuletzt ausgewerteten Profils mit Standard und Beschreibung."""
+        full = (self._last or {}).get("config_full")
+        if not full:
+            return classify("[WARNUNG] Erst ein Profil mit Konfigurationsdaten auswerten.")
+        return classify(full)
+
+    def config_doku(self, query=""):
+        """Durchsucht die eingebaute Paper-Konfigurations-Doku (alle Optionen, Standardwerte, Beschreibungen)."""
+        return classify("--- PAPER-KONFIGURATION: DOKU ---\n" + spark_config.doku_text(query))
 
     def save_report(self, path=None):
         if self._last is None:
@@ -197,6 +213,10 @@ def selftest(path, report):
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
             js("document.getElementById('in2').value=%s; cmp()" % json.dumps(path))
             res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
+            res["konfig_alles_ok"] = "Alle erkannten Konfigurationswerte" in api.config_all()[0][1] or any(
+                "Alle erkannten" in l[1] for l in api.config_all())
+            res["konfig_doku_ok"] = any("disable-move-event" in l[1] for l in api.config_doku("hopper"))
+            res["konfig_buttons_ok"] = all(js("typeof %s==='function'" % f) for f in ("cfgall", "doku"))
             js("hist()")
             res["verlauf_ok"] = "VERLAUF" in wait_out("VERLAUF")
             rp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.html")

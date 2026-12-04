@@ -13,7 +13,8 @@ Als Windows-App mit Installer und als Kommandozeilen-Tool.
 | Plugins/Mods | Last pro Plugin, Version/Autor, optional **Update-Prüfung** (Modrinth) |
 | Zeitverlauf | pro Zeitfenster TPS/MSPT/Spieler/Entities/Chunks, Lagspitzen, **Korrelationen**, Hotspots im schlechtesten Fenster |
 | Entity-Hotspots | Chunks mit den meisten Entities inkl. Blockkoordinaten |
-| Konfiguration | `server.properties`, `bukkit.yml`, `spigot.yml`, `paper-*.yml` → konkrete Soll-Werte |
+| Konfiguration | `server.properties`, `bukkit.yml`, `spigot.yml`, `paper-global/-world-defaults.yml` (+ Welt-Dateien): Konsistenz-Prüfung (simulation-distance ↔ mob-spawn-range/Despawn/Aktivierung, Auto-Save, Proxy/online-mode, unsupported-settings), Optimierungspotenzial mit Wirkung/Risiko (auch bei gesundem Server, plugin-bewusst), Abweichungen vom Standard, Platzhalter-Pfade |
+| Paper-Doku offline | `paper_config_kb.json`: ~500 Optionen mit Standardwert und Beschreibung (aus der PaperMC-Doku erzeugt, `tools/build_config_kb.py`). CLI: `--konfig-alles` (alle Werte des Profils), `--konfig-doku hopper` (Suche); GUI: Buttons „Alle Konfig-Infos“ und „Paper-Config-Doku“ |
 | Problemmuster | Datenbank/Datei/Netzwerk im Tick, WorldEdit, Reflection, Logging, synchrones Chunk-Laden, … |
 | Profil-Qualität | zu kurz, grobes Intervall, Ticked-/Allocation-/Lock-Modus |
 | Weitere Typen | **Heap-Summary** und **Health-Report** |
