@@ -100,6 +100,14 @@ Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_proto
 - **Einstiegspunkte:** Zeit je Event-Listener, Befehl und Scheduler-Task eines Plugins (statt nur „Plugin X braucht 12 %“).
 - **Normalzustand:** Ab 3 früheren Profilen wird verglichen, ob heute etwas vom üblichen Wert abweicht, und welche Plugins/Methoden **immer wieder** vorne liegen.
 
+## Versionen, Releases und Updates
+- **Jede Änderung auf `main` = neue Version.** Der Build vergibt `1.0.<Anzahl der Commits auf main>`, baut den Installer, veröffentlicht ihn
+  automatisch als **GitHub-Release** `v1.0.N` (mit Änderungsliste) und trägt die Version in Programm und Installer ein.
+- **Automatische Update-Prüfung:** Die App prüft beim Start und danach alle 24 Stunden das neueste Release. Gibt es eine neuere Version,
+  erscheint oben ein grüner Balken mit **„Update installieren“** (Download, Prüfsumme, stille Installation, Neustart). Ohne Klick wird nichts installiert.
+  Kommandozeile: `--version`, `--update-check`. Entwicklungsstände aus dem Quellcode (`dev`) fragen nicht nach Updates.
+- Der Download-Token (GitHub-Token) wird bei Weiterleitungen nie an andere Hosts geschickt.
+
 ## Grenzen
 - Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.
 - Update-Prüfung vergleicht Plugin-Namen mit Modrinth; nicht gelistete Plugins werden übersprungen.

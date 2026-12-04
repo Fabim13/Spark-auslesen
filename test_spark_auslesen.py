@@ -704,6 +704,43 @@ try:
 except (FileNotFoundError, _sp.CalledProcessError):
     print("TLS-Test uebersprungen (openssl fehlt)")
 
+# ---------- 8j. Programm-Update (Releases, Download, Pruefsumme) ----------
+import hashlib as _hl, spark_update as up
+assert up.parse("v1.0.12") == (1, 0, 12) and up.parse("v1.0.9") < up.parse("v1.0.10") and up.parse("dev") == ()
+INST = b"MZ" + os.urandom(3000)
+UPD = {"hits": [], "auth_seen": []}
+class UpH(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        UPD["hits"].append(self.path); UPD["auth_seen"].append((self.server.server_port, self.headers.get("Authorization")))
+        if self.path == "/redir":
+            self.send_response(302); self.send_header("Location", f"http://127.0.0.1:{usrv2.server_port}/file"); self.end_headers(); return
+        self.send_response(200); self.send_header("Content-Length", str(len(INST))); self.end_headers(); self.wfile.write(INST)
+usrv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), UpH); usrv2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), UpH)
+for s_ in (usrv, usrv2): threading.Thread(target=s_.serve_forever, daemon=True).start()
+asset = {"name": up.ASSET, "browser_download_url": f"http://127.0.0.1:{usrv.server_port}/file", "size": len(INST), "digest": "sha256:" + _hl.sha256(INST).hexdigest()}
+rel = lambda tag, assets=(asset,): (lambda path, token="", raw=False: {"tag_name": tag, "body": "Neu: X\nZweite Zeile", "assets": list(assets)})
+i1 = up.check(get=rel("v1.0.20"), cur="1.0.19"); assert i1["neu"] and i1["neueste"] == "v1.0.20"
+assert not up.check(get=rel("v1.0.20"), cur="1.0.20")["neu"] and not up.check(get=rel("v1.0.20"), cur="1.0.21")["neu"]
+assert not up.check(get=rel("v1.0.20"), cur="dev")["neu"]                       # Entwicklungsversion nie nerven
+assert not up.check(get=rel("v1.0.20", ()), cur="1.0.1")["neu"]                 # Release ohne Installer
+def nf(path, token="", raw=False): raise gh.GhError("nicht gefunden (privat? Token noetig): x")
+assert "Noch kein Release" in up.check(get=nf, cur="1.0.1")["fehler"]
+assert "verfuegbar" in up.status_text(i1)
+pth = up.download(asset, tempfile.mkdtemp()); assert open(pth, "rb").read() == INST
+for bad in (dict(asset, digest="sha256:" + "0" * 64), dict(asset, size=5)):
+    try:
+        up.download(bad, tempfile.mkdtemp()); assert False
+    except gh.GhError as e_:
+        assert "Pruefsumme" in str(e_) or "unvollstaendig" in str(e_)
+# Token wird bei Weiterleitung auf anderen Host (Port) entfernt
+UPD["auth_seen"].clear()
+up.download(dict(asset, url=f"http://127.0.0.1:{usrv.server_port}/redir", digest=""), tempfile.mkdtemp(), token="TOK")
+assert (usrv.server_port, "Bearer TOK") in UPD["auth_seen"] and all(a is None for p_, a in UPD["auth_seen"] if p_ == usrv2.server_port), UPD["auth_seen"]
+assert sa.main is not None
+r_ = subprocess.run([sys.executable, "spark_auslesen.py", "--version"], capture_output=True, text=True, encoding="utf-8", env=dict(os.environ))
+assert r_.returncode == 0 and "Version" in r_.stdout, r_.stderr
+
 # ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
 for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
     try:

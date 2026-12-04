@@ -2,7 +2,6 @@ name: Windows-Installer
 on:
   push:
     branches: [main, "claude/**"]
-    tags: ["v*"]
   workflow_dispatch:
   release:
     types: [published]
@@ -13,6 +12,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Version bestimmen (1.0.<Anzahl Commits>)
+        run: |
+          $n = git rev-list --count HEAD
+          $v = "1.0.$n"
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "__version__ = `"$v`"" | Out-File -FilePath version.py -Encoding ascii
+          "Version $v"
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: |
@@ -20,10 +27,10 @@ jobs:
           python test_spark_auslesen.py
       - run: |
           python -m pip install pyinstaller pywebview paramiko
-          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty spark_gui.py
+          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_update --hidden-import version spark_gui.py
       - run: |
           choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\spark_auslesen.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$env:VERSION" installer\spark_auslesen.iss
       - name: Installieren (silent)
         run: |
           Start-Process Output\SparkAuslesen-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\SparkTest','/TASKS=desktopicon,githubcheck' -Wait
@@ -85,14 +92,14 @@ jobs:
       - if: github.event_name == 'release'
         run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe --clobber
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-      - name: Release erstellen oder Installer anhaengen (bei Tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release veroeffentlichen (bei Push auf main)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
-          gh release view "${{ github.ref_name }}" 2>$null
+          gh release view "v$env:VERSION" 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "${{ github.ref_name }}" Output/SparkAuslesen-Setup.exe --clobber
+            gh release upload "v$env:VERSION" Output/SparkAuslesen-Setup.exe --clobber
           } else {
-            gh release create "${{ github.ref_name }}" Output/SparkAuslesen-Setup.exe --title "Spark Auslesen ${{ github.ref_name }}" --notes-file RELEASE_NOTES.md --verify-tag
+            gh release create "v$env:VERSION" Output/SparkAuslesen-Setup.exe --target "${{ github.sha }}" --title "Spark Auslesen $env:VERSION" --notes-file RELEASE_NOTES.md --generate-notes
           }
-          $global:LASTEXITCODE = 0
+          if ($LASTEXITCODE -ne 0) { throw "Release konnte nicht erstellt/aktualisiert werden" }
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }

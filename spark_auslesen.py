@@ -1728,6 +1728,8 @@ def main():
     ap.add_argument("--github-konto", metavar="NAMEN", help="GitHub-Konten (Komma-getrennt) speichern")
     ap.add_argument("--github-token", metavar="TOKEN", help="GitHub-Token (nur Lesezugriff) speichern, fuer private Repos")
     ap.add_argument("--log", metavar="DATEI", help="Server-Log (latest.log oder .log.gz) mit auswerten")
+    ap.add_argument("--version", action="store_true", help="Programmversion anzeigen")
+    ap.add_argument("--update-check", action="store_true", help="auf neue Version pruefen")
     ap.add_argument("--crafty", metavar="URL", help="Crafty-Panel-Adresse speichern, z. B. https://host:8443")
     ap.add_argument("--crafty-token", metavar="TOKEN", help="Crafty-API-Schluessel speichern")
     ap.add_argument("--crafty-benutzer", metavar="NAME", help="Crafty-Benutzer (statt API-Schluessel)")
@@ -1743,6 +1745,13 @@ def main():
     ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.version or a.update_check:
+        import spark_update
+        print("Version", spark_update.current_version())
+        if a.update_check:
+            import spark_github
+            print(spark_update.status_text(spark_update.check(token=spark_github.load_settings().get("token", ""))))
+        return
     if a.crafty or a.crafty_token or a.crafty_benutzer or a.crafty_passwort or a.crafty_server:
         import spark_github
         spark_github.save_settings(crafty_url=a.crafty, crafty_token=a.crafty_token, crafty_user=a.crafty_benutzer,

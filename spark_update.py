@@ -1,0 +1,104 @@
+"""Automatische Update-Pruefung gegen die GitHub-Releases dieses Programms und Installation des neuen Installers."""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+
+import spark_github
+
+REPO = "Fabim13/Spark-auslesen"
+ASSET = "SparkAuslesen-Setup.exe"
+
+
+def current_version():
+    try:
+        from version import __version__
+        return __version__
+    except Exception:
+        return "dev"
+
+
+def parse(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
+
+
+def check(get=None, cur=None, token=""):
+    """-> {"neu": bool, "aktuell": str, "neueste": str, "notes": str, "asset": dict|None, "fehler": str}"""
+    cur = cur if cur is not None else current_version()
+    out = {"neu": False, "aktuell": cur, "neueste": "", "notes": "", "asset": None, "fehler": ""}
+    try:
+        rel = (get or spark_github._get)(f"repos/{REPO}/releases/latest", token)
+    except spark_github.GhError as e:
+        out["fehler"] = "Noch kein Release veroeffentlicht." if "nicht gefunden" in str(e) else str(e)
+        return out
+    out["neueste"] = rel.get("tag_name", "")
+    out["notes"] = (rel.get("body") or "")[:800]
+    out["asset"] = next((a for a in rel.get("assets", []) if a.get("name") == ASSET), None)
+    out["neu"] = bool(out["asset"]) and cur != "dev" and parse(out["neueste"]) > parse(cur)
+    return out
+
+
+class _StripAuth(urllib.request.HTTPRedirectHandler):
+    """Token nie an einen anderen Host weiterreichen (Download-CDN)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlparse(newurl).netloc != urllib.parse.urlparse(req.full_url).netloc:
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+def download(asset, dest_dir=None, token="", opener=None):
+    """Laedt den Installer, prueft Groesse und (falls vorhanden) SHA-256. Rueckgabe: Pfad."""
+    dest_dir = dest_dir or tempfile.mkdtemp(prefix="sparkupdate_")
+    path = os.path.join(dest_dir, ASSET)
+    url, headers = asset.get("browser_download_url"), dict(spark_github.UA)
+    headers.pop("Accept", None)
+    if token and asset.get("url"):                      # privates Repo: API-URL mit Token
+        url, headers["Accept"], headers["Authorization"] = asset["url"], "application/octet-stream", "Bearer " + token
+    if not url:
+        raise spark_github.GhError("Release hat keine Download-Adresse")
+    op = opener or urllib.request.build_opener(_StripAuth)
+    sha = hashlib.sha256()
+    n = 0
+    try:
+        with op.open(urllib.request.Request(url, headers=headers), timeout=60) as r, open(path, "wb") as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                sha.update(chunk)
+                n += len(chunk)
+    except Exception as e:
+        raise spark_github.GhError(f"Download fehlgeschlagen: {e}")
+    if asset.get("size") and n != asset["size"]:
+        raise spark_github.GhError(f"Download unvollstaendig ({n} von {asset['size']} Bytes)")
+    dg = (asset.get("digest") or "")
+    if dg.startswith("sha256:") and dg[7:].lower() != sha.hexdigest():
+        raise spark_github.GhError("Pruefsumme des Downloads stimmt nicht - Update abgebrochen")
+    return path
+
+
+def install(path):
+    """Startet den Installer still (schliesst/ersetzt die App, startet sie danach neu)."""
+    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0       # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([path, "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTART=1"], close_fds=True, creationflags=flags)
+
+
+def status_text(info):
+    if info["fehler"]:
+        return f"Update-Pruefung: {info['fehler']}"
+    if info["aktuell"] == "dev":
+        return "Entwicklungsversion (keine Update-Pruefung)."
+    if info["neu"]:
+        return f"Neue Version {info['neueste']} verfuegbar (installiert: {info['aktuell']})."
+    return f"Programm ist aktuell ({info['aktuell']})."
+
+
+if __name__ == "__main__":
+    print(status_text(check()), file=sys.stdout)

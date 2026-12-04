@@ -23,6 +23,8 @@ button.s{background:#3b4670;color:#fff}button:disabled{opacity:.5}label{font-siz
 pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;white-space:pre-wrap}
 .KRITISCH{color:#ff6b5b;font-weight:700}.WARNUNG{color:#ffb84d;font-weight:700}.OK{color:#5fd38d}.H{color:#6cb6ff;font-weight:700}.T{color:#9fe0a8}
 </style></head><body>
+<div class="bar" id="upbar" style="display:none;background:#2f5d2f"><span id="upban"></span>
+<button id="upbtn" onclick="upinst()">Update installieren</button></div>
 <div class="bar">
 <input type="text" id="in" placeholder="Spark-Link oder Code einfügen …" autofocus>
 <button id="go" onclick="run()">Auswerten</button>
@@ -93,13 +95,15 @@ async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).valu
 async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('logp').value=g.logpfad;$('cru').value=g.crafty_url;$('crs').value=g.crafty_server;$('crt').placeholder=g.crafty_gesetzt?'Crafty-API-Schlüssel gespeichert':'Crafty-API-Schlüssel';$('ftpu').value=g.log_user;$('ftpw').placeholder=g.log_pass_gesetzt?'FTP-Passwort gespeichert':'FTP-Passwort';$('rcon').value=g.rcon;$('rpw').placeholder=g.rcon_gesetzt?'RCON-Passwort gespeichert':'RCON-Passwort';$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
 async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value,$('ghmap').value);$('ghtok').value='';show([['OK',r]]);ghload()}
 function ghcheck(){wrap(pywebview.api.gh_check())}
-window.addEventListener('pywebviewready',()=>{ghload();setInterval(ghload,60000)});
+window.addEventListener('pywebviewready',()=>{ghload();upload();setInterval(ghload,60000);setInterval(upload,300000)});
 async function pickLog(){const p=await pywebview.api.pick_file();if(p)$('logp').value=p}
 async function srvsave(){const r=await pywebview.api.srv_save($('logp').value,$('rcon').value,$('rpw').value,$('ftpu').value,$('ftpw').value);$('rpw').value='';$('ftpw').value='';show([['OK',r]]);ghload()}
 function rstart(){wrap(pywebview.api.rcon_start())}
 function rstop(){wrap(pywebview.api.rcon_stop(opts()))}
 async function crsave(){const r=await pywebview.api.crafty_save($('cru').value,$('crt').value,$('crs').value);$('crt').value='';show([['OK',r]]);ghload()}
 function crtest(){wrap(pywebview.api.crafty_test())}
+function upinst(){wrap(pywebview.api.update_install())}
+async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('upbtn').style.display=u.neu?'':'none'}catch(e){}}
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
 </script></body></html>"""
 
@@ -134,6 +138,45 @@ class Api:
             spark_github.save_state(st)
             self._gh_err = er
         return st, ch, er
+
+    # ---- Programm-Update (GitHub-Releases)
+    def update_refresh(self):
+        import spark_github
+        import spark_update
+        self._upd = spark_update.check(token=spark_github.load_settings().get("token", ""))
+        return self._upd
+
+    def update_background(self):
+        """Prueft beim Start und danach alle 24 h auf eine neue Version."""
+        def loop():
+            while True:
+                try:
+                    self.update_refresh()
+                except Exception as e:
+                    self._upd = {"neu": False, "aktuell": "?", "neueste": "", "notes": "", "asset": None, "fehler": repr(e)}
+                time.sleep(24 * 3600)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def update_status(self):
+        import spark_update
+        info = getattr(self, "_upd", None)
+        if not info:
+            return {"neu": False, "text": f"Version {spark_update.current_version()} - Update-Pruefung laeuft ..."}
+        return {"neu": info["neu"], "text": spark_update.status_text(info) + (" " + info["notes"].splitlines()[0] if info["neu"] and info["notes"] else "")}
+
+    def update_install(self):
+        import spark_github
+        import spark_update
+        info = getattr(self, "_upd", None) or self.update_refresh()
+        if not info.get("neu"):
+            return classify("[OK] " + spark_update.status_text(info))
+        try:
+            path = spark_update.download(info["asset"], token=spark_github.load_settings().get("token", ""))
+            spark_update.install(path)
+        except Exception as e:
+            return classify(f"[KRITISCH] Update fehlgeschlagen: {e}")
+        threading.Timer(1.5, lambda: self._main and self._main.destroy()).start()
+        return classify(f"[OK] Version {info['neueste']} wird installiert - das Programm startet danach neu.")
 
     def gh_background(self):
         """Startet die regelmaessige Pruefung (Intervall aus den Einstellungen, Standard 6 h)."""
@@ -374,6 +417,7 @@ def selftest(path, report):
     os.environ["SPARK_AUSLESEN_HOME"] = os.path.join(os.path.dirname(os.path.abspath(report)), "selftest_data")
     api = Api()
     api.gh_background()
+    api.update_background()
     api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
 
@@ -426,6 +470,8 @@ def selftest(path, report):
             res["crafty_gui_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("cru", "crt", "crs")) and \
                 "nicht eingerichtet" in api.crafty_test()[0][1] and "gespeichert" in api.crafty_save("https://x:8443", "tok", "")
             _g.save_settings(crafty_url="", crafty_token="", crafty_server="", crafty_fp="")
+            res["update_gui_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("upbar", "upban", "upbtn")) and \
+                js("typeof upinst==='function'") and "text" in api.update_status() and isinstance(api.update_refresh(), dict)
             res["github_funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in ("ghsave", "ghcheck", "ghload", "srvsave", "rstart", "rstop", "pickLog", "crsave", "crtest"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
@@ -490,7 +536,7 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
-    api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1100, height=760)
+    api._main = webview.create_window("Spark Auslesen " + __import__("spark_update").current_version(), html=PAGE, js_api=api, width=1100, height=760)
     webview.start()
 
 

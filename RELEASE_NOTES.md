@@ -1,4 +1,4 @@
-## Spark Auslesen 1.0.0
+## Spark Auslesen
 
 Windows-Programm, das Minecraft-Spark-Profile (Paper/Spigot) auswertet und **Ist gegen Soll** zeigt – auf Deutsch, mit Installer und eingebettetem Spark-Viewer.
 
