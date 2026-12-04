@@ -193,7 +193,7 @@ def selftest(path, report):
             res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
-            res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "EMPFEHLUNGEN", "Zeitverlauf"))
+            res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "Empfehlungen", "Zeitverlauf"))
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
             js("document.getElementById('in2').value=%s; cmp()" % json.dumps(path))
             res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
