@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Windows-App: Auswertung + eingebetteter Spark-Viewer (Edge WebView2 via pywebview)."""
 import html
+import re
 import sys
+import threading
+import time
 
 import webview
 
@@ -40,12 +43,20 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <button class="s" onclick="copyOut()">Text kopieren</button>
 <label><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
 <label><input type="checkbox" id="deo"> Namen entschlüsseln</label>
+</div>
+<div class="bar">
+<span id="ghban" style="color:#b9c1dc;font-size:13px">GitHub: –</span>
+<input type="text" id="ghown" placeholder="GitHub-Konten (z. B. Fabim13, Org)" style="max-width:260px">
+<input type="password" id="ghtok" placeholder="Token (nur Lesezugriff, für private Repos)" style="flex:1;min-width:200px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
+<button class="s" onclick="ghsave()">Speichern</button>
+<button class="s" id="ghchk" onclick="ghcheck()">Meine Plugins (GitHub) prüfen</button>
+<label><input type="checkbox" id="ghuse" checked> in Auswertung einbeziehen</label>
 </div><pre id="out">Link oder Code einfügen und „Auswerten“ klicken – oder im Spark-Viewer
 ein Profil öffnen und „Seite aus Viewer auswerten“ wählen.</pre>
 <script>
 const $=id=>document.getElementById(id),out=$('out'),go=$('go');
 $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
-const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked});
+const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked});
 function show(lines){out.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\\n');out.scrollTop=0}
 async function wrap(p){go.disabled=true;out.textContent='Lade und werte aus …';try{show(await p)}finally{go.disabled=false}}
 function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,opts()))}
@@ -59,6 +70,10 @@ async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)
 function copyOut(){const t=out.innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
 async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
+async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghban').textContent=g.banner}catch(e){}}
+async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value);$('ghtok').value='';show([['OK',r]]);ghload()}
+function ghcheck(){wrap(pywebview.api.gh_check())}
+window.addEventListener('pywebviewready',()=>{ghload();setInterval(ghload,60000)});
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
 </script></body></html>"""
 
@@ -82,6 +97,57 @@ class Api:
         self._viewer = None
         self._last = None  # letztes Ergebnis (fuer Export)
         self._cfg = None   # Konfig-Volltext des letzten Profils
+        self._gh_lock = threading.Lock()
+        self._gh_err = []
+
+    def _gh_run(self):
+        """Eine GitHub-Pruefung (Hintergrund oder Knopf). Gibt (aenderungen, fehler) zurueck."""
+        import spark_github
+        with self._gh_lock:
+            st, ch, er = spark_github.check()
+            spark_github.save_state(st)
+            self._gh_err = er
+        return st, ch, er
+
+    def gh_background(self):
+        """Startet die regelmaessige Pruefung (Intervall aus den Einstellungen, Standard 6 h)."""
+        import spark_github
+
+        def loop():
+            while True:
+                try:
+                    self._gh_run()
+                except Exception as e:
+                    self._gh_err = [repr(e)]
+                time.sleep(max(spark_github.load_settings().get("interval_h", 6), 0.1) * 3600)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def gh_settings(self):
+        import spark_github
+        s, st = spark_github.load_settings(), spark_github.load_state()
+        banner = "GitHub: noch nicht geprüft"
+        if st.get("stand"):
+            banner = f"GitHub: geprüft {st['stand']}, {len(st.get('repos', {}))} Repos" + \
+                     (f", {st['unread']} neue Änderung(en)!" if st.get("unread") else "")
+        if self._gh_err:
+            banner += " – Fehler: " + self._gh_err[0][:80]
+        return {"owners": ", ".join(s["owners"]), "banner": banner, "token_gesetzt": bool(s.get("token"))}
+
+    def gh_save(self, owners, token):
+        import spark_github
+        spark_github.save_settings(owners=[x.strip() for x in re.split(r"[,; ]+", owners or "") if x.strip()] or None,
+                                   token=token.strip() if token and token.strip() else None)
+        return "GitHub-Einstellungen gespeichert."
+
+    def gh_check(self):
+        import spark_github
+        try:
+            st, ch, er = self._gh_run()
+            st["unread"] = 0
+            spark_github.save_state(st)
+            return classify(spark_github.report_text(st, er, alle=True))
+        except Exception as e:
+            return classify(f"[KRITISCH] GitHub-Prüfung fehlgeschlagen: {e!r}")
 
     def _analyze(self, arg, opts=None):
         try:
@@ -191,6 +257,7 @@ def selftest(path, report):
     log("selftest start, python %s" % sys.version.split()[0])
     os.environ["SPARK_AUSLESEN_HOME"] = os.path.join(os.path.dirname(os.path.abspath(report)), "selftest_data")
     api = Api()
+    api.gh_background()
     api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
 
@@ -220,6 +287,10 @@ def selftest(path, report):
             time.sleep(1)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
+            res["github_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("ghown", "ghtok", "ghchk", "ghuse", "ghban"))
+            gs = api.gh_settings()
+            res["github_einstellungen_ok"] = "Fabim13" in gs["owners"] and "GitHub" in gs["banner"]
+            res["github_funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in ("ghsave", "ghcheck", "ghload"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
             res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "Empfehlungen", "Zeitverlauf"))

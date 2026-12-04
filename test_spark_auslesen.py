@@ -307,6 +307,79 @@ sa.check_updates({"LaggyPlugin": dict(name="LaggyPlugin", version="1.0")}, notes
 sa.urllib.request.urlopen = orig
 assert any("2 neuere Version" in t for _, t in notes), notes
 
+# ---------- 8b. GitHub-Ueberwachung der eigenen Plugins (gefaelschtes GitHub) ----------
+import spark_github as gh
+JAVA = """package com.example;
+import org.bukkit.event.*;
+public class LaggyPlugin {
+    void onTick() {
+        Thread.sleep(50);
+    }
+    @EventHandler
+    public void onMove(PlayerMoveEvent e) {
+        e.getPlayer().getNearbyEntities(10, 10, 10);
+    }
+    void db() { var c = DriverManager.getConnection("x"); }
+}
+"""
+STATE = {"sha": "aaa111", "ver": "1.0", "msgs": ["Erster Commit"], "repos": ["LaggyPlugin", "Notizen"]}
+calls = []
+
+def fake_get(path, token="", raw=False):
+    calls.append(path)
+    if path.startswith("users/Fabim13/repos"):
+        return [dict(full_name="Fabim13/" + n, name=n, owner=dict(login="Fabim13"), default_branch="main", private=False,
+                     pushed_at="2026-01-01", html_url="u", language="Java") for n in STATE["repos"]]
+    if path.endswith("/commits/main"):
+        return dict(sha=STATE["sha"], commit=dict(message=STATE["msgs"][0], committer=dict(date="2026-02-03T10:00:00Z")))
+    if "/commits?sha=" in path:
+        return [dict(sha=STATE["sha"], commit=dict(message=STATE["msgs"][0])), dict(sha="aaa111", commit=dict(message="alt"))]
+    if "/git/trees/" in path:
+        if "Notizen" in path:
+            return dict(tree=[dict(type="blob", path="README.md", size=10)])
+        return dict(tree=[dict(type="blob", path="src/main/resources/plugin.yml", size=50),
+                          dict(type="blob", path="src/main/java/com/example/LaggyPlugin.java", size=900)])
+    if path.endswith("plugin.yml") or "plugin.yml?" in path:
+        return "name: LaggyPlugin\nversion: " + STATE["ver"] + "\nmain: com.example.LaggyPlugin\napi-version: '1.21'\n"
+    if "LaggyPlugin.java" in path:
+        return JAVA
+    raise gh.GhError("nicht gefunden: " + path)
+
+st, ch, er = gh.check(owners=["Fabim13"], token="", state={"repos": {}, "changes": [], "stand": None}, get=fake_get)
+assert not er and not ch, (ch, er)              # erster Lauf: nichts als "neu" melden
+e1 = st["repos"]["Fabim13/LaggyPlugin"]
+assert e1["plugin"] and e1["version"] == "1.0" and "com.example.LaggyPlugin" in e1["classes"]
+ids = {f["id"] for f in e1["findings"]}
+assert {"sleep", "jdbc", "hot:PlayerMoveEvent"} <= ids, ids
+assert any(f["id"] == "hot:PlayerMoveEvent" and f["sev"] == "WARNUNG" for f in e1["findings"])
+assert not st["repos"]["Fabim13/Notizen"]["plugin"]
+n_calls = len(calls)
+st, ch, er = gh.check(owners=["Fabim13"], token="", state=st, get=fake_get)   # nichts geaendert -> keine Dateizugriffe
+assert not ch and not any("contents" in c for c in calls[n_calls:]), calls[n_calls:]
+STATE.update(sha="bbb222", ver="1.1", msgs=["Neuer Fix"])                      # neuer Commit + Version
+STATE["repos"].append("NeuesPlugin")
+st, ch, er = gh.check(owners=["Fabim13"], token="", state=st, get=fake_get)
+txt_ch = " | ".join(ch)
+assert "Neues Repo: Fabim13/NeuesPlugin" in txt_ch and "Version 1.0 -> 1.1" in txt_ch and "neue Commit" in txt_ch, ch
+assert st["unread"] >= 3
+
+# Auswertung mit Profil: Server hat 1.0, GitHub 1.1
+res = sa.analyse_data(raw, "application/x-spark-sampler", {"github": st, "github_get": fake_get})
+t = sa.render(res)
+for must in ["Eigene Plugins (GitHub)", "Server v1.0 / GitHub-HEAD v1.1", "Update auf dem Server moeglich",
+             "LaggyPlugin.java", "Thread.sleep", "Hotspot", "Quelle src/main/java/com/example/LaggyPlugin.java"]:
+    assert must in t, "fehlt GitHub: " + must
+assert any("neuere Version im Repo" in x for x in res["tips"])
+# Persistenz + Einstellungen
+gh.save_state(st); assert gh.load_state()["stand"] == st["stand"]
+gh.save_settings(owners=["A", "B"], token="tok"); s_ = gh.load_settings(); assert s_["owners"] == ["A", "B"] and s_["token"] == "tok"
+gh.save_settings(owners=["Fabim13"], token="")
+# Fehlerfall: Repo nicht auffindbar -> sauber melden statt Absturz
+def broken(path, token="", raw=False): raise gh.GhError("Rate-Limit")
+st2, ch2, er2 = gh.check(owners=["Fabim13"], token="", state={"repos": {}, "changes": [], "stand": None}, get=broken)
+assert er2 and "Rate-Limit" in er2[0]
+assert "GITHUB-PRUEFUNG" in gh.report_text(st, er2)
+
 # ---------- 9. CLI inkl. Export ----------
 p = os.path.join(tmp, "x.bin"); open(p, "wb").write(gzip.compress(raw))
 p2 = os.path.join(tmp, "y.bin"); open(p2, "wb").write(enc("SamplerData", better))

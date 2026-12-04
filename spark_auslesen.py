@@ -1193,6 +1193,7 @@ def analyse_profile(sd, rep, m, tips):
         return sum(1 << k for k, (_, rx) in enumerate(pat_rx) if rx.search(key))
 
     cat_time = defaultdict(float)
+    pframes = defaultdict(lambda: defaultdict(float))
     for n, key, pkey, idle_a, last_src, srcs, amask, lcat in walk_state(mt, cs, pat_mask, categorize):
         if idle_a or is_idle_key(key):
             continue
@@ -1207,6 +1208,8 @@ def analyse_profile(sd, rep, m, tips):
         if last_src:
             st["src"][last_src] += self_t
         src = cs.get(n["class_name"])
+        if src and self_t > 0:
+            pframes[src][(n["class_name"], n.get("method_name", ""), n["line_number"])] += self_t
         if src and src not in srcs:
             src_time[src] += tot
         own = pat_mask(key)
@@ -1217,6 +1220,8 @@ def analyse_profile(sd, rep, m, tips):
                     pat_time[name] += tot
         cat_time[lcat or "Sonstiges"] += self_t
     m["kategorien"] = {k: pct(v, work) for k, v in cat_time.items()}
+    m["plugin_frames"] = {pl: [(pct(v, work), c, me, ln) for (c, me, ln), v in sorted(fr.items(), key=lambda kv: -kv[1])[:5]]
+                          for pl, fr in pframes.items()}
 
     sec = rep.section(f'Wo geht die Zeit hin? (Thread "{mt["name"]}")')
     sec.append(("TEXT", f"Prozente beziehen sich auf die AKTIVE Zeit (Leerlauf/sleep {pct(idle, total):.0f}% abgezogen)."))
@@ -1399,6 +1404,14 @@ def analyse(sd, opts=None):
     spark_config.plugin_knowledge(md, rep, tips, m)
     cfg_full = config_section(md, rep, tips, healthy, sd.get("time_window_statistics"))
     plugin_section(md, rep, m.get("sources"))
+    if opts.get("github"):
+        try:
+            import spark_github
+            gh_state = opts["github"] if isinstance(opts["github"], dict) else spark_github.load_state()
+            spark_github.build_section(gh_state, sd, md, m, rep, tips, spark_github.load_settings().get("token", ""),
+                                       opts.get("github_get"))
+        except Exception as e:  # GitHub darf die Auswertung nie verhindern
+            notes.append(("TEXT", f"GitHub-Auswertung uebersprungen: {e}"))
     if opts.get("updates"):
         n2 = []
         check_updates(md.get("sources") or {}, n2)
@@ -1573,8 +1586,34 @@ def main():
     ap.add_argument("--kein-verlauf", action="store_true", help="Auswertung nicht im Verlauf speichern")
     ap.add_argument("--konfig-alles", action="store_true", help="alle erkannten Konfigurationswerte mit Standard und Beschreibung")
     ap.add_argument("--leitfaden", action="store_true", help="Leitfaden: Paper-Server optimieren (ohne Profil)")
+    ap.add_argument("--github", action="store_true", help="eigene Plugin-Repos auf GitHub pruefen und ins Profil einbeziehen")
+    ap.add_argument("--github-watch", type=float, metavar="STUNDEN", nargs="?", const=-1, help="Endlosschleife: GitHub regelmaessig pruefen")
+    ap.add_argument("--github-konto", metavar="NAMEN", help="GitHub-Konten (Komma-getrennt) speichern")
+    ap.add_argument("--github-token", metavar="TOKEN", help="GitHub-Token (nur Lesezugriff) speichern, fuer private Repos")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.github_konto or a.github_token:
+        import spark_github
+        spark_github.save_settings(owners=[x.strip() for x in a.github_konto.split(",") if x.strip()] if a.github_konto else None,
+                                   token=a.github_token)
+        print("GitHub-Einstellungen gespeichert.")
+        if not (a.github or a.profil):
+            return
+    if a.github_watch is not None:
+        import spark_github
+        import time as _t
+        while True:
+            st, ch, er = spark_github.check()
+            spark_github.save_state(st)
+            print(_t.strftime("%H:%M"), "|", len(ch), "Aenderung(en)", *["\n  " + c for c in ch], *["\n  FEHLER " + e for e in er])
+            h = a.github_watch if a.github_watch and a.github_watch > 0 else spark_github.load_settings()["interval_h"]
+            _t.sleep(max(h, 0.05) * 3600)
+    if a.github and not a.profil:
+        import spark_github
+        st, ch, er = spark_github.check()
+        spark_github.save_state(st)
+        print(spark_github.report_text(st, er, alle=True))
+        return
     if a.leitfaden:
         print(spark_config.leitfaden_text())
         return
@@ -1587,6 +1626,11 @@ def main():
     if not a.profil:
         ap.error("Profil angeben (Link, Code oder Datei)")
     opts = {"updates": a.updates, "deobf": a.deobf}
+    if a.github:
+        import spark_github
+        gst, _c, _e = spark_github.check()
+        spark_github.save_state(gst)
+        opts["github"] = gst
     results = []
     for p in a.profil[:2 if a.vergleich else 1]:
         data, ctype = load(p)

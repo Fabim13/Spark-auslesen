@@ -17,7 +17,7 @@ jobs:
       - run: python test_spark_auslesen.py
       - run: |
           python -m pip install pyinstaller pywebview
-          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --hidden-import spark_config --hidden-import spark_detail spark_gui.py
+          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github spark_gui.py
       - run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\spark_auslesen.iss

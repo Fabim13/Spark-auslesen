@@ -54,6 +54,23 @@ vorhanden): „Seite aus Viewer auswerten“ analysiert das dort geöffnete Prof
 
 Das Icon (`assets/`) lässt sich mit `python assets/make_icon.py` neu erzeugen.
 
+## Eigene Plugins auf GitHub
+Das Programm schaut regelmäßig (Standard alle 6 h, solange die App läuft) in deine GitHub-Repos (Standardkonto `Fabim13`)
+und wertet sie mit dem Profil aus:
+- **Änderungen:** neue Commits, neue/entfernte Repos, Versionswechsel in der `plugin.yml`.
+- **Zuordnung Profil ↔ Repo** über Plugin-Name bzw. Klassennamen; heiße Methoden werden mit dem **Quelltext** (Zeile ±2) gezeigt.
+- **Server-Version vs. GitHub-HEAD:** Hinweis, wenn im Repo schon eine neuere Version liegt.
+- **Statische Prüfung** der Java-Quellen (Thread.sleep, JDBC/HTTP ohne Async, 1-Tick-Tasks, schwere Move-Event-Handler, NMS-Imports, mögliche Speicherlecks). Das ist eine Heuristik, kein Beweis.
+- **Private Repos / Rate-Limit:** ohne Token sieht die API nur öffentliche Repos (60 Anfragen/h). Token mit reinem Lesezugriff (fine-grained, „Contents: read“) im Feld der App oder per `--github-token` hinterlegen. Er wird nur an `api.github.com` gesendet und liegt unter `%APPDATA%\SparkAuslesen\einstellungen.json`.
+
+```bash
+python3 spark_auslesen.py --github                      # Repos jetzt prüfen und Bericht zeigen
+python3 spark_auslesen.py --github-konto Fabim13,MeineOrg --github-token ghp_...
+python3 spark_auslesen.py --github-watch 6              # alle 6 Stunden prüfen (Dauerlauf)
+python3 spark_auslesen.py AbC123 --github               # Profil + GitHub-Auswertung
+```
+Für Prüfung ohne offene App: Windows-Aufgabenplanung mit `SparkAuslesen`-CLI bzw. `--github-watch` verwenden.
+
 ## Grenzen
 - Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.
 - Update-Prüfung vergleicht Plugin-Namen mit Modrinth; nicht gelistete Plugins werden übersprungen.
@@ -61,3 +78,4 @@ Das Icon (`assets/`) lässt sich mit `python assets/make_icon.py` neu erzeugen.
 
 
 **Leistung:** Der Parser arbeitet linear (Zustand statt Vorfahren-Listen); ein Profil mit 150 000 Stack-Knoten wird in wenigen Sekunden ausgewertet. GUI-Export: HTML, Markdown, „Text kopieren“.
+- Die GitHub-Anbindung wurde nur mit simulierten API-Antworten getestet (kein Netz in der Testumgebung).
