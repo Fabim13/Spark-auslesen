@@ -13,6 +13,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayIcon={app}\SparkAuslesen.exe
 WizardStyle=modern
+SetupIconFile=..\assets\icon.ico
 
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"

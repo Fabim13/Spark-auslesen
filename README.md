@@ -19,6 +19,9 @@ Unterstützt: Sampler-Profile (CPU). Heap-Dumps werden erkannt, aber nicht ausge
 ## Windows-App und Installer
 
 `spark_gui.py` ist die Oberfläche (Link/Code einfügen → „Auswerten“, oder „Datei öffnen…“).
+Ein **eingebetteter Browser** (Edge WebView2, bei Windows 10/11 vorhanden) zeigt auf Wunsch den echten
+Spark-Viewer; „Seite aus Viewer auswerten“ analysiert das dort geöffnete Profil.
+Das Icon (`assets/`) lässt sich mit `python assets/make_icon.py` neu erzeugen.
 
 **Installer bekommen:**
 - *Automatisch:* Im GitHub-Reiter **Actions → Windows-Installer** den neuesten Lauf öffnen und

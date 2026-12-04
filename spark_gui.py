@@ -1,74 +1,109 @@
 #!/usr/bin/env python3
-"""Windows-Oberflaeche fuer Spark-Auslesen."""
-import threading
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+"""Windows-App: Auswertung + eingebetteter Spark-Viewer (Edge WebView2 via pywebview)."""
+import html
+import sys
+
+import webview
 
 import spark_auslesen as sa
 
+VIEWER_URL = "https://spark.lucko.me/"
 
-class App(tk.Tk):
+PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8"><style>
+body{margin:0;font:14px Segoe UI,sans-serif;background:#181e30;color:#e6e9f2;display:flex;flex-direction:column;height:100vh}
+#bar{display:flex;gap:6px;padding:10px;background:#232b45;flex-wrap:wrap}
+input{flex:1;min-width:240px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff}
+button{padding:7px 12px;border:0;border-radius:6px;background:#f5b324;color:#222;font-weight:600;cursor:pointer}
+button.s{background:#3b4670;color:#fff}button:disabled{opacity:.5}
+pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;white-space:pre-wrap}
+.KRITISCH{color:#ff6b5b;font-weight:700}.WARNUNG{color:#ffb84d;font-weight:700}.OK{color:#5fd38d}.H{color:#6cb6ff;font-weight:700}
+</style></head><body>
+<div id="bar">
+<input id="in" placeholder="Spark-Link oder Code einfügen …" autofocus>
+<button id="go" onclick="run()">Auswerten</button>
+<button class="s" onclick="pick()">Datei öffnen…</button>
+<button class="s" onclick="viewer()">Spark-Viewer öffnen</button>
+<button class="s" onclick="cur()">Seite aus Viewer auswerten</button>
+</div><pre id="out">Link oder Code einfügen und „Auswerten“ klicken – oder im Spark-Viewer
+ein Profil öffnen und dann „Seite aus Viewer auswerten“ wählen.</pre>
+<script>
+const out=document.getElementById('out'),inp=document.getElementById('in'),go=document.getElementById('go');
+inp.addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+function show(lines){out.innerHTML=lines.map(l=>{const t=l[0];return '<span class="'+t+'">'+l[1]+'</span>'}).join('\\n');out.scrollTop=0}
+async function wrap(p){go.disabled=true;out.textContent='Lade und werte aus …';try{show(await p)}finally{go.disabled=false}}
+function run(){const v=inp.value.trim();if(v)wrap(pywebview.api.analyze(v))}
+function cur(){wrap(pywebview.api.analyze_viewer())}
+async function pick(){const p=await pywebview.api.pick_file();if(p){inp.value=p;run()}}
+function viewer(){pywebview.api.open_viewer(inp.value.trim())}
+</script></body></html>"""
+
+
+def classify(text):
+    """Text -> [(css-klasse, html-escaped zeile)]"""
+    rows = []
+    for line in text.splitlines():
+        cls = next((t for t in ("KRITISCH", "WARNUNG", "OK") if line.startswith(f"[{t}")), "")
+        if line.startswith(("---", "===", " SPARK")):
+            cls = "H"
+        rows.append((cls, html.escape(line)))
+    return rows
+
+
+class Api:
     def __init__(self):
-        super().__init__()
-        self.title("Spark Auslesen")
-        self.geometry("900x650")
-        top = ttk.Frame(self, padding=8)
-        top.pack(fill="x")
-        ttk.Label(top, text="Spark-Link oder Code:").pack(side="left")
-        self.entry = ttk.Entry(top)
-        self.entry.pack(side="left", fill="x", expand=True, padx=6)
-        self.entry.bind("<Return>", lambda e: self.run())
-        self.btn = ttk.Button(top, text="Auswerten", command=self.run)
-        self.btn.pack(side="left")
-        ttk.Button(top, text="Datei öffnen…", command=self.open_file).pack(side="left", padx=(6, 0))
-        self.text = tk.Text(self, wrap="word", font=("Consolas", 10), padx=8, pady=8)
-        sb = ttk.Scrollbar(self, command=self.text.yview)
-        self.text.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        self.text.pack(fill="both", expand=True)
-        for tag, color in (("KRITISCH", "#c0392b"), ("WARNUNG", "#d68910"),
-                           ("OK", "#1e8449"), ("H", "#1f4e79")):
-            self.text.tag_configure(tag, foreground=color, font=("Consolas", 10, "bold"))
-        self.show("Spark-Link (https://spark.lucko.me/…) oder Code einfügen und auf "
-                  "„Auswerten“ klicken.\nTipp: Strg+V im Eingabefeld.")
+        self.main = None
+        self.viewer = None
 
-    def show(self, s):
-        self.text.configure(state="normal")
-        self.text.delete("1.0", "end")
-        for line in s.splitlines():
-            tag = next((t for t in ("KRITISCH", "WARNUNG", "OK") if line.startswith(f"[{t}")), None)
-            if line.startswith(("---", "===", " SPARK")):
-                tag = "H"
-            self.text.insert("end", line + "\n", tag or ())
-        self.text.configure(state="disabled")
-
-    def open_file(self):
-        p = filedialog.askopenfilename(title="Spark-Rohdatei wählen")
-        if p:
-            self.entry.delete(0, "end")
-            self.entry.insert(0, p)
-            self.run()
-
-    def run(self):
-        arg = self.entry.get().strip().strip('"')
-        if not arg:
-            return
-        self.btn.state(["disabled"])
-        self.show("Lade und werte aus …")
-        threading.Thread(target=self.work, args=(arg,), daemon=True).start()
-
-    def work(self, arg):
+    def _analyze(self, arg):
         try:
             data, ctype = sa.load(arg)
             rep = sa.build_report(data, ctype)
-            out = sa.render_health(rep) if rep["typ"] == "health" else \
-                sa.render(sa.analyse(rep["data"]), rep["data"])
+            if rep["typ"] == "health":
+                return classify(sa.render_health(rep))
+            return classify(sa.render(sa.analyse(rep["data"]), rep["data"]))
         except SystemExit as e:
-            out = f"[KRITISCH] {e}"
-        except Exception as e:  # defekte/unbekannte Daten
-            out = f"[KRITISCH] Fehler beim Auswerten: {e!r}"
-        self.after(0, lambda: (self.show(out), self.btn.state(["!disabled"])))
+            return classify(f"[KRITISCH] {e}")
+        except Exception as e:
+            return classify(f"[KRITISCH] Fehler beim Auswerten: {e!r}")
+
+    def analyze(self, arg):
+        return self._analyze(arg.strip().strip('"'))
+
+    def analyze_viewer(self):
+        if self.viewer is None:
+            return classify("[WARNUNG] Der Spark-Viewer ist nicht geöffnet. Erst „Spark-Viewer öffnen“ klicken.")
+        try:
+            url = self.viewer.get_current_url() or ""
+        except Exception:
+            return classify("[WARNUNG] Der Spark-Viewer wurde geschlossen.")
+        if not sa.extract_code(url) or url.rstrip("/") == VIEWER_URL.rstrip("/"):
+            return classify("[WARNUNG] Im Viewer ist gerade kein Profil geöffnet (URL: %s)." % url)
+        return self._analyze(url)
+
+    def pick_file(self):
+        r = self.main.create_file_dialog(webview.OPEN_DIALOG)
+        return r[0] if r else None
+
+    def open_viewer(self, arg=""):
+        url = VIEWER_URL
+        code = sa.extract_code(arg) if arg and "spark.lucko.me" in arg else None
+        if code:
+            url = VIEWER_URL + code
+        if self.viewer is not None:
+            try:
+                self.viewer.load_url(url)
+                return
+            except Exception:
+                self.viewer = None
+        self.viewer = webview.create_window("Spark Viewer", url, width=1100, height=800)
+        self.viewer.events.closed += lambda: setattr(self, "viewer", None)
+
+
+def main():
+    api = Api()
+    api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
+    webview.start()
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    main()

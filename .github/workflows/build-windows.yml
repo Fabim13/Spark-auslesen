@@ -16,8 +16,8 @@ jobs:
         with: { python-version: "3.12" }
       - run: python test_spark_auslesen.py
       - run: |
-          python -m pip install pyinstaller
-          python -m PyInstaller --noconsole --onefile --name SparkAuslesen spark_gui.py
+          python -m pip install pyinstaller pywebview
+          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview spark_gui.py
       - run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\spark_auslesen.iss
