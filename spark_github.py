@@ -18,7 +18,8 @@ import urllib.request
 
 API = "https://api.github.com/"
 UA = {"User-Agent": "spark-auslesen/3.0", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-DEFAULTS = {"owners": ["Fabim13"], "token": "", "zuordnung": "", "interval_h": 6, "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
+DEFAULTS = {"owners": ["Fabim13"], "token": "", "zuordnung": "", "interval_h": 6,
+            "logpfad": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
 MAX_JAVA = 60
 MAX_BYTES = 300_000
 
@@ -98,6 +99,7 @@ def load_settings():
     except Exception:
         pass
     s["token"] = _unprotect(s.get("token", ""))
+    s["rcon_pass"] = _unprotect(s.get("rcon_pass", ""))
     if os.environ.get("GITHUB_TOKEN") and not s.get("token"):
         s["token"] = os.environ["GITHUB_TOKEN"]
     if isinstance(s["owners"], str):
@@ -114,6 +116,7 @@ def save_settings(**kw):
             s[k] = v
     out = {k: s.get(k, DEFAULTS[k]) for k in DEFAULTS}
     out["token"] = _protect(s.get("token", ""))
+    out["rcon_pass"] = _protect(s.get("rcon_pass", ""))
     with open(os.path.join(data_dir(), "einstellungen.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     return s

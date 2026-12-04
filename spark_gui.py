@@ -52,12 +52,22 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <button class="s" onclick="ghsave()">Speichern</button>
 <button class="s" id="ghchk" onclick="ghcheck()">Meine Plugins (GitHub) prüfen</button>
 <label><input type="checkbox" id="ghuse" checked> in Auswertung einbeziehen</label>
+</div>
+<div class="bar">
+<input type="text" id="logp" placeholder="Server-Log (latest.log) – optional" style="max-width:300px">
+<button class="s" onclick="pickLog()">…</button>
+<input type="text" id="rcon" placeholder="RCON Host:Port (z. B. 192.168.1.5:25575)" style="max-width:260px">
+<input type="password" id="rpw" placeholder="RCON-Passwort" style="flex:1;min-width:140px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
+<button class="s" onclick="srvsave()">Server speichern</button>
+<button class="s" id="rstart" onclick="rstart()">Lag-Profil starten</button>
+<button class="s" id="rstop" onclick="rstop()">Profil abholen &amp; auswerten</button>
+<label><input type="checkbox" id="loguse" checked> Log einbeziehen</label>
 </div><pre id="out">Link oder Code einfügen und „Auswerten“ klicken – oder im Spark-Viewer
 ein Profil öffnen und „Seite aus Viewer auswerten“ wählen.</pre>
 <script>
 const $=id=>document.getElementById(id),out=$('out'),go=$('go');
 $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
-const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked});
+const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
 function show(lines){out.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\\n');out.scrollTop=0}
 async function wrap(p){go.disabled=true;out.textContent='Lade und werte aus …';try{show(await p)}finally{go.disabled=false}}
 function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,opts()))}
@@ -71,10 +81,14 @@ async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)
 function copyOut(){const t=out.innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
 async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
-async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
+async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('logp').value=g.logpfad;$('rcon').value=g.rcon;$('rpw').placeholder=g.rcon_gesetzt?'RCON-Passwort gespeichert':'RCON-Passwort';$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
 async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value,$('ghmap').value);$('ghtok').value='';show([['OK',r]]);ghload()}
 function ghcheck(){wrap(pywebview.api.gh_check())}
 window.addEventListener('pywebviewready',()=>{ghload();setInterval(ghload,60000)});
+async function pickLog(){const p=await pywebview.api.pick_file();if(p)$('logp').value=p}
+async function srvsave(){const r=await pywebview.api.srv_save($('logp').value,$('rcon').value,$('rpw').value);$('rpw').value='';show([['OK',r]]);ghload()}
+function rstart(){wrap(pywebview.api.rcon_start())}
+function rstop(){wrap(pywebview.api.rcon_stop(opts()))}
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
 </script></body></html>"""
 
@@ -132,7 +146,9 @@ class Api:
                      (f", {st['unread']} neue Änderung(en)!" if st.get("unread") else "")
         if self._gh_err:
             banner += " – Fehler: " + self._gh_err[0][:80]
-        return {"owners": ", ".join(s["owners"]), "banner": banner, "token_gesetzt": bool(s.get("token")), "zuordnung": s.get("zuordnung", "")}
+        return {"owners": ", ".join(s["owners"]), "banner": banner, "token_gesetzt": bool(s.get("token")), "zuordnung": s.get("zuordnung", ""),
+                "logpfad": s.get("logpfad", ""), "rcon": f"{s['rcon_host']}:{s['rcon_port']}" if s.get("rcon_pass") else "",
+                "rcon_gesetzt": bool(s.get("rcon_pass"))}
 
     def gh_save(self, owners, token, zuordnung=None):
         import spark_github
@@ -140,6 +156,50 @@ class Api:
                                    token=token.strip() if token and token.strip() else None,
                                    zuordnung=zuordnung.strip() if zuordnung is not None else None)
         return "GitHub-Einstellungen gespeichert."
+
+    def srv_save(self, logpfad, rcon, pw):
+        import spark_github
+        host, port = None, None
+        if rcon and rcon.strip():
+            host, _, pt = rcon.strip().partition(":")
+            port = int(pt) if pt.isdigit() else 25575
+        spark_github.save_settings(logpfad=(logpfad or "").strip().strip('"'), rcon_host=host, rcon_port=port,
+                                   rcon_pass=pw.strip() if pw and pw.strip() else None)
+        return "Server-Einstellungen gespeichert."
+
+    def _with_log(self, opts):
+        import spark_github
+        opts = dict(opts or {})
+        lp = spark_github.load_settings().get("logpfad")
+        opts["log"] = lp if (lp and opts.get("log", True)) else None
+        return opts
+
+    def rcon_start(self):
+        import spark_github
+        import spark_rcon
+        cfg = spark_github.load_settings()
+        try:
+            with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
+                ans = spark_rcon.start_profiler(rc, cfg["ticks_over"], cfg["profil_minuten"])
+            return classify(f"[OK] Profiler gestartet: nur Ticks über {cfg['ticks_over']} ms werden aufgezeichnet "
+                            f"(höchstens {cfg['profil_minuten']} min).\nServer-Antwort: {ans or '-'}\n"
+                            "Nach dem Lag-Moment „Profil abholen & auswerten“ klicken.")
+        except spark_rcon.RconError as e:
+            return classify(f"[KRITISCH] {e}")
+
+    def rcon_stop(self, opts=None):
+        import spark_github
+        import spark_rcon
+        cfg = spark_github.load_settings()
+        try:
+            with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
+                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60)
+        except spark_rcon.RconError as e:
+            return classify(f"[KRITISCH] {e}")
+        if not code:
+            return classify("[WARNUNG] Kein Spark-Link erhalten. Antwort: " + (ans or "-")[:200] +
+                            "\nTipp: Log-Pfad eintragen, dann wird der Link aus dem Log gelesen.")
+        return self._analyze(code, opts)
 
     def gh_check(self):
         import spark_github
@@ -154,7 +214,7 @@ class Api:
     def _analyze(self, arg, opts=None):
         try:
             data, ctype = sa.load(arg)
-            res = sa.analyse_data(data, ctype, opts or {})
+            res = sa.analyse_data(data, ctype, self._with_log(opts))
             self._last = res
             self._cfg = res.get("config_full")
             try:
@@ -173,8 +233,8 @@ class Api:
 
     def compare(self, a, b, opts=None):
         try:
-            ra = sa.analyse_data(*sa.load(a.strip().strip('"')), opts or {})
-            rb = sa.analyse_data(*sa.load(b.strip().strip('"')), opts or {})
+            ra = sa.analyse_data(*sa.load(a.strip().strip('"')), self._with_log(opts))
+            rb = sa.analyse_data(*sa.load(b.strip().strip('"')), self._with_log(opts))
             self._last = sa.compare(ra, rb)
             self._cfg = rb.get("config_full") or ra.get("config_full")
             return classify(sa.render(self._last))
@@ -289,7 +349,7 @@ def selftest(path, report):
             time.sleep(1)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
-            res["github_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("ghown", "ghtok", "ghchk", "ghuse", "ghban", "ghmap"))
+            res["github_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("ghown", "ghtok", "ghchk", "ghuse", "ghban", "ghmap", "logp", "rcon", "rpw", "rstart", "rstop", "loguse"))
             gs = api.gh_settings()
             res["github_einstellungen_ok"] = "Fabim13" in gs["owners"] and "GitHub" in gs["banner"]
             import spark_github as _g
@@ -298,7 +358,18 @@ def selftest(path, report):
             res["token_verschluesselt_ok"] = _g.load_settings()["token"] == "selftest-token-123" and \
                 ("selftest-token-123" not in raw_set if os.name == "nt" else True) and api.gh_settings()["zuordnung"] == "A=B"
             _g.save_settings(token="", zuordnung="")
-            res["github_funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in ("ghsave", "ghcheck", "ghload"))
+            import tempfile as _tf
+            lgp = os.path.join(_tf.gettempdir(), "selftest_latest.log")
+            with open(lgp, "w", encoding="utf-8") as fh:
+                fh.write("[21:14:03] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 3052ms or 61 ticks behind\\n")
+            api.srv_save(lgp, "127.0.0.1:1", "pw")
+            gset = api.gh_settings()
+            out_log = " ".join(l[1] for l in api.analyze(path))
+            res["log_und_rcon_ok"] = "Server-Log" in out_log and "3052" in out_log and gset["logpfad"] == lgp and gset["rcon_gesetzt"] \
+                and "Keine Verbindung" in " ".join(l[1] for l in api.rcon_start())
+            api.srv_save("", "127.0.0.1:25575", "")
+            _g.save_settings(rcon_pass="", logpfad="")
+            res["github_funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in ("ghsave", "ghcheck", "ghload", "srvsave", "rstart", "rstop", "pickLog"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
             res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "Empfehlungen", "Zeitverlauf"))

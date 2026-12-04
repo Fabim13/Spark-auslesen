@@ -379,9 +379,37 @@ def history_add(quelle, res):
     h.append({"zeit": time.strftime("%Y-%m-%d %H:%M"), "quelle": quelle, "typ": res.get("typ"),
               "plattform": res.get("info", {}).get("plattform", ""),
               "tps": m.get("tps"), "mspt": m.get("mspt_median"), "heap": m.get("heap_pct"),
-              "last": m.get("auslastung"), "top": m.get("top_source")})
+              "last": m.get("auslastung"), "top": m.get("top_source"),
+              "gc": m.get("gc_share"),
+              "top3": [k for k, _ in sorted((m.get("sources") or {}).items(), key=lambda kv: -kv[1])[:3]],
+              "hot": [k for k, _ in sorted((m.get("hot") or {}).items(), key=lambda kv: -kv[1])[:5]]})
     with open(history_path(), "w", encoding="utf-8") as f:
         json.dump(h[-200:], f, ensure_ascii=False, indent=1)
+
+
+def baseline_rows(m, hist):
+    """Vergleich mit dem eigenen Normalzustand (Median der bisherigen Profile) und wiederkehrende Verursacher."""
+    import statistics
+    rows = []
+    for key, label, cur, unit, thr in (("mspt", "MSPT", m.get("mspt_median"), " ms", 5), ("last", "Tick-Auslastung", m.get("auslastung"), "%", 10),
+                                       ("heap", "Heap", m.get("heap_pct"), "%", 10), ("gc", "GC-Anteil", m.get("gc_share"), "%", 2)):
+        vals = [e[key] for e in hist if e.get(key) is not None]
+        if cur is None or len(vals) < 3:
+            continue
+        med = statistics.median(vals)
+        if cur > med * 1.4 and cur - med > thr:
+            rows.append(("WARNUNG", f"{label}: {cur:.1f}{unit} liegt deutlich ueber deinem ueblichen Wert ({med:.1f}{unit}, Median von {len(vals)} Profilen) - heute stimmt etwas nicht."))
+        elif cur < med * 0.7 and med - cur > thr:
+            rows.append(("OK", f"{label}: {cur:.1f}{unit} liegt klar unter deinem ueblichen Wert ({med:.1f}{unit})."))
+    n = len(hist) + 1
+    for field, label in (("top3", "Plugin"), ("hot", "Methode")):
+        cnt = Counter(x for e in hist for x in (e.get(field) or []))
+        cur = list((m.get("sources") or {}) if field == "top3" else (m.get("hot") or {}))[:3 if field == "top3" else 5]
+        cnt.update(cur)
+        rec = [(c, k) for k, c in cnt.most_common(4) if c >= 3 and k in cur]
+        for c, k in rec:
+            rows.append(("TEXT", f"Wiederkehrend ({label}): {k} war in {c} von {n} Profilen unter den groessten Verbrauchern - dauerhafter Verursacher, kein Zufall."))
+    return rows
 
 
 def add_trend(res):
@@ -393,6 +421,10 @@ def add_trend(res):
         prev = [e for e in history_load() if e.get("typ") == "sampler" and e.get("plattform") == plat]
         if not prev:
             return
+        extra = baseline_rows(m, prev)
+        if extra:
+            res["report"].sections.insert(2 if len(res["report"].sections) > 2 else len(res["report"].sections),
+                                          ("Normalzustand und wiederkehrende Funde", extra))
         p = prev[-1]
         rows = []
         for key, label, hi_bad, unit in (("last", "Tick-Auslastung", True, "%"), ("mspt", "MSPT", True, " ms"), ("tps", "TPS", False, ""), ("heap", "Heap", True, "%")):
@@ -1168,6 +1200,11 @@ def categorize(key):
     return None
 
 
+def load_ok(m):
+    """True, wenn der Server genug ausgelastet ist, dass Einzelposten relevant sind."""
+    return (m.get("auslastung") or 0) >= 35
+
+
 def analyse_profile(sd, rep, m, tips):
     threads = sd["threads"]
     mt = main_thread(threads)
@@ -1189,8 +1226,15 @@ def analyse_profile(sd, rep, m, tips):
     pat_time = defaultdict(float)
     pat_rx = [(name, re.compile(pat)) for name, pat, _, _ in PATTERN_RULES]
 
+    n_pat = len(pat_rx)
+    EP = [("Event-Listener", re.compile(r"SimplePluginManager\.callEvent|RegisteredListener\.callEvent|EventExecutor\.execute|TimedEventExecutor")),
+          ("Befehl", re.compile(r"PluginCommand\.execute|SimpleCommandMap\.dispatch|CraftServer\.dispatchCommand")),
+          ("Scheduler-Task", re.compile(r"CraftScheduler\.mainThreadHeartbeat|CraftTask\.run|CraftScheduler\$|FoliaRunnable|BukkitRunnable\.run"))]
+    handlers = defaultdict(lambda: defaultdict(float))
+
     def pat_mask(key):
-        return sum(1 << k for k, (_, rx) in enumerate(pat_rx) if rx.search(key))
+        mk = sum(1 << k for k, (_, rx) in enumerate(pat_rx) if rx.search(key))
+        return mk | sum(1 << (n_pat + j) for j, (_, rx) in enumerate(EP) if rx.search(key))
 
     cat_time = defaultdict(float)
     pframes = defaultdict(lambda: defaultdict(float))
@@ -1208,6 +1252,11 @@ def analyse_profile(sd, rep, m, tips):
         if last_src:
             st["src"][last_src] += self_t
         src = cs.get(n["class_name"])
+        if src and last_src is None:   # erster Plugin-Frame unterhalb eines Einstiegspunkts
+            for j in (1, 2, 0):        # Befehl/Task haben Vorrang vor dem allgemeinen Event-Aufruf
+                if amask >> (n_pat + j) & 1:
+                    handlers[EP[j][0]][(src, key)] += tot
+                    break
         if src and self_t > 0:
             pframes[src][(n["class_name"], n.get("method_name", ""), n["line_number"])] += self_t
         if src and src not in srcs:
@@ -1252,6 +1301,18 @@ def analyse_profile(sd, rep, m, tips):
         src = v["src"].most_common(1)[0][0] if v["src"] else ""
         sec.append(("TEXT", f'  {pct(v["self"], work):5.1f}%  {k}' + (f":{line}" if line > 0 else "")))
         sec.append(("TEXT", f'          <- {caller}' + (f"   [Plugin: {src}]" if src else "")))
+    m["einstiege"] = {k: sorted(((pct(v, work), pl, me) for (pl, me), v in d.items()), reverse=True)[:8] for k, d in handlers.items()}
+    if handlers:
+        hs = rep.section("Einstiegspunkte der Plugins (Events, Befehle, Tasks)")
+        hs.append(("TEXT", "Zeit, die Plugin-Code beim Aufruf durch den Server verbraucht (inkl. Unteraufrufe), nach Listener/Befehl/Task:"))
+        for kind, rows in m["einstiege"].items():
+            hs.append(("TEXT", f"{kind}:"))
+            for p_, pl, me in rows[:6]:
+                if p_ < 0.3:
+                    continue
+                hs.append(("WARNUNG" if p_ >= 8 and load_ok(m) else "TEXT", f"  {p_:5.1f}%  {me}   [Plugin: {pl}]"))
+                if p_ >= 8 and load_ok(m):
+                    tips.append(f"{kind} {me} ({p_:.0f}%): kostet viel Zeit - Handler frueh abbrechen, schwere Arbeit asynchron/gebuendelt ausfuehren.")
     cats = sorted(m["kategorien"].items(), key=lambda kv: -kv[1])
     if cats:
         nt = (sd["metadata"] or {}).get("number_of_ticks") or 0
@@ -1404,6 +1465,15 @@ def analyse(sd, opts=None):
     spark_config.plugin_knowledge(md, rep, tips, m)
     cfg_full = config_section(md, rep, tips, healthy, sd.get("time_window_statistics"))
     plugin_section(md, rep, m.get("sources"))
+    if opts.get("log"):
+        try:
+            import spark_log
+            lg = spark_log.analyse_file(opts["log"])
+            spark_log.build_section(lg, md, rep, tips, m)
+        except (OSError, EOFError) as e:
+            notes.append(("WARNUNG", f"Server-Log nicht lesbar: {e}"))
+        except Exception as e:
+            notes.append(("TEXT", f"Log-Auswertung uebersprungen: {e!r}"))
     if opts.get("github"):
         try:
             import spark_github
@@ -1602,8 +1672,40 @@ def main():
     ap.add_argument("--github-zuordnung", metavar="TEXT", help='Plugin-Repo-Zuordnung speichern, z. B. "MeinPlugin=Repo, Anderes=Besitzer/Repo"')
     ap.add_argument("--github-konto", metavar="NAMEN", help="GitHub-Konten (Komma-getrennt) speichern")
     ap.add_argument("--github-token", metavar="TOKEN", help="GitHub-Token (nur Lesezugriff) speichern, fuer private Repos")
+    ap.add_argument("--log", metavar="DATEI", help="Server-Log (latest.log oder .log.gz) mit auswerten")
+    ap.add_argument("--rcon", metavar="HOST[:PORT]", help="RCON-Adresse des Servers speichern")
+    ap.add_argument("--rcon-passwort", metavar="PW", help="RCON-Passwort speichern (verschluesselt unter Windows)")
+    ap.add_argument("--rcon-start", nargs="?", const=-1, type=float, metavar="MINUTEN", help="Spark-Profiler per RCON starten (nur Ticks ueber Schwelle)")
+    ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.rcon or a.rcon_passwort or (a.log and not a.profil):
+        import spark_github
+        host, port = None, None
+        if a.rcon:
+            host, _, pt = a.rcon.partition(":")
+            port = int(pt) if pt.isdigit() else 25575
+        spark_github.save_settings(rcon_host=host, rcon_port=port, rcon_pass=a.rcon_passwort, logpfad=None if a.profil else a.log)
+        print("Server-Einstellungen gespeichert.")
+        if not (a.profil or a.rcon_start is not None or a.rcon_stop or a.github or a.github_check):
+            return
+    if a.rcon_start is not None or a.rcon_stop:
+        import spark_github
+        import spark_rcon
+        cfg = spark_github.load_settings()
+        try:
+            with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
+                if a.rcon_start is not None:
+                    mins = a.rcon_start if a.rcon_start > 0 else cfg["profil_minuten"]
+                    print(spark_rcon.start_profiler(rc, cfg["ticks_over"], mins) or "Profiler gestartet.")
+                    print(f"Es werden nur Ticks ueber {cfg['ticks_over']} ms aufgezeichnet (max. {mins:g} min). Spaeter: --rcon-stop")
+                    return
+                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""))
+        except spark_rcon.RconError as e:
+            sys.exit(str(e))
+        if not code:
+            sys.exit("Kein Spark-Link erhalten. Antwort: " + (ans or "-")[:200] + "\nLog-Pfad in den Einstellungen setzen (--log) oder Link manuell eintragen.")
+        a.profil = [code]
     if a.github_check:
         import spark_github
         st, ch, er = spark_github.run_headless()
@@ -1643,6 +1745,11 @@ def main():
     if not a.profil:
         ap.error("Profil angeben (Link, Code oder Datei)")
     opts = {"updates": a.updates, "deobf": a.deobf}
+    try:
+        import spark_github
+        opts["log"] = a.log or spark_github.load_settings().get("logpfad") or None
+    except Exception:
+        opts["log"] = a.log
     if a.github:
         import spark_github
         gst, _c, _e = spark_github.check()

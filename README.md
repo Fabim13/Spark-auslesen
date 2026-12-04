@@ -77,6 +77,18 @@ Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_proto
 (mehrere mit Komma). Repos mit mehreren `plugin.yml` (Multi-Modul) werden pro Modul ausgewertet.
 **Token** wird unter Windows mit der Benutzer-Verschlüsselung (DPAPI) gespeichert, nicht im Klartext.
 
+## Genauere Fehlersuche (Log, RCON, Verlauf, Einstiegspunkte)
+- **Server-Log:** Pfad zur `latest.log` (oder `.log.gz`) eintragen – wird bei jeder Auswertung einbezogen (Kästchen „Log einbeziehen“).
+  Gefunden werden „Can't keep up“ (mit Spielerzahl), Watchdog, OutOfMemory, Plugin-Exceptions (dem Plugin zugeordnet),
+  „Could not pass event“, Datenbank-Pool-Probleme, wiederholte Warnungen – und welche davon **während der Spark-Messung** passierten
+  (Uhrzeit des Rechners, auf dem das Programm läuft; bei anderer Zeitzone des Servers kann der Abgleich leer bleiben).
+- **Lag-Profil per RCON:** Am Server `enable-rcon=true`, `rcon.port`, `rcon.password` in `server.properties` setzen. Im Programm Adresse und Passwort
+  speichern, dann **„Lag-Profil starten“** (zeichnet nur Ticks über 100 ms auf, max. 30 min) und nach dem Lag **„Profil abholen & auswerten“**.
+  Den Link liest das Programm aus der RCON-Antwort, sonst aus dem Log. Kommandozeile: `--rcon host:25575 --rcon-passwort …`, `--rcon-start`, `--rcon-stop`.
+  RCON ist unverschlüsselt – nur im eigenen Netz/VPN verwenden, Port nicht ins Internet freigeben.
+- **Einstiegspunkte:** Zeit je Event-Listener, Befehl und Scheduler-Task eines Plugins (statt nur „Plugin X braucht 12 %“).
+- **Normalzustand:** Ab 3 früheren Profilen wird verglichen, ob heute etwas vom üblichen Wert abweicht, und welche Plugins/Methoden **immer wieder** vorne liegen.
+
 ## Grenzen
 - Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.
 - Update-Prüfung vergleicht Plugin-Namen mit Modrinth; nicht gelistete Plugins werden übersprungen.

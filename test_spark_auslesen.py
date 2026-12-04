@@ -443,6 +443,125 @@ STATE["repos"] = ["LaggyPlugin"]
 gh.run_headless(get=fake_get); gh._get = _g
 assert "Repos" in open(os.path.join(tmp, "github_protokoll.txt"), encoding="utf-8").read()
 
+# ---------- 8d. Einstiegspunkte (Event/Befehl/Task) ----------
+T = [1000.0] * 4
+ep_nodes = [
+    node("java.lang.Thread", "run", T, [1]),
+    node("net.minecraft.server.MinecraftServer", "tickServer", T, [2, 5, 7]),
+    node("org.bukkit.plugin.SimplePluginManager", "callEvent", [400.0] * 4, [3]),
+    node("org.bukkit.plugin.RegisteredListener", "callEvent", [400.0] * 4, [4]),
+    node("com.example.LaggyPlugin", "onMove", [400.0] * 4, []),
+    node("org.bukkit.command.PluginCommand", "execute", [300.0] * 4, [6]),
+    node("com.example.LaggyPlugin", "onCommand", [300.0] * 4, []),
+    node("org.bukkit.craftbukkit.scheduler.CraftScheduler", "mainThreadHeartbeat", [200.0] * 4, [8]),
+    node("com.example.LaggyPlugin", "run", [200.0] * 4, []),
+]
+sd_ep = dict(threads=[dict(name="Server thread", children=ep_nodes, children_refs=[0], times=T)],
+             class_sources={"com.example.LaggyPlugin": "LaggyPlugin"}, metadata={})
+rep_ep, m_ep, tips_ep = sa.Report(), {}, []
+sa.analyse_profile(sd_ep, rep_ep, m_ep, tips_ep)
+ei = m_ep["einstiege"]
+assert ei["Event-Listener"][0][2].endswith("onMove") and ei["Befehl"][0][2].endswith("onCommand") and ei["Scheduler-Task"][0][2].endswith("run"), ei
+assert abs(ei["Event-Listener"][0][0] - 40) < 1, ei
+
+# ---------- 8e. Normalzustand/Wiederkehrende ----------
+hist = [dict(mspt=10.0, last=30.0, heap=50.0, gc=1.0, top3=["A", "B"], hot=["x.y"]) for _ in range(4)]
+rows = sa.baseline_rows(dict(mspt_median=30.0, auslastung=31.0, heap_pct=51.0, gc_share=1.0, sources={"A": 50.0, "Z": 10.0}, hot={"x.y": 5.0}), hist)
+txt_rows = " | ".join(x for _, x in rows)
+assert "MSPT: 30.0 ms liegt deutlich ueber" in txt_rows and "A war in 5 von 5" in txt_rows and "Tick-Auslastung" not in txt_rows, txt_rows
+assert "Z war" not in txt_rows
+
+# ---------- 8f. Server-Log ----------
+import spark_log as sl, datetime as _dt
+LOG = """[21:10:01] [Server thread/INFO]: Fabi joined the game
+[21:14:03] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 3052ms or 61 ticks behind
+[21:14:09] [Server thread/ERROR]: Could not pass event PlayerMoveEvent to LaggyPlugin v1.0
+org.bukkit.event.EventException: null
+\tat org.bukkit.plugin.java.JavaPluginLoader$1.execute(JavaPluginLoader.java:306) ~[paper-api.jar:?]
+\tat com.example.LaggyPlugin.onMove(LaggyPlugin.java:42) ~[LaggyPlugin-1.0.jar:?]
+Caused by: java.lang.NullPointerException: Cannot invoke "x" because "y" is null
+[21:14:10] [Server thread/ERROR]: Could not pass event PlayerMoveEvent to LaggyPlugin v1.0
+org.bukkit.event.EventException: null
+\tat com.example.LaggyPlugin.onMove(LaggyPlugin.java:42) ~[LaggyPlugin-1.0.jar:?]
+[21:15:00] [HikariPool-1 housekeeper/WARN]: HikariPool-1 - Thread starvation or clock leap detected (housekeeper delta=1m2s)
+[21:15:30] [Server thread/INFO]: Fabi left the game
+[21:16:00] [Server thread/WARN]: Fabi moved too quickly! 1,2,3
+"""
+lg = sl.analyse_text(LOG, _dt.datetime(2026, 5, 5, 23, 0, 0))
+assert lg["lag"][0][1] == 3052 and lg["lag"][0][3] == 1, lg["lag"]
+assert lg["exceptions"][("LaggyPlugin", "EventException")] == 2, lg["exceptions"]
+assert len(lg["events"]) == 2 and lg["hikari"] and lg["moved"] == 1
+mdl = dict(start_time=int(_dt.datetime(2026, 5, 5, 21, 13, 0).timestamp() * 1000), end_time=int(_dt.datetime(2026, 5, 5, 21, 16, 0).timestamp() * 1000))
+repl, ml, tipsl = sa.Report(), {}, []
+sl.build_section(lg, mdl, repl, tipsl, ml)
+tl = " ".join(x for _, secx in repl.sections for _, x in secx)
+for must in ["Can't keep up", "LaggyPlugin", "WAEHREND der Spark-Messung", "Datenbank-Verbindungsprobleme", "3052"]:
+    assert must in tl, must
+assert ml["log_im_fenster"] >= 3
+# Tageswechsel
+lg2 = sl.analyse_text("[23:59:50] [Server thread/INFO]: a joined the game\n[00:00:10] [Server thread/INFO]: b\n", _dt.datetime(2026, 5, 6))
+assert lg2["von"].day == 5 and lg2["bis"].day == 6, (lg2["von"], lg2["bis"])
+lp = os.path.join(tmp, "latest.log"); open(lp, "w", encoding="utf-8").write(LOG)
+res_l = sa.analyse_data(raw, "application/x-spark-sampler", {"log": lp})
+assert "Server-Log" in sa.render(res_l) and "Can't keep up" in sa.render(res_l)
+import gzip as _gz
+_gz.open(os.path.join(tmp, "2026-05-05-1.log.gz"), "wb").write(LOG.encode())
+assert sl.analyse_file(os.path.join(tmp, "2026-05-05-1.log.gz"))["lag"]
+
+# ---------- 8g. RCON (lokaler Fake-Server) ----------
+import socket, struct, threading, spark_rcon as rcm
+RCON_LOG = []
+
+def rcon_server(srv, pw):
+    def rd(c):
+        n = b""
+        while len(n) < 4:
+            x = c.recv(4 - len(n))
+            if not x: return None
+            n += x
+        ln, = struct.unpack("<i", n); d = b""
+        while len(d) < ln: d += c.recv(ln - len(d))
+        return struct.unpack("<ii", d[:8]) + (d[8:-2].decode(),)
+    def wr(c, rid, typ, body):
+        d = struct.pack("<ii", rid, typ) + body.encode() + b"\x00\x00"; c.sendall(struct.pack("<i", len(d)) + d)
+    while True:
+        try: c, _ = srv.accept()
+        except OSError: return
+        rid, typ, body = rd(c)
+        if body != pw:
+            wr(c, -1, 2, ""); c.close(); continue
+        wr(c, rid, 2, "")
+        while True:
+            m_ = rd(c)
+            if not m_: break
+            RCON_LOG.append(m_[2])
+            wr(c, m_[0], 0, "Profiler stopped! https://spark.lucko.me/Abc123xyz" if "stop" in m_[2] else "ok")
+        c.close()
+srv_ = socket.socket(); srv_.bind(("127.0.0.1", 0)); srv_.listen(2)
+threading.Thread(target=rcon_server, args=(srv_, "pw1"), daemon=True).start()
+prt = srv_.getsockname()[1]
+with rcm.Rcon("127.0.0.1", prt, "pw1") as rc_:
+    assert rcm.start_profiler(rc_, 100, 30) == "ok"
+    code_, _ = rcm.stop_and_fetch(rc_)
+assert code_ == "Abc123xyz" and "spark profiler start --timeout 1800 --only-ticks-over 100" in RCON_LOG, (code_, RCON_LOG)
+try:
+    rcm.Rcon("127.0.0.1", prt, "falsch").connect(); assert False
+except rcm.RconError as e_:
+    assert "Passwort" in str(e_)
+try:
+    rcm.Rcon("127.0.0.1", 1, "x", timeout=1).connect(); assert False
+except rcm.RconError as e_:
+    assert "Keine Verbindung" in str(e_)
+srv_.close()
+# Link aus dem Log (Spark meldet Ergebnis nur in die Konsole)
+lp2 = os.path.join(tmp, "l2.log"); open(lp2, "w").write("alt https://spark.lucko.me/OLDOLD1\n")
+pos_ = rcm.log_size(lp2); open(lp2, "a").write("[21:00:00] [Spark Profiler/INFO]: https://spark.lucko.me/NewCode99\n")
+assert rcm.link_from_log(lp2, pos_, wait_s=2, poll=0.2) == "NewCode99"
+assert rcm.link_from_log(lp2, rcm.log_size(lp2), wait_s=0.5, poll=0.2) is None
+gh.save_settings(rcon_pass="geheim", rcon_port=1234, logpfad="x.log")
+s_ = gh.load_settings(); assert s_["rcon_pass"] == "geheim" and s_["rcon_port"] == 1234 and s_["logpfad"] == "x.log"
+gh.save_settings(rcon_pass="", rcon_port=25575, logpfad="")
+
 # ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
 for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
     try:

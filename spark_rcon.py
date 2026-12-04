@@ -1,0 +1,137 @@
+"""Minimaler RCON-Client (Source-RCON-Protokoll) + Spark-Profiler fernsteuern.
+
+Voraussetzung am Server (server.properties): enable-rcon=true, rcon.port=25575, rcon.password=...
+Spark meldet das Profil-Ergebnis teils asynchron (nur in die Konsole/ins Log). Deshalb wird der Link
+zuerst in der RCON-Antwort gesucht und sonst im latest.log (falls dessen Pfad bekannt ist).
+"""
+import os
+import re
+import socket
+import struct
+import time
+
+LINK = re.compile(r"https://spark\.lucko\.me/([A-Za-z0-9]{6,})")
+
+
+class RconError(Exception):
+    pass
+
+
+class Rcon:
+    def __init__(self, host="127.0.0.1", port=25575, password="", timeout=8.0):
+        self.host, self.port, self.password, self.timeout = host, int(port), password, timeout
+        self.sock = None
+        self._id = 0
+
+    def __enter__(self):
+        self.connect()
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+    def _send(self, typ, body):
+        self._id += 1
+        data = struct.pack("<ii", self._id, typ) + body.encode("utf-8") + b"\x00\x00"
+        self.sock.sendall(struct.pack("<i", len(data)) + data)
+        return self._id
+
+    def _recv_exact(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise RconError("Verbindung vom Server geschlossen")
+            buf += chunk
+        return buf
+
+    def _recv(self):
+        (ln,) = struct.unpack("<i", self._recv_exact(4))
+        if ln < 10 or ln > 8192:
+            raise RconError("Ungueltige RCON-Antwort")
+        data = self._recv_exact(ln)
+        rid, typ = struct.unpack("<ii", data[:8])
+        return rid, typ, data[8:-2].decode("utf-8", "replace")
+
+    def connect(self):
+        try:
+            self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        except OSError as e:
+            raise RconError(f"Keine Verbindung zu {self.host}:{self.port} ({e}). RCON am Server aktiv und Port freigegeben?")
+        self.sock.settimeout(self.timeout)
+        rid = self._send(3, self.password)
+        while True:
+            r, typ, _ = self._recv()
+            if typ == 2:
+                if r == -1 or r != rid:
+                    raise RconError("RCON-Passwort falsch")
+                return
+
+    def close(self):
+        try:
+            if self.sock:
+                self.sock.close()
+        finally:
+            self.sock = None
+
+    def command(self, cmd):
+        """Sendet einen Befehl, sammelt (ggf. mehrteilige) Antwort."""
+        rid = self._send(2, cmd)
+        out = []
+        self.sock.settimeout(self.timeout)
+        while True:
+            r, typ, body = self._recv()
+            if r == rid and typ == 0:
+                out.append(body)
+                if len(body.encode("utf-8")) < 4000:      # kurze Antwort = letzte
+                    break
+        return "".join(out)
+
+
+def start_profiler(rc, ticks_over=100, minutes=30):
+    """Startet den Spark-Profiler, der nur Ticks ueber der Schwelle aufzeichnet."""
+    cmd = f"spark profiler start --timeout {int(minutes * 60)}" + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else "")
+    return rc.command(cmd)
+
+
+def stop_profiler(rc):
+    return rc.command("spark profiler stop")
+
+
+def find_link(text, since_pos=0):
+    m = LINK.findall(text[since_pos:] if text else "")
+    return m[-1] if m else None
+
+
+def link_from_log(log_path, since_size=0, wait_s=60, poll=2.0):
+    """Wartet, bis im Log (ab Byte-Position since_size) ein Spark-Link auftaucht."""
+    end = time.time() + wait_s
+    while True:
+        try:
+            with open(log_path, "rb") as f:
+                f.seek(since_size)
+                code = find_link(f.read().decode("utf-8", "replace"))
+            if code:
+                return code
+        except OSError:
+            pass
+        if time.time() >= end:
+            return None
+        time.sleep(poll)
+
+
+def log_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def stop_and_fetch(rc, log_path="", wait_s=90):
+    """Profiler beenden und Link liefern (RCON-Antwort, sonst Log). Rueckgabe: (code|None, antwort)."""
+    pos = log_size(log_path) if log_path else 0
+    ans = stop_profiler(rc)
+    code = find_link(ans)
+    if not code and log_path:
+        code = link_from_log(log_path, pos, wait_s)
+    return code, ans
