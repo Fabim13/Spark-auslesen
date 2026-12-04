@@ -1,33 +1,48 @@
 # Spark-auslesen
 
-Liest ein Minecraft-[spark](https://spark.lucko.me)-Profil (`/spark profiler`) und zeigt auf Deutsch,
-**was los ist** (TPS, MSPT, RAM, GC, CPU, Plugin-/Mod-Anteile, heißeste Methoden)
-und **was sein soll** (konkrete Empfehlungen).
+Liest ein Minecraft-[spark](https://spark.lucko.me)-Profil und zeigt auf Deutsch,
+**was los ist** (Befunde) und **was sein soll** (konkrete Empfehlungen).
+Als Windows-App mit Installer und als Kommandozeilen-Tool.
 
+## Was ausgewertet wird
+| Bereich | Inhalt |
+|---|---|
+| Befunde | TPS, MSPT (Median/95 %/max), Heap, **GC-Anteil**, CPU, System-RAM, Java-Version, Startparameter, Entities |
+| Aktive Zeit | Prozente beziehen sich auf die **aktive Zeit** (Leerlauf/sleep abgezogen) + **Tick-Auslastung** |
+| Hotspots | heißeste Methoden mit **Zeilennummer**, **wer sie aufruft**, welches Plugin dahintersteckt |
+| Plugins/Mods | Last pro Plugin, Version/Autor, optional **Update-Prüfung** (Modrinth) |
+| Zeitverlauf | pro Zeitfenster TPS/MSPT/Spieler/Entities/Chunks, Lagspitzen, **Korrelationen**, Hotspots im schlechtesten Fenster |
+| Entity-Hotspots | Chunks mit den meisten Entities inkl. Blockkoordinaten |
+| Konfiguration | `server.properties`, `bukkit.yml`, `spigot.yml`, `paper-*.yml` → konkrete Soll-Werte |
+| Problemmuster | Datenbank/Datei/Netzwerk im Tick, WorldEdit, Reflection, Logging, synchrones Chunk-Laden, … |
+| Profil-Qualität | zu kurz, grobes Intervall, Ticked-/Allocation-/Lock-Modus |
+| Weitere Typen | **Heap-Summary** und **Health-Report** |
+| Extras | **Vergleich** zweier Profile, **Verlauf**, **Export** (HTML/Markdown, HTML → PDF per Drucken), **Deobfuskierung** (Mojang/Yarn) |
+
+## Kommandozeile
 ```bash
-python3 spark_auslesen.py https://spark.lucko.me/AbC123   # Link
-python3 spark_auslesen.py AbC123                          # nur Code
-python3 spark_auslesen.py profil.bin                      # lokale Rohdatei
-python3 spark_auslesen.py AbC123 --json                   # maschinenlesbar
+python3 spark_auslesen.py https://spark.lucko.me/AbC123          # Link, Code oder Datei
+python3 spark_auslesen.py AbC123 --html bericht.html --md bericht.md
+python3 spark_auslesen.py vorher.bin nachher.bin --vergleich
+python3 spark_auslesen.py AbC123 --updates --deobf              # braucht Internet
+python3 spark_auslesen.py --verlauf
+python3 spark_auslesen.py AbC123 --json
 ```
-
-Nur Python 3, keine Abhängigkeiten. Die Rohdaten werden von `spark-usercontent.lucko.me`
-geladen und mit einem eingebauten Protobuf-Dekoder gelesen. Test: `python3 test_spark_auslesen.py`.
-
-Unterstützt: Sampler-Profile (CPU). Heap-Dumps werden erkannt, aber nicht ausgewertet.
+Nur Python 3, keine Abhängigkeiten. Tests: `python3 test_spark_auslesen.py`.
+Der Verlauf liegt unter `%APPDATA%\SparkAuslesen\verlauf.json`.
 
 ## Windows-App und Installer
+`spark_gui.py` ist die Oberfläche inkl. **eingebettetem Spark-Viewer** (Edge WebView2, bei Windows 10/11
+vorhanden): „Seite aus Viewer auswerten“ analysiert das dort geöffnete Profil.
 
-`spark_gui.py` ist die Oberfläche (Link/Code einfügen → „Auswerten“, oder „Datei öffnen…“).
-Ein **eingebetteter Browser** (Edge WebView2, bei Windows 10/11 vorhanden) zeigt auf Wunsch den echten
-Spark-Viewer; „Seite aus Viewer auswerten“ analysiert das dort geöffnete Profil.
+- *Installer holen:* GitHub → **Actions → Windows-Installer** → neuester Lauf → `SparkAuslesen-Setup`.
+  Der Workflow baut, installiert still, startet die App und testet sie automatisch (Auswertung, Vergleich,
+  Verlauf, Export, Viewer) und deinstalliert wieder.
+- *Selbst bauen (Windows):* Python 3.10+ und [Inno Setup 6](https://jrsoftware.org/isdl.php), dann `build.bat`.
+
 Das Icon (`assets/`) lässt sich mit `python assets/make_icon.py` neu erzeugen.
 
-**Installer bekommen:**
-- *Automatisch:* Im GitHub-Reiter **Actions → Windows-Installer** den neuesten Lauf öffnen und
-  `SparkAuslesen-Setup` herunterladen (enthält `SparkAuslesen-Setup.exe`).
-- *Selbst bauen (Windows):* Python 3.10+ und [Inno Setup 6](https://jrsoftware.org/isdl.php)
-  installieren, dann `build.bat` ausführen → `Output\SparkAuslesen-Setup.exe`.
-
-Der Installer legt das Programm unter „Programme“ ab, erstellt Startmenü-/Desktop-Verknüpfung
-und einen Deinstaller. Die Kommandozeilenversion `spark_auslesen.py` bleibt erhalten.
+## Grenzen
+- Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.
+- Update-Prüfung vergleicht Plugin-Namen mit Modrinth; nicht gelistete Plugins werden übersprungen.
+- Regeln und Schwellwerte sind Erfahrungswerte, keine Garantie – immer gegen die Server-Realität prüfen.

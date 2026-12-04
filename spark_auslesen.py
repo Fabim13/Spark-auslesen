@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
-"""Spark-Profil-Auslesen: liest ein Minecraft-Spark-Profil und zeigt, was los ist.
+"""Spark-Profil-Auslesen: liest ein Minecraft-Spark-Profil und zeigt, was los ist und was sein soll.
 
-Benutzung:
     python3 spark_auslesen.py https://spark.lucko.me/AbC123
-    python3 spark_auslesen.py AbC123
-    python3 spark_auslesen.py profil.sparkprofile     (lokale Rohdatei)
-    python3 spark_auslesen.py AbC123 --json            (Ergebnis als JSON)
+    python3 spark_auslesen.py AbC123 --html bericht.html --md bericht.md
+    python3 spark_auslesen.py vorher.bin nachher.bin --vergleich
+    python3 spark_auslesen.py AbC123 --updates --deobf
+    python3 spark_auslesen.py --verlauf
 
-Keine externen Abhaengigkeiten: das Protobuf-Format von spark wird selbst
-dekodiert (Schema: lucko/spark, spark-common/src/main/proto/spark/*.proto).
+Keine externen Abhaengigkeiten: das Protobuf-Format von spark wird selbst dekodiert
+(Schema: lucko/spark, spark-common/src/main/proto/spark/*.proto).
 """
 import argparse
 import gzip
+import html as htmllib
+import io
 import json
+import math
+import os
 import re
 import struct
 import sys
+import time
+import urllib.parse
 import urllib.request
-from collections import defaultdict
+import zipfile
+from collections import Counter, defaultdict
 
 USERCONTENT = "https://spark-usercontent.lucko.me/"
+UA = {"User-Agent": "spark-auslesen/2.0"}
 
-# ---------------------------------------------------------------------------
-# Protobuf-Dekoder (schemagesteuert)
-# Typen: int, double, str, bytes, bool, msg:<Name>, map:<keytyp>:<valtyp>
-# Feld: nummer -> (name, typ, repeated)
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# 1. Protobuf-Dekoder (schemagesteuert)
+#    Typen: int, double, str, bytes, bool, msg:<Name>, map:<key>:<value>
+# ===========================================================================
 S = {
     "SamplerData": {
         1: ("metadata", "msg:SamplerMetadata", False),
@@ -37,55 +44,39 @@ S = {
         7: ("time_window_statistics", "map:int:msg:WindowStatistics", False),
     },
     "SamplerMetadata": {
-        1: ("creator", "msg:CommandSender", False),
-        2: ("start_time", "int", False),
-        3: ("interval", "int", False),
-        4: ("thread_dumper", "msg:ThreadDumper", False),
-        5: ("data_aggregator", "msg:DataAggregator", False),
-        6: ("comment", "str", False),
+        1: ("creator", "msg:CommandSender", False), 2: ("start_time", "int", False),
+        3: ("interval", "int", False), 4: ("thread_dumper", "msg:ThreadDumper", False),
+        5: ("data_aggregator", "msg:DataAggregator", False), 6: ("comment", "str", False),
         7: ("platform_metadata", "msg:PlatformMetadata", False),
         8: ("platform_statistics", "msg:PlatformStatistics", False),
         9: ("system_statistics", "msg:SystemStatistics", False),
-        10: ("server_configurations", "map:str:str", False),
-        11: ("end_time", "int", False),
-        12: ("number_of_ticks", "int", False),
-        13: ("sources", "map:str:msg:PluginOrMod", False),
-        14: ("extra_platform_metadata", "map:str:str", False),
-        15: ("sampler_mode", "int", False),
-        16: ("sampler_engine", "int", False),
-        17: ("sampler_engine_version", "str", False),
+        10: ("server_configurations", "map:str:str", False), 11: ("end_time", "int", False),
+        12: ("number_of_ticks", "int", False), 13: ("sources", "map:str:msg:PluginOrMod", False),
+        14: ("extra_platform_metadata", "map:str:str", False), 15: ("sampler_mode", "int", False),
+        16: ("sampler_engine", "int", False), 17: ("sampler_engine_version", "str", False),
+        18: ("metrics", "msg:Metrics", False),
     },
-    "ThreadDumper": {1: ("type", "int", False)},
-    "DataAggregator": {1: ("type", "int", False), 2: ("thread_grouper", "int", False)},
+    "ThreadDumper": {1: ("type", "int", False), 3: ("patterns", "str", True)},
+    "DataAggregator": {1: ("type", "int", False), 2: ("thread_grouper", "int", False),
+                       3: ("tick_length_threshold", "int", False),
+                       4: ("number_of_included_ticks", "int", False)},
     "CommandSender": {1: ("type", "int", False), 2: ("name", "str", False)},
     "PluginOrMod": {1: ("name", "str", False), 2: ("version", "str", False),
-                    3: ("author", "str", False), 5: ("builtin", "bool", False)},
-    "ThreadNode": {
-        1: ("name", "str", False),
-        3: ("children", "msg:StackTraceNode", True),
-        4: ("times", "double", True),
-        5: ("children_refs", "int", True),
-    },
-    "StackTraceNode": {
-        3: ("class_name", "str", False),
-        4: ("method_name", "str", False),
-        5: ("parent_line_number", "int", False),
-        6: ("line_number", "int", False),
-        7: ("method_desc", "str", False),
-        8: ("times", "double", True),
-        9: ("children_refs", "int", True),
-    },
-    "PlatformMetadata": {
-        1: ("type", "int", False), 2: ("name", "str", False),
-        3: ("version", "str", False), 4: ("minecraft_version", "str", False),
-        8: ("brand", "str", False), 9: ("spark_version", "str", False),
-    },
-    "SystemStatistics": {
-        1: ("cpu", "msg:Cpu", False), 2: ("memory", "msg:SysMemory", False),
-        3: ("gc", "map:str:msg:Gc", False), 4: ("disk", "msg:Pool", False),
-        5: ("os", "msg:Os", False), 6: ("java", "msg:Java", False),
-        7: ("uptime", "int", False),
-    },
+                    3: ("author", "str", False), 4: ("description", "str", False),
+                    5: ("builtin", "bool", False)},
+    "ThreadNode": {1: ("name", "str", False), 3: ("children", "msg:StackTraceNode", True),
+                   4: ("times", "double", True), 5: ("children_refs", "int", True)},
+    "StackTraceNode": {3: ("class_name", "str", False), 4: ("method_name", "str", False),
+                       5: ("parent_line_number", "int", False), 6: ("line_number", "int", False),
+                       7: ("method_desc", "str", False), 8: ("times", "double", True),
+                       9: ("children_refs", "int", True)},
+    "PlatformMetadata": {1: ("type", "int", False), 2: ("name", "str", False),
+                         3: ("version", "str", False), 4: ("minecraft_version", "str", False),
+                         8: ("brand", "str", False), 9: ("spark_version", "str", False)},
+    "SystemStatistics": {1: ("cpu", "msg:Cpu", False), 2: ("memory", "msg:SysMemory", False),
+                         3: ("gc", "map:str:msg:Gc", False), 4: ("disk", "msg:Pool", False),
+                         5: ("os", "msg:Os", False), 6: ("java", "msg:Java", False),
+                         7: ("uptime", "int", False)},
     "Cpu": {1: ("threads", "int", False), 2: ("process_usage", "msg:Usage", False),
             3: ("system_usage", "msg:Usage", False), 4: ("model_name", "str", False)},
     "Usage": {1: ("last1m", "double", False), 2: ("last15m", "double", False)},
@@ -96,12 +87,10 @@ S = {
     "Os": {1: ("arch", "str", False), 2: ("name", "str", False), 3: ("version", "str", False)},
     "Java": {1: ("vendor", "str", False), 2: ("version", "str", False),
              3: ("vendor_version", "str", False), 4: ("vm_args", "str", False)},
-    "PlatformStatistics": {
-        1: ("memory", "msg:PlatMemory", False), 2: ("gc", "map:str:msg:Gc", False),
-        3: ("uptime", "int", False), 4: ("tps", "msg:Tps", False),
-        5: ("mspt", "msg:Mspt", False), 6: ("ping", "msg:Ping", False),
-        7: ("player_count", "int", False), 8: ("world", "msg:WorldStats", False),
-    },
+    "PlatformStatistics": {1: ("memory", "msg:PlatMemory", False), 2: ("gc", "map:str:msg:Gc", False),
+                           3: ("uptime", "int", False), 4: ("tps", "msg:Tps", False),
+                           5: ("mspt", "msg:Mspt", False), 6: ("ping", "msg:Ping", False),
+                           7: ("player_count", "int", False), 8: ("world", "msg:WorldStats", False)},
     "PlatMemory": {1: ("heap", "msg:MemUsage", False), 2: ("non_heap", "msg:MemUsage", False)},
     "MemUsage": {1: ("used", "int", False), 2: ("committed", "int", False),
                  3: ("init", "int", False), 4: ("max", "int", False)},
@@ -110,29 +99,39 @@ S = {
     "Mspt": {1: ("last1m", "msg:Avg", False), 2: ("last5m", "msg:Avg", False),
              3: ("game_max_ideal_mspt", "int", False)},
     "Ping": {1: ("last15m", "msg:Avg", False)},
-    "Avg": {1: ("mean", "double", False), 2: ("max", "double", False),
-            3: ("min", "double", False), 4: ("median", "double", False),
-            5: ("percentile95", "double", False)},
-    "WorldStats": {1: ("total_entities", "int", False),
-                   2: ("entity_counts", "map:str:int", False)},
-    "WindowStatistics": {
-        1: ("ticks", "int", False), 2: ("cpu_process", "double", False),
-        3: ("cpu_system", "double", False), 4: ("tps", "double", False),
-        5: ("mspt_median", "double", False), 6: ("mspt_max", "double", False),
-        7: ("players", "int", False), 8: ("entities", "int", False),
-        9: ("tile_entities", "int", False), 10: ("chunks", "int", False),
-    },
-    # Heap/Health nur grob, damit eine verstaendliche Meldung kommt
-    "HealthData": {
-        1: ("metadata", "msg:HealthMetadata", False),
-        2: ("time_window_statistics", "map:int:msg:WindowStatistics", False),
-    },
-    "HealthMetadata": {
-        1: ("creator", "msg:CommandSender", False),
-        2: ("platform_metadata", "msg:PlatformMetadata", False),
-        3: ("platform_statistics", "msg:PlatformStatistics", False),
-        4: ("system_statistics", "msg:SystemStatistics", False),
-    },
+    "Avg": {1: ("mean", "double", False), 2: ("max", "double", False), 3: ("min", "double", False),
+            4: ("median", "double", False), 5: ("percentile95", "double", False)},
+    "WorldStats": {1: ("total_entities", "int", False), 2: ("entity_counts", "map:str:int", False),
+                   3: ("worlds", "msg:World", True)},
+    "World": {1: ("name", "str", False), 2: ("total_entities", "int", False),
+              3: ("regions", "msg:Region", True)},
+    "Region": {1: ("total_entities", "int", False), 2: ("chunks", "msg:Chunk", True)},
+    "Chunk": {1: ("x", "int", False), 2: ("z", "int", False), 3: ("total_entities", "int", False),
+              4: ("entity_counts", "map:str:int", False)},
+    "WindowStatistics": {1: ("ticks", "int", False), 2: ("cpu_process", "double", False),
+                         3: ("cpu_system", "double", False), 4: ("tps", "double", False),
+                         5: ("mspt_median", "double", False), 6: ("mspt_max", "double", False),
+                         7: ("players", "int", False), 8: ("entities", "int", False),
+                         9: ("tile_entities", "int", False), 10: ("chunks", "int", False),
+                         11: ("start_time", "int", False), 12: ("end_time", "int", False),
+                         13: ("duration", "int", False)},
+    "DoubleSeries": {1: ("start", "int", False), 2: ("deltas", "int", True), 3: ("values", "double", True)},
+    "AvgSeries": {1: ("start", "int", False), 2: ("deltas", "int", True), 3: ("values", "msg:Avg", True)},
+    "Metrics": {1: ("tps", "msg:DoubleSeries", False), 2: ("tick_duration", "msg:AvgSeries", False)},
+    # Health-Report und Heap-Summary teilen sich die Metadaten-Struktur
+    "HealthData": {1: ("metadata", "msg:HealthMetadata", False),
+                   2: ("time_window_statistics", "map:int:msg:WindowStatistics", False)},
+    "HealthMetadata": {1: ("creator", "msg:CommandSender", False),
+                       2: ("platform_metadata", "msg:PlatformMetadata", False),
+                       3: ("platform_statistics", "msg:PlatformStatistics", False),
+                       4: ("system_statistics", "msg:SystemStatistics", False),
+                       5: ("generated_time", "int", False),
+                       6: ("server_configurations", "map:str:str", False),
+                       7: ("sources", "map:str:msg:PluginOrMod", False),
+                       9: ("metrics", "msg:Metrics", False)},
+    "HeapData": {1: ("metadata", "msg:HealthMetadata", False), 2: ("entries", "msg:HeapEntry", True)},
+    "HeapEntry": {1: ("order", "int", False), 2: ("instances", "int", False),
+                  3: ("size", "int", False), 4: ("type", "str", False)},
 }
 
 
@@ -152,7 +151,6 @@ def _signed64(v):
 
 
 def _scalar(kind, wire, val):
-    """val: int (varint/fixed) oder bytes (len-delimited)."""
     if kind == "double":
         return struct.unpack("<d", val)[0] if wire == 1 else float(val)
     if kind == "int":
@@ -161,9 +159,7 @@ def _scalar(kind, wire, val):
         return bool(val)
     if kind == "str":
         return val.decode("utf-8", "replace")
-    if kind == "bytes":
-        return val
-    raise ValueError(kind)
+    return val
 
 
 def _iter_fields(buf):
@@ -186,23 +182,28 @@ def _iter_fields(buf):
 
 
 def _decode_packed(kind, data):
-    out, pos = [], 0
     if kind == "double":
         return list(struct.unpack(f"<{len(data) // 8}d", data))
+    out, pos = [], 0
     while pos < len(data):
         v, pos = _varint(data, pos)
         out.append(_signed64(v))
     return out
 
 
+_DEFAULTS = {"int": 0, "double": 0.0, "str": "", "bool": False, "bytes": b""}
+
+
 def decode(name, buf):
     schema = S[name]
     obj = {}
-    for fno, (fname, ftype, rep) in schema.items():
+    for _, (fname, ftype, rep) in schema.items():
         if rep:
             obj[fname] = []
         elif ftype.startswith("map:"):
             obj[fname] = {}
+        elif not ftype.startswith("msg:"):
+            obj[fname] = _DEFAULTS.get(ftype)
     for num, wire, val in _iter_fields(buf):
         if num not in schema:
             continue
@@ -234,60 +235,229 @@ def decode(name, buf):
     return obj
 
 
-# ---------------------------------------------------------------------------
-# Laden
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# 2. Laden, Verlauf, Datenverzeichnis
+# ===========================================================================
+def data_dir():
+    base = os.environ.get("SPARK_AUSLESEN_HOME") or os.path.join(
+        os.environ.get("APPDATA") or os.path.expanduser("~/.config"), "SparkAuslesen")
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
 def extract_code(arg):
     m = re.search(r"spark\.lucko\.me/([A-Za-z0-9]+)", arg)
     if m:
         return m.group(1)
-    if re.fullmatch(r"[A-Za-z0-9]{6,20}", arg):
-        return arg
-    return None
+    return arg if re.fullmatch(r"[A-Za-z0-9]{6,20}", arg) else None
 
 
 def load(arg):
-    """Gibt (rohbytes, content_type) zurueck."""
-    import os
+    """-> (rohbytes, content_type)"""
     if os.path.isfile(arg):
         with open(arg, "rb") as f:
             data = f.read()
-        ctype = "application/x-spark-sampler"
+        ctype = ""
     else:
         code = extract_code(arg)
         if not code:
-            sys.exit(f"'{arg}' ist weder Datei noch Spark-Link/Code.")
-        req = urllib.request.Request(USERCONTENT + code,
-                                     headers={"User-Agent": "spark-auslesen/1.0"})
+            raise SystemExit(f"'{arg}' ist weder Datei noch Spark-Link/Code.")
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                data = r.read()
-                ctype = r.headers.get("Content-Type", "")
+            with urllib.request.urlopen(urllib.request.Request(USERCONTENT + code, headers=UA), timeout=60) as r:
+                data, ctype = r.read(), r.headers.get("Content-Type", "")
         except Exception as e:
-            sys.exit(f"Download fehlgeschlagen: {e}")
+            raise SystemExit(f"Download fehlgeschlagen: {e}")
     if data[:2] == b"\x1f\x8b":
         data = gzip.decompress(data)
     return data, ctype
 
 
-# ---------------------------------------------------------------------------
-# Analyse
-# ---------------------------------------------------------------------------
+def detect_kind(data, ctype):
+    """Content-Type oder (bei lokalen Dateien) Probe-Dekodierung."""
+    for k in ("sampler", "heap", "health"):
+        if k in ctype:
+            return k
+    best = None
+    for k, name in (("sampler", "SamplerData"), ("heap", "HeapData"), ("health", "HealthData")):
+        try:
+            d = decode(name, data)
+        except Exception:
+            continue
+        md = d.get("metadata") or {}
+        score = bool(md) + bool((md.get("platform_metadata") or {}).get("name")) \
+            + (k == "sampler" and bool(d.get("threads"))) + (k == "heap" and bool(d.get("entries")))
+        if best is None or score > best[0]:
+            best = (score, k)
+    return best[1] if best else "sampler"
+
+
+def history_path():
+    return os.path.join(data_dir(), "verlauf.json")
+
+
+def history_load():
+    try:
+        with open(history_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def history_add(quelle, res):
+    m = res.get("metrics", {})
+    h = history_load()
+    h.append({"zeit": time.strftime("%Y-%m-%d %H:%M"), "quelle": quelle, "typ": res.get("typ"),
+              "plattform": res.get("info", {}).get("plattform", ""),
+              "tps": m.get("tps"), "mspt": m.get("mspt_median"), "heap": m.get("heap_pct"),
+              "last": m.get("auslastung"), "top": m.get("top_source")})
+    with open(history_path(), "w", encoding="utf-8") as f:
+        json.dump(h[-200:], f, ensure_ascii=False, indent=1)
+
+
+def history_text():
+    h = history_load()
+    if not h:
+        return "Noch keine ausgewerteten Profile im Verlauf."
+    f = lambda v, p="{:.1f}": "-" if v is None else p.format(v)
+    rows = ["Zeit              TPS    MSPT   Heap%  Last%  Top-Plugin         Quelle"]
+    for e in h[-30:]:
+        rows.append(f'{e["zeit"]}  {f(e["tps"]):>5}  {f(e["mspt"]):>5}  {f(e["heap"], "{:.0f}"):>5}  '
+                    f'{f(e["last"], "{:.0f}"):>5}  {(e["top"] or "-")[:17]:<17}  {e["quelle"]}')
+    if len(h) >= 2 and h[-1]["tps"] is not None and h[-2]["tps"] is not None:
+        d = h[-1]["tps"] - h[-2]["tps"]
+        rows.append(f"\nTrend zum vorigen Profil: TPS {d:+.1f}")
+    return "\n".join(rows)
+
+
+# ===========================================================================
+# 3. Bericht-Struktur (ein Datenmodell, drei Ausgaben: Text, Markdown, HTML)
+# ===========================================================================
+LEVELS = {"KRITISCH": 0, "WARNUNG": 1, "OK": 2}
+
+
+class Report:
+    def __init__(self):
+        self.sections = []
+
+    def section(self, title):
+        s = (title, [])
+        self.sections.append(s)
+        return s[1]
+
+    def levels(self):
+        return [(k, t) for _, items in self.sections for k, t in items if k in LEVELS]
+
+
+def render_text(rep, head=None):
+    out = []
+    if head:
+        out += ["=" * 70, " SPARK-PROFIL AUSWERTUNG", "=" * 70] + head
+    for title, items in rep.sections:
+        if not items:
+            continue
+        out.append(f"\n--- {title} ---")
+        lv = sorted([i for i in items if i[0] in LEVELS], key=lambda x: LEVELS[x[0]])
+        rest = [i for i in items if i[0] not in LEVELS]
+        for k, t in lv:
+            out.append(f"[{k:8}] {t}")
+        for k, t in rest:
+            out.append(f"* {t}" if k == "TIP" else t)
+    return "\n".join(out)
+
+
+def render_md(rep, head=None):
+    out = ["# Spark-Profil Auswertung", ""] + [f"- {h}" for h in (head or [])]
+    ic = {"KRITISCH": "🔴", "WARNUNG": "🟠", "OK": "🟢"}
+    for title, items in rep.sections:
+        if not items:
+            continue
+        out += ["", f"## {title}", ""]
+        tbl = [t for k, t in items if k == "TEXT"]
+        for k, t in sorted([i for i in items if i[0] in LEVELS], key=lambda x: LEVELS[x[0]]):
+            out.append(f"- {ic[k]} **{k}** {t}")
+        for k, t in items:
+            if k == "TIP":
+                out.append(f"- {t}")
+        if tbl:
+            out += ["", "```"] + tbl + ["```"]
+    return "\n".join(out) + "\n"
+
+
+def render_html(rep, head=None):
+    css = ("body{font:15px Segoe UI,sans-serif;max-width:960px;margin:2em auto;padding:0 1em;color:#222}"
+           "h1{color:#b8860b}h2{border-bottom:2px solid #f5b324;padding-bottom:3px;margin-top:1.6em}"
+           ".KRITISCH{color:#c0392b;font-weight:700}.WARNUNG{color:#b9770e;font-weight:700}"
+           ".OK{color:#1e8449;font-weight:700}pre{background:#f4f4f4;padding:10px;overflow:auto}"
+           "li{margin:3px 0}@media print{body{margin:0}}")
+    o = [f"<!doctype html><meta charset=utf-8><title>Spark-Auswertung</title><style>{css}</style>",
+         "<h1>Spark-Profil Auswertung</h1>"]
+    if head:
+        o.append("<ul>" + "".join(f"<li>{htmllib.escape(h)}</li>" for h in head) + "</ul>")
+    for title, items in rep.sections:
+        if not items:
+            continue
+        o.append(f"<h2>{htmllib.escape(title)}</h2><ul>")
+        for k, t in sorted([i for i in items if i[0] in LEVELS], key=lambda x: LEVELS[x[0]]):
+            o.append(f'<li><span class="{k}">{k}</span> {htmllib.escape(t)}</li>')
+        for k, t in items:
+            if k == "TIP":
+                o.append(f"<li>{htmllib.escape(t)}</li>")
+        o.append("</ul>")
+        tbl = [t for k, t in items if k == "TEXT"]
+        if tbl:
+            o.append("<pre>" + htmllib.escape("\n".join(tbl)) + "</pre>")
+    return "\n".join(o)
+
+
+# ===========================================================================
+# 4. Hilfsfunktionen
+# ===========================================================================
+def pct(a, b):
+    return 100.0 * a / b if b else 0.0
+
+
+def fmt_mem(b):
+    return f"{b / 1024 ** 3:.2f} GB" if b >= 1024 ** 3 else f"{b / 1024 ** 2:.0f} MB"
+
+
+def spark_line(vals):
+    if not vals:
+        return ""
+    lo, hi = min(vals), max(vals)
+    bars = "▁▂▃▄▅▆▇█"
+    return "".join(bars[0 if hi == lo else int((v - lo) / (hi - lo) * 7)] for v in vals)
+
+
+def pearson(xs, ys):
+    n = len(xs)
+    if n < 4:
+        return 0.0
+    mx, my = sum(xs) / n, sum(ys) / n
+    sx = math.sqrt(sum((x - mx) ** 2 for x in xs))
+    sy = math.sqrt(sum((y - my) ** 2 for y in ys))
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sx * sy) if sx and sy else 0.0
+
+
+def fmt_time(ms):
+    return time.strftime("%H:%M", time.gmtime(ms / 1000)) + " UTC" if ms else ""
+
+
 def node_total(n):
     return sum(n["times"])
 
 
 def walk(thread):
-    """Liefert (node, tiefe, vorfahren-liste) fuer alle Knoten eines Threads."""
+    """(node_index, node, ancestors[Knoten]) fuer alle Knoten eines Threads."""
     nodes = thread["children"]
-    stack = [(nodes[i], [], ) for i in reversed(thread["children_refs"]) if i < len(nodes)]
+    stack = [(i, []) for i in reversed(thread["children_refs"]) if i < len(nodes)]
     while stack:
-        n, anc = stack.pop()
-        yield n, anc
+        i, anc = stack.pop()
+        n = nodes[i]
+        yield i, n, anc
         path = anc + [n]
-        for i in reversed(n["children_refs"]):
-            if i < len(nodes):
-                stack.append((nodes[i], path))
+        for j in reversed(n["children_refs"]):
+            if j < len(nodes):
+                stack.append((j, path))
 
 
 def thread_total(thread):
@@ -303,266 +473,802 @@ def main_thread(threads):
     return max(threads, key=thread_total) if threads else None
 
 
-def analyse_thread(thread, class_sources):
-    nodes = thread["children"]
-    total = thread_total(thread)
-    self_time = defaultdict(float)
-    source_time = defaultdict(float)
-    for n, anc in walk(thread):
-        kids = sum(node_total(nodes[i]) for i in n["children_refs"] if i < len(nodes))
-        key = f'{n["class_name"]}.{n["method_name"]}'
-        self_time[key] += max(node_total(n) - kids, 0)
-        src = class_sources.get(n["class_name"])
-        if src and not any(class_sources.get(a["class_name"]) == src for a in anc):
-            source_time[src] += node_total(n)
-    return total, self_time, source_time
+def key_of(n):
+    return f'{n["class_name"]}.{n["method_name"]}'
 
 
-HINTS = [
-    (r"(?i)hopper", "Hopper: Anzahl reduzieren, Hopper-Ketten/Item-Filter vermeiden, "
-                "Paper: hopper.disable-move-event / Cooldown erhoehen."),
-    (r"(entity|Entity).*(tick|Tick|collid|Collid|move)|EntityCollision|pushEntities",
-     "Entities: Mob-/Item-Farmen begrenzen, entity-activation-range & mob-spawn-limits senken, "
-     "alte Items/Tiere cullen."),
-    (r"[Cc]hunk(Map|Holder|Provider|Loading|Gen|Status|Serializer)|generateChunk|ChunkGenerator|"
-     r"worldgen|WorldGen",
-     "Chunk-Laden/-Generieren: Welt vorgenerieren (Chunky), view-/simulation-distance senken."),
-    (r"[Ll]ight(Engine|ing)|LevelLightEngine", "Licht-Updates: grosse Bau-/Sprengaktionen oder Lichtquellen-Spam pruefen."),
-    (r"[Rr]edstone|Observer|Piston", "Redstone/Pistons: Clocks und grosse Redstone-Maschinen pruefen."),
-    (r"[Pp]athfind|Navigation|Goal(Selector)?", "KI/Pathfinding: Mob-Anzahl und Despawn-Regeln pruefen."),
-    (r"[Ss]pawn(er|Placement|Group)|NaturalSpawner", "Mob-Spawning: spawn-limits, Spawner und Mobfarmen pruefen."),
-    (r"[Ss]ave|[Ww]riteNbt|Serializ|Region.*[Ww]rite|RegionFile",
-     "Speichern/IO: Autosave-Intervall erhoehen, schnelle SSD nutzen, Backups ausserhalb der Spitzenzeit."),
-    (r"[Pp]acket|Network|Connection\.|Netty", "Netzwerk: Anti-Cheat/Packet-Plugins pruefen, Spielerzahl vs. Bandbreite."),
-    (r"Thread\.sleep|LockSupport\.park|Object\.wait|Unsafe\.park",
-     "Wartezeit (sleep/park) - das ist meist Leerlauf und kein Problem."),
+IDLE = re.compile(r"Thread\.sleep|\.park\w*$|Object\.wait\w*$|epollWait")
+
+
+# ===========================================================================
+# 5. Deobfuskierung (Mojang-Mappings / Fabric-Yarn) - optional, braucht Internet
+# ===========================================================================
+def _cached_download(url, name):
+    p = os.path.join(data_dir(), name)
+    if not os.path.exists(p):
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=90) as r:
+            blob = r.read()
+        with open(p, "wb") as f:
+            f.write(blob)
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def parse_proguard(text):
+    """Mojang client_mappings -> (klassen{obf:named}, methoden{(obfklasse,obfmethode):named})"""
+    cls, meth, cur = {}, {}, None
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if not line.startswith(" "):
+            m = re.match(r"(\S+) -> (\S+):", line)
+            if m:
+                cur = m.group(2)
+                cls[cur] = m.group(1)
+        elif cur and "(" in line:
+            m = re.match(r"\s+(?:\d+:\d+:)?\S+ (\w+)\(.*\) -> (\S+)", line)
+            if m:
+                meth[(cur, m.group(2))] = m.group(1)
+    return cls, meth
+
+
+def parse_tiny2(text):
+    """Fabric tiny v2 (intermediary -> named) -> (klassen, methoden{(klasse,intermediary):named})"""
+    cls, meth, cur = {}, {}, None
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if parts[0] == "c" and len(parts) >= 3:
+            cur = parts[1].replace("/", ".")
+            cls[cur] = (parts[2] or parts[1]).replace("/", ".")
+        elif parts[0] == "" and len(parts) >= 5 and parts[1] == "m" and cur:
+            meth[(cur, parts[3])] = parts[4] or parts[3]
+    return cls, meth
+
+
+def obfuscation_kind(sd):
+    sample = [n for t in sd["threads"][:3] for n in t["children"][:400]]
+    if any(re.match(r"class_\d+", n["class_name"].split(".")[-1]) or n["method_name"].startswith("method_")
+           for n in sample):
+        return "intermediary"
+    mc = [n for n in sample if re.fullmatch(r"[a-z]{1,3}(\.[a-z]{1,3})*", n["class_name"])]
+    return "mojang" if len(mc) > len(sample) * 0.3 and sample else None
+
+
+def apply_mappings(sd, cls, meth):
+    n_changed = 0
+    for t in sd["threads"]:
+        for n in t["children"]:
+            old_c = n["class_name"]
+            new_m = meth.get((old_c, n["method_name"]))
+            if new_m:
+                n["method_name"] = new_m
+                n_changed += 1
+            if old_c in cls:
+                n["class_name"] = cls[old_c]
+                n_changed += 1
+    sd["class_sources"] = {cls.get(k, k): v for k, v in sd["class_sources"].items()}
+    return n_changed
+
+
+def deobfuscate(sd, notes):
+    """Wendet Mappings an. Gibt Hinweise in notes[] zurueck. Fehler brechen die Auswertung nie ab."""
+    kind = obfuscation_kind(sd)
+    if not kind:
+        return
+    mc = ((sd["metadata"] or {}).get("platform_metadata") or {}).get("minecraft_version", "")
+    try:
+        if kind == "mojang":
+            man = json.loads(_cached_download(
+                "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", "mojang_manifest.json"))
+            v = next(x for x in man["versions"] if x["id"] == mc)
+            vj = json.loads(_cached_download(v["url"], f"mojang_{mc}.json"))
+            txt = _cached_download(vj["downloads"]["client_mappings"]["url"], f"mojang_{mc}.txt").decode()
+            cls, meth = parse_proguard(txt)
+        else:
+            lst = json.loads(_cached_download(f"https://meta.fabricmc.net/v2/versions/yarn/{mc}", f"yarn_{mc}.json"))
+            ver = lst[0]["version"]
+            jar = _cached_download(
+                f"https://maven.fabricmc.net/net/fabricmc/yarn/{ver}/yarn-{ver}-mergedv2.jar", f"yarn_{ver}.jar")
+            with zipfile.ZipFile(io.BytesIO(jar)) as z:
+                cls, meth = parse_tiny2(z.read("mappings/mappings.tiny").decode())
+        notes.append(("INFO", f"Deobfuskierung ({kind}, MC {mc}): {apply_mappings(sd, cls, meth)} Namen ersetzt."))
+    except Exception as e:
+        notes.append(("WARNUNG", f"Namen sind verschleiert ({kind}), Mappings konnten nicht geladen werden: {e}"))
+
+
+# ===========================================================================
+# 6. Plugin-Update-Pruefung (Modrinth) - optional, braucht Internet
+# ===========================================================================
+def _norm_ver(v):
+    return re.sub(r"^v", "", re.sub(r"[-+].*$", "", v.strip().lower()))
+
+
+def check_updates(sources, notes):
+    api = "https://api.modrinth.com/v2/"
+    done = 0
+    for key, s in sorted(sources.items()):
+        if s.get("builtin") or not s.get("name") or done >= 15:
+            continue
+        done += 1
+        try:
+            q = urllib.parse.quote(s["name"])
+            hits = json.load(urllib.request.urlopen(
+                urllib.request.Request(f"{api}search?query={q}&limit=5", headers=UA), timeout=8))["hits"]
+            hit = next((h for h in hits if h["title"].lower() == s["name"].lower()
+                        or h["slug"] == s["name"].lower()), None)
+            if not hit:
+                continue
+            vers = json.load(urllib.request.urlopen(
+                urllib.request.Request(f'{api}project/{hit["project_id"]}/version', headers=UA), timeout=8))
+            nums = [_norm_ver(v["version_number"]) for v in vers]
+            mine = _norm_ver(s.get("version", ""))
+            if mine in nums and nums.index(mine) > 0:
+                notes.append(("WARNUNG", f'{s["name"]} {s["version"]}: {nums.index(mine)} neuere Version(en) auf '
+                                         f'Modrinth, aktuell {vers[0]["version_number"]}.'))
+            elif mine not in nums and nums:
+                notes.append(("INFO", f'{s["name"]} {s["version"]}: neueste Modrinth-Version ist '
+                                      f'{vers[0]["version_number"]} (Versionsvergleich unsicher).'))
+        except Exception:
+            continue
+    if not any(k == "WARNUNG" for k, _ in notes):
+        notes.append(("INFO", "Update-Pruefung (Modrinth): keine veralteten Plugins gefunden bzw. nicht gelistet."))
+
+
+# ===========================================================================
+# 7. Konfigurations-Regeln (Paper/Spigot/Bukkit/server.properties) -> konkrete Werte
+# ===========================================================================
+def _flatten(obj, prefix=""):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _flatten(v, f"{prefix}.{k}" if prefix else str(k))
+    else:
+        yield prefix, obj
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _gt(limit):
+    return lambda v: (_num(v) is not None and _num(v) > limit)
+
+
+def _is(val):
+    return lambda v: str(v).lower() == str(val).lower()
+
+
+# (Dateimuster, Pfad-Regex, Pruefung, Meldung)
+CFG_RULES = [
+    (r"server\.properties", r"^view-distance$", _gt(10),
+     "view-distance={v} - 8 bis 10 spart viel CPU und Bandbreite (server.properties)."),
+    (r"server\.properties", r"^simulation-distance$", _gt(8),
+     "simulation-distance={v} - 5 bis 8 reicht meist (server.properties)."),
+    (r"bukkit", r"spawn-limits\.monsters$", _gt(50), "bukkit.yml spawn-limits.monsters={v} -> 20 bis 40."),
+    (r"bukkit", r"spawn-limits\.animals$", _gt(15), "bukkit.yml spawn-limits.animals={v} -> 5 bis 10."),
+    (r"bukkit", r"spawn-limits\.water-animals$", _gt(10), "bukkit.yml spawn-limits.water-animals={v} -> 3 bis 5."),
+    (r"bukkit", r"spawn-limits\.ambient$", _gt(5), "bukkit.yml spawn-limits.ambient={v} -> 1."),
+    (r"bukkit", r"ticks-per\.monster-spawns$", lambda v: _num(v) == 1,
+     "bukkit.yml ticks-per.monster-spawns=1 -> 5 bis 10 senkt Spawn-Last deutlich."),
+    (r"spigot", r"entity-activation-range\.animals$", _gt(16),
+     "spigot.yml entity-activation-range.animals={v} -> 16 oder weniger."),
+    (r"spigot", r"entity-activation-range\.monsters$", _gt(24),
+     "spigot.yml entity-activation-range.monsters={v} -> 24 oder weniger."),
+    (r"spigot", r"entity-activation-range\.misc$", _gt(8), "spigot.yml entity-activation-range.misc={v} -> 8."),
+    (r"spigot", r"mob-spawn-range$", _gt(6), "spigot.yml mob-spawn-range={v} -> 4 bis 6."),
+    (r"spigot", r"merge-radius\.item$", lambda v: _num(v) is not None and _num(v) < 2.5,
+     "spigot.yml merge-radius.item={v} -> 2.5 oder mehr (weniger Item-Entities)."),
+    (r"paper", r"max-auto-save-chunks-per-tick$", _gt(24),
+     "paper max-auto-save-chunks-per-tick={v} -> 8 bis 24 vermeidet Lagspitzen beim Speichern."),
+    (r"paper", r"hopper\.disable-move-event$", _is(False),
+     "paper hopper.disable-move-event=false -> true, wenn kein Plugin das Event braucht (spart Hopper-Last)."),
+    (r"paper", r"optimize-explosions$", _is(False), "paper optimize-explosions=false -> true."),
+    (r"paper", r"per-player-mob-spawns$", _is(False), "paper per-player-mob-spawns=false -> true (faireres Spawnen)."),
+    (r"paper", r"mob-spawner-tick-rate$", lambda v: _num(v) == 1, "paper mob-spawner-tick-rate=1 -> 2."),
+    (r"paper", r"keep-spawn-loaded(-range)?$", lambda v: v is True or (_num(v) or 0) > 0,
+     "Spawn-Chunks bleiben geladen (keep-spawn-loaded) - bei vielen Welten abschalten."),
+    (r"paper", r"entity-per-chunk-save-limit\.", lambda v: _num(v) == -1,
+     "paper entity-per-chunk-save-limit unbegrenzt - Limits (z. B. 20 bis 50) verhindern Entity-Massen."),
 ]
 
 
-def fmt_mem(b):
-    return f"{b / 1024 ** 3:.2f} GB" if b >= 1024 ** 3 else f"{b / 1024 ** 2:.0f} MB"
+def check_config(cfg):
+    out, seen = [], set()
+    for fname, raw in cfg.items():
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        for path, val in _flatten(data):
+            for fpat, ppat, test, msg in CFG_RULES:
+                if re.search(fpat, fname, re.I) and re.search(ppat, path) and test(val):
+                    m = msg.format(v=val)
+                    if m not in seen:
+                        seen.add(m)
+                        out.append(m)
+    return out
 
 
-def pct(a, b):
-    return 100.0 * a / b if b else 0.0
+# ===========================================================================
+# 8. Regeln fuer bekannte Problemmuster
+# ===========================================================================
+# (Name, Regex auf "Klasse.Methode", Schwelle % der aktiven Zeit, Hinweis)
+PATTERN_RULES = [
+    ("Datenbank (JDBC)", r"java\.sql|com\.mysql|org\.mariadb|org\.sqlite|org\.postgresql|HikariPool|com\.zaxxer", 2.0,
+     "Synchrone Datenbankzugriffe auf dem Hauptthread - Abfragen asynchron ausfuehren (Scheduler/Async-Task) und Ergebnisse cachen."),
+    ("Datei-Ein-/Ausgabe", r"java\.io\.File(Input|Output)Stream|java\.nio\.file\.Files|java\.io\.RandomAccessFile", 2.0,
+     "Dateizugriffe auf dem Hauptthread - Lesen/Schreiben asynchron und gebuendelt erledigen."),
+    ("Netzwerk-Aufrufe", r"java\.net\.(Socket|HttpURLConnection|URL)|java\.net\.http|okhttp3", 1.5,
+     "Web-/Netzwerkanfragen blockieren den Tick - ausschliesslich asynchron ausfuehren."),
+    ("WorldEdit/FAWE", r"com\.sk89q\.worldedit|com\.fastasyncworldedit", 8.0,
+     "Grosse WorldEdit-Operationen - in kleinere Teile aufteilen oder FAWE mit Async-Platzierung nutzen."),
+    ("Reflection", r"java\.lang\.reflect|jdk\.internal\.reflect", 4.0,
+     "Viel Reflection im Tick - Plugin-Autor kontaktieren oder Alternativen suchen."),
+    ("Logging", r"java\.util\.logging|org\.apache\.logging|org\.slf4j", 3.0,
+     "Viel Zeit mit Logging - Debug-/Spam-Ausgaben in Plugins und Konsole reduzieren."),
+    ("JSON-Serialisierung", r"com\.google\.gson|com\.fasterxml\.jackson", 3.0,
+     "Viel JSON-Verarbeitung auf dem Hauptthread - cachen oder asynchron erledigen."),
+    ("Chunks synchron laden", r"CraftWorld\.(getChunkAt|loadChunk)|World\.getChunkAt\(|Chunk\.load", 3.0,
+     "Plugins laden Chunks synchron - getChunkAtAsync/PaperLib nutzen."),
+    ("Entity-Suche", r"getNearbyEntities|getEntitiesWithinRadius|World\.getEntities|getLivingEntities", 3.0,
+     "Haeufige Entity-Umkreissuchen - Suchradius und Frequenz im Plugin verringern."),
+    ("Plugin-Scheduler", r"CraftScheduler\.mainThreadHeartbeat|BukkitScheduler", 10.0,
+     "Viele Plugin-Tasks laufen synchron im Tick - Plugin-Tasks mit der Quellen-Liste eingrenzen."),
+]
+
+# Hinweise fuer die heissesten Methoden (Eigenzeit)
+HINTS = [
+    (r"(?i)hopper", "Hopper: Anzahl reduzieren, Hopper-Ketten vermeiden; Paper: hopper.disable-move-event, Cooldown erhoehen."),
+    (r"(?i)(entity|mob).*(tick|collid|push|move)|pushEntities|EntityCollision",
+     "Entities: Mob-/Item-Farmen begrenzen, entity-activation-range & spawn-limits senken, alte Items/Tiere entfernen."),
+    (r"[Cc]hunk(Map|Holder|Provider|Loading|Gen|Status|Serializer)|generateChunk|ChunkGenerator|[Ww]orldgen",
+     "Chunks laden/generieren: Welt vorgenerieren (Chunky), view-/simulation-distance senken."),
+    (r"[Ll]ight(Engine|ing)", "Licht-Updates: grosse Bau-/Sprengaktionen und Licht-Spam pruefen."),
+    (r"[Rr]edstone|Observer|Piston", "Redstone/Pistons: Clocks und grosse Maschinen pruefen."),
+    (r"[Pp]athfind|Navigation|GoalSelector", "KI/Pathfinding: Mob-Anzahl und Despawn-Regeln pruefen."),
+    (r"[Ss]pawner|NaturalSpawner|SpawnPlacement", "Mob-Spawning: spawn-limits, Spawner und Mobfarmen pruefen."),
+    (r"[Ww]riteNbt|Serializ|RegionFile|[Ss]aveAll|ChunkMap\.save",
+     "Speichern/IO: Autosave-Intervall erhoehen, SSD nutzen, Backups ausserhalb der Spitzenzeit."),
+    (r"[Pp]acket|Netty", "Netzwerk: Anti-Cheat/Packet-Plugins pruefen, Spielerzahl vs. Bandbreite."),
+]
+# Nur wenn der Name wirklich Minecraft-intern ist, sind diese Hinweise aussagekraeftig
 
 
-def build_report(data, ctype):
-    if "health" in ctype:
-        d = decode("HealthData", data)
-        md = d["metadata"] or {}
-        return {"typ": "health", "metadata": md, "samplerdata": None}
-    if "heap" in ctype:
-        sys.exit("Das ist ein Heap-Dump (application/x-spark-heap). Dieses Tool wertet "
-                 "Sampler-Profile aus (/spark profiler).")
-    sd = decode("SamplerData", data)
-    return {"typ": "sampler", "data": sd}
-
-
-def analyse(sd):
-    md = sd.get("metadata") or {}
-    res = {"findings": [], "tips": []}
-    f, t = res["findings"], res["tips"]
+# ===========================================================================
+# 9. Analyse: Plattform / Metadaten (gilt fuer Sampler, Health und Heap)
+# ===========================================================================
+def analyse_platform(md, rep, m, tips):
+    f = rep.section("Befunde (Ist-Zustand)")
     plat = md.get("platform_metadata") or {}
     ps = md.get("platform_statistics") or {}
     ss = md.get("system_statistics") or {}
-    cfg = md.get("server_configurations") or {}
 
-    res["info"] = {
-        "plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip(),
-        "minecraft": plat.get("minecraft_version", ""),
-        "spark": plat.get("spark_version", ""),
-        "kommentar": md.get("comment", ""),
-        "dauer_s": max((md.get("end_time", 0) - md.get("start_time", 0)) / 1000, 0),
-        "intervall_ms": (md.get("interval", 0) or 0) / 1000,
-        "ticks": md.get("number_of_ticks", 0),
-        "spieler": ps.get("player_count", 0),
-        "ersteller": (md.get("creator") or {}).get("name", ""),
-    }
-
-    # --- Gesundheit: TPS / MSPT ---
     tps = ps.get("tps")
     if tps:
         target = tps.get("game_target_tps") or 20
         v = tps["last5m"] or tps["last1m"]
+        m["tps"] = v
         if v and v < target - 2:
             f.append(("KRITISCH", f"TPS nur {v:.1f} von {target} - der Server laeuft spuerbar zu langsam."))
         elif v and v < target - 0.5:
             f.append(("WARNUNG", f"TPS leicht unter Soll: {v:.1f} / {target}."))
-        else:
+        elif v:
             f.append(("OK", f"TPS ok: {v:.1f} / {target}."))
     mspt = ps.get("mspt")
     if mspt:
-        m = mspt.get("last5m") or mspt.get("last1m") or {}
-        med, p95, mx = m.get("median", 0), m.get("percentile95", 0), m.get("max", 0)
+        mm = mspt.get("last5m") or mspt.get("last1m") or {}
+        med, p95, mx = mm.get("median", 0), mm.get("percentile95", 0), mm.get("max", 0)
+        m.update(mspt_median=med, mspt_p95=p95, mspt_max=mx)
         if med > 50:
             f.append(("KRITISCH", f"MSPT Median {med:.1f} ms > 50 ms - Ticks dauern laenger als erlaubt."))
         elif p95 > 50:
-            f.append(("WARNUNG", f"MSPT 95%: {p95:.1f} ms (Median {med:.1f}) - es gibt Lag-Spitzen (max {mx:.0f} ms)."))
+            f.append(("WARNUNG", f"MSPT 95%: {p95:.1f} ms (Median {med:.1f}) - Lag-Spitzen (max {mx:.0f} ms)."))
         elif med:
             f.append(("OK", f"MSPT ok: Median {med:.1f} ms, 95% {p95:.1f} ms."))
 
-    # --- Speicher / GC ---
     heap = (ps.get("memory") or {}).get("heap")
     if heap and heap.get("max"):
-        used, mx = heap["used"], heap["max"]
-        p = pct(used, mx)
-        msg = f"Heap {fmt_mem(used)} von {fmt_mem(mx)} ({p:.0f}%)."
+        p = pct(heap["used"], heap["max"])
+        m["heap_pct"] = p
+        msg = f'Heap {fmt_mem(heap["used"])} von {fmt_mem(heap["max"])} ({p:.0f}%).'
         if p > 90:
             f.append(("KRITISCH", msg + " Fast voll -> haeufiges GC / Out-of-Memory-Gefahr."))
-            t.append("Mehr RAM zuweisen (-Xmx) oder Speicherfresser (Plugins/Mods, Chunks, Entities) reduzieren.")
+            tips.append("Mehr RAM zuweisen (-Xmx) oder Speicherfresser (Plugins/Mods, Chunks, Entities) reduzieren.")
         elif p > 80:
             f.append(("WARNUNG", msg))
         else:
             f.append(("OK", msg))
-    for gname, g in (ps.get("gc") or {}).items():
-        if g.get("total") and g.get("avg_time", 0) > 100:
-            f.append(("WARNUNG", f'GC "{gname}": durchschnittlich {g["avg_time"]:.0f} ms pro Lauf '
-                                 f'({g["total"]}x) - lange Pausen verursachen Lag.'))
-            t.append("Aikar's Flags / ZGC bzw. G1 sauber konfigurieren; Heap nicht zu gross waehlen.")
+    for gname, g in {**(ss.get("gc") or {}), **(ps.get("gc") or {})}.items():
+        if not g.get("total"):
+            continue
+        share = pct(g.get("avg_time", 0), g.get("avg_frequency", 0))
+        m.setdefault("gc_share", 0.0)
+        m["gc_share"] += share
+        txt = (f'GC "{gname}": {g["total"]}x, {g["avg_time"]:.0f} ms pro Lauf, alle {g["avg_frequency"] / 1000:.1f} s'
+               f" -> {share:.1f}% der Zeit in Garbage Collection.")
+        if share > 5 or g.get("avg_time", 0) > 150:
+            f.append(("WARNUNG", txt))
+            tips.append("GC-Last senken: bewaehrte Startparameter (Aikar's Flags/ZGC), Heap nicht ueberdimensionieren, "
+                        "Speicherfresser reduzieren.")
+        else:
+            f.append(("OK", txt))
 
-    # --- CPU / System ---
     cpu = ss.get("cpu") or {}
     pu = (cpu.get("process_usage") or {}).get("last1m", 0)
     su = (cpu.get("system_usage") or {}).get("last1m", 0)
     if pu or su:
-        msg = f'CPU: Prozess {pu * 100:.0f}%, System {su * 100:.0f}% ({cpu.get("threads", "?")} Threads, ' \
-              f'{cpu.get("model_name", "?")}).'
-        f.append(("WARNUNG" if su > 0.9 else "OK", msg + (" System ist ausgelastet." if su > 0.9 else "")))
+        msg = (f'CPU: Prozess {pu * 100:.0f}%, System {su * 100:.0f}% ({cpu.get("threads", "?")} Threads, '
+               f'{cpu.get("model_name", "?")}).')
+        f.append(("WARNUNG", msg + " System ist ausgelastet - andere Programme/Server auf dem Host?") if su > 0.9
+                 else ("OK", msg))
     sysmem = (ss.get("memory") or {}).get("physical")
     if sysmem and sysmem.get("total") and pct(sysmem["used"], sysmem["total"]) > 95:
         f.append(("WARNUNG", f'System-RAM fast voll ({fmt_mem(sysmem["used"])} / {fmt_mem(sysmem["total"])}).'))
     java = ss.get("java") or {}
     jv = java.get("version", "")
-    jm = re.match(r"(\d+)", jv.replace("1.", "", 1) if jv.startswith("1.") else jv)
+    jm = re.match(r"(\d+)", jv[2:] if jv.startswith("1.") else jv)
     if jm and int(jm.group(1)) < 17:
         f.append(("WARNUNG", f"Veraltete Java-Version ({jv}). Aktuelle Minecraft-Versionen brauchen Java 17/21."))
     vm = java.get("vm_args", "")
     if vm:
-        xms = re.search(r"-Xms(\S+)", vm)
-        xmx = re.search(r"-Xmx(\S+)", vm)
+        xms, xmx = re.search(r"-Xms(\S+)", vm), re.search(r"-Xmx(\S+)", vm)
         if xms and xmx and xms.group(1).lower() != xmx.group(1).lower():
-            t.append(f"-Xms ({xms.group(1)}) und -Xmx ({xmx.group(1)}) auf denselben Wert setzen.")
-        if "UseG1GC" not in vm and "UseZGC" not in vm and "UseShenandoah" not in vm:
-            t.append("Keine expliziten GC-Flags gefunden - bewaehrte Startparameter (z. B. Aikar's Flags) nutzen.")
+            tips.append(f"-Xms ({xms.group(1)}) und -Xmx ({xmx.group(1)}) auf denselben Wert setzen.")
+        if not re.search(r"UseG1GC|UseZGC|UseShenandoah|UseParallelGC", vm):
+            tips.append("Keine expliziten GC-Flags gefunden - bewaehrte Startparameter (z. B. Aikar's Flags) nutzen.")
 
-    # --- Welt ---
     world = ps.get("world") or {}
     if world.get("total_entities", 0) > 8000:
         top = sorted(world["entity_counts"].items(), key=lambda kv: -kv[1])[:3]
         f.append(("WARNUNG", f'{world["total_entities"]} Entities geladen (Top: '
                              + ", ".join(f"{k}={v}" for k, v in top) + ")."))
-        t.append("Entity-Limits setzen (spawn-limits, per-chunk-Limits), Farmen/Tierzuchten begrenzen.")
-    for fname, raw in cfg.items():
-        try:
-            c = json.loads(raw)
-        except Exception:
-            continue
-        if isinstance(c, dict):
-            vd = c.get("view-distance")
-            sd_ = c.get("simulation-distance")
-            if isinstance(vd, (int, float)) and vd > 10:
-                t.append(f"view-distance ist {vd} ({fname}) - 8-10 spart viel CPU/Bandbreite.")
-            if isinstance(sd_, (int, float)) and sd_ > 8:
-                t.append(f"simulation-distance ist {sd_} ({fname}) - 5-8 reicht meist.")
+        tips.append("Entity-Limits setzen (spawn-limits, per-chunk-Limits), Farmen/Tierzuchten begrenzen.")
+    chunks = [(c["total_entities"], w["name"], c) for w in world.get("worlds", []) for r in w["regions"]
+              for c in r["chunks"]]
+    if chunks:
+        h = rep.section("Entity-Hotspots (Chunks)")
+        for n, wn, c in sorted(chunks, key=lambda x: -x[0])[:5]:
+            top = max(c["entity_counts"].items(), key=lambda kv: kv[1])[0] if c["entity_counts"] else "?"
+            h.append(("TEXT", f'{n:5} Entities  Welt {wn}  Chunk ({c["x"]}, {c["z"]})  '
+                              f'Block ~ x={c["x"] * 16}, z={c["z"] * 16}  Haupttyp: {top}'))
+        if chunks and max(chunks, key=lambda x: x[0])[0] > 200:
+            tips.append("Chunks mit hunderten Entities (siehe Entity-Hotspots) aufraeumen oder Farm dort begrenzen.")
 
-    # --- Profil: wo geht die Zeit hin? ---
+    cfg_tips = check_config(md.get("server_configurations") or {})
+    if cfg_tips:
+        c = rep.section("Konfiguration (konkrete Werte)")
+        for t in cfg_tips:
+            c.append(("TIP", t))
+    return plat, ps
+
+
+def analyse_sampler_settings(md, dur, rep, sd):
+    s = rep.section("Profil-Qualitaet (spark-Einstellungen)")
+    interval = (md.get("interval") or 0) / 1000
+    agg = md.get("data_aggregator") or {}
+    td = md.get("thread_dumper") or {}
+    if dur and dur < 30:
+        s.append(("WARNUNG", f"Profil dauert nur {dur:.0f} s - unter ca. 30 s sind die Zahlen unzuverlaessig."))
+    elif dur:
+        s.append(("OK", f"Profildauer {dur / 60:.1f} min."))
+    if interval and interval > 10:
+        s.append(("WARNUNG", f"Sampling-Intervall {interval:g} ms ist grob - 4 ms (Standard) liefert genauere Werte."))
+    if agg.get("type") == 1:
+        thr = agg.get("tick_length_threshold") or 0
+        s.append(("WARNUNG",
+                  f"Ticked-Modus (nur Ticks > {thr / 1000:g} ms): Das Profil zeigt NUR laggy Ticks - "
+                  "Prozente gelten fuer Lagspitzen, nicht fuer den Normalbetrieb."))
+    if md.get("sampler_mode") == 1:
+        s.append(("WARNUNG", "Allocation-Profil: Werte sind Speicherallokationen (nicht CPU-Zeit)."))
+    elif md.get("sampler_mode") == 2:
+        s.append(("WARNUNG", "Lock-Profil: Werte zeigen Wartezeit auf Locks, keine CPU-Last."))
+    if td.get("type") == 1:
+        s.append(("INFO", "Nur bestimmte Threads wurden aufgezeichnet - andere Threads fehlen im Profil."))
+    if md.get("sampler_engine") == 1:
+        s.append(("OK", "Async-Profiler-Engine (genauer als Java-Sampler)."))
+    return s
+
+
+def analyse_timeline(sd, md, rep, m, tips, main):
+    tw, stats = sd["time_windows"], sd["time_window_statistics"]
+    rows = [(w, stats[w]) for w in tw if w in stats]
+    sec = rep.section("Zeitverlauf (pro Zeitfenster)")
+    if len(rows) < 2:
+        return
+    mspt = [s["mspt_median"] for _, s in rows]
+    tpsv = [s["tps"] for _, s in rows]
+    sec.append(("TEXT", "MSPT-Median : " + spark_line(mspt) + f"  ({min(mspt):.0f}-{max(mspt):.0f} ms)"))
+    sec.append(("TEXT", "TPS         : " + spark_line(tpsv) + f"  ({min(tpsv):.1f}-{max(tpsv):.1f})"))
+    sec.append(("TEXT", "Spieler     : " + spark_line([s["players"] for _, s in rows])))
+    sec.append(("TEXT", "Entities    : " + spark_line([s["entities"] for _, s in rows])))
+    if len(rows) <= 30:
+        sec.append(("TEXT", "Fenster   Zeit        Ticks   TPS  MSPT med/max  Spieler  Entities  Chunks"))
+        for w, s in rows:
+            sec.append(("TEXT", f'{w:6}   {fmt_time(s["start_time"]):<11} {s["ticks"]:5} {s["tps"]:5.1f}  '
+                                f'{s["mspt_median"]:5.1f}/{s["mspt_max"]:<6.0f} {s["players"]:7} {s["entities"]:9} {s["chunks"]:7}'))
+    spikes = [(w, s) for w, s in rows if s["mspt_max"] > 100]
+    if spikes:
+        worst = max(spikes, key=lambda x: x[1]["mspt_max"])
+        sec.append(("WARNUNG", f"Lag-Spitzen: {len(spikes)} von {len(rows)} Zeitfenstern mit Ticks > 100 ms "
+                               f'(schlimmster {worst[1]["mspt_max"]:.0f} ms um {fmt_time(worst[1]["start_time"]) or "Fenster " + str(worst[0])}).'))
+    med_all = sorted(mspt)[len(mspt) // 2]
+    bad = [(w, s) for w, s in rows if med_all and s["mspt_median"] > 1.8 * med_all]
+    if bad:
+        sec.append(("WARNUNG", f"{len(bad)} Fenster sind mehr als 1,8x langsamer als der Median "
+                               f"({med_all:.1f} ms) - Last ist nicht gleichmaessig."))
+    for name, vals, tip in (("Spielerzahl", [s["players"] for _, s in rows],
+                             "Lag waechst mit der Spielerzahl - Spieler-bezogene Last (Chunks, Entities pro Spieler, Plugins) pruefen."),
+                            ("Entity-Zahl", [s["entities"] for _, s in rows],
+                             "Lag waechst mit der Entity-Zahl - Entity-Limits und Farmen begrenzen."),
+                            ("Chunk-Zahl", [s["chunks"] for _, s in rows],
+                             "Lag waechst mit geladenen Chunks - view-/simulation-distance senken.")):
+        r = pearson(vals, mspt)
+        if abs(r) >= 0.7 and r > 0:
+            sec.append(("WARNUNG", f"Zusammenhang: MSPT folgt der {name} (Korrelation {r:.2f})."))
+            tips.append(tip)
+    # Was war im schlechtesten Fenster anders?
+    if main and main["times"] and len(main["times"]) == len(tw):
+        wi = max(range(len(rows)), key=lambda i: rows[i][1]["mspt_median"] + rows[i][1]["mspt_max"] / 100)
+        widx = tw.index(rows[wi][0])
+        top = window_hot(main, widx)
+        base = window_hot(main, None)
+        if top:
+            sec.append(("TEXT", f"\nSchlechtestes Fenster {rows[wi][0]} ({fmt_time(rows[wi][1]['start_time'])}): "
+                                "Hotspots dort vs. Durchschnitt"))
+            for k, v in top:
+                b = base.get(k, 0)
+                sec.append(("TEXT", f"  {v:5.1f}%  (sonst {b:4.1f}%)  {k}"))
+            m["worst_window"] = rows[wi][0]
+    return sec
+
+
+def window_hot(thread, widx, k=5):
+    """Eigenzeit-Anteile je Methode (in %), fuer ein Fenster oder (widx=None) fuer alle -> top k Liste bzw. dict."""
+    nodes = thread["children"]
+    selfs = defaultdict(float)
+    total = 0.0
+    for i, n, anc in walk(thread):
+        t = lambda x: x["times"][widx] if widx is not None and widx < len(x["times"]) else (
+            0.0 if widx is not None else node_total(x))
+        kids = sum(t(nodes[j]) for j in n["children_refs"] if j < len(nodes))
+        key = key_of(n)
+        if IDLE.search(key):
+            continue
+        selfs[key] += max(t(n) - kids, 0)
+    total = sum(selfs.values())
+    res = {kk: pct(v, total) for kk, v in selfs.items()}
+    if widx is None:
+        return res
+    return sorted(res.items(), key=lambda kv: -kv[1])[:k]
+
+
+# ===========================================================================
+# 10. Analyse: Profil (Hotspots, Quellen, Aufrufer, Regeln)
+# ===========================================================================
+def analyse_profile(sd, rep, m, tips):
     threads = sd["threads"]
     mt = main_thread(threads)
-    res["hot"] = []
-    res["quellen"] = []
-    res["threads"] = sorted(((th["name"], thread_total(th)) for th in threads),
-                            key=lambda x: -x[1])[:6]
-    if mt:
-        res["hauptthread"] = mt["name"]
-        total, self_time, source_time = analyse_thread(mt, sd["class_sources"])
-        ignore = re.compile(r"Thread\.sleep|park|\.wait$|Unsafe\.|Object\.wait|epollWait|poll$")
-        hot = sorted(((k, v) for k, v in self_time.items() if not ignore.search(k)),
-                     key=lambda kv: -kv[1])[:12]
-        res["hot"] = [(k, v, pct(v, total)) for k, v in hot]
-        res["quellen"] = [(k, v, pct(v, total)) for k, v in
-                          sorted(source_time.items(), key=lambda kv: -kv[1])[:10]]
-        for src, v, p in res["quellen"]:
-            if p > 15 and src.lower() not in ("minecraft", "java", "paper", "spigot", "bukkit"):
-                f.append(("WARNUNG", f'"{src}" verbraucht {p:.0f}% der {mt["name"]}-Zeit - '
-                                     "dort zuerst ansetzen (Config pruefen / updaten / ersetzen)."))
-        seen = set()
-        for k, v, p in res["hot"][:8]:
-            for pat, tip in HINTS:
-                if re.search(pat, k) and tip not in seen and p >= 1.5:
-                    seen.add(tip)
-                    t.append(f"{k} ({p:.1f}%): {tip}")
-                    break
-    return res
+    if not mt:
+        return None
+    cs = sd["class_sources"]
+    nodes = mt["children"]
+    total = thread_total(mt)
+    idle = 0.0
+    for i, n, anc in walk(mt):
+        if IDLE.search(key_of(n)) and not any(IDLE.search(key_of(a)) for a in anc):
+            idle += node_total(n)
+    work = max(total - idle, 0) or total
+    m["auslastung"] = pct(work, total)
+
+    stats = defaultdict(lambda: {"self": 0.0, "lines": Counter(), "callers": Counter(), "src": Counter()})
+    src_time = defaultdict(float)
+    pat_time = defaultdict(float)
+    for i, n, anc in walk(mt):
+        key = key_of(n)
+        tot = node_total(n)
+        if IDLE.search(key) or any(IDLE.search(key_of(a)) for a in anc):
+            continue
+        kids = sum(node_total(nodes[j]) for j in n["children_refs"] if j < len(nodes))
+        self_t = max(tot - kids, 0)
+        st = stats[key]
+        st["self"] += self_t
+        st["lines"][n["line_number"]] += self_t
+        if anc:
+            st["callers"][key_of(anc[-1])] += self_t
+        srcs = [cs.get(a["class_name"]) for a in anc if cs.get(a["class_name"])]
+        if srcs:
+            st["src"][srcs[-1]] += self_t
+        src = cs.get(n["class_name"])
+        if src and not any(cs.get(a["class_name"]) == src for a in anc):
+            src_time[src] += tot
+        for name, pat, _, _ in PATTERN_RULES:
+            if re.search(pat, key) and not any(re.search(pat, key_of(a)) for a in anc):
+                pat_time[name] += tot
+
+    sec = rep.section(f'Wo geht die Zeit hin? (Thread "{mt["name"]}")')
+    sec.append(("TEXT", f"Prozente beziehen sich auf die AKTIVE Zeit (Leerlauf/sleep {pct(idle, total):.0f}% abgezogen)."))
+    if mt["name"] == "Server thread" and total:
+        load = m["auslastung"]
+        lvl = "KRITISCH" if load > 95 else "WARNUNG" if load > 70 else "OK"
+        sec.append((lvl, f"Tick-Auslastung: {load:.0f}% der Zeit wird gearbeitet, {100 - load:.0f}% ist Leerlauf "
+                         f"({'kein Puffer mehr' if load > 95 else 'wenig Reserve' if load > 70 else 'genug Reserve'})."))
+    sources = sorted(((k, v, pct(v, work)) for k, v in src_time.items()), key=lambda x: -x[2])[:10]
+    if sources:
+        m["top_source"] = sources[0][0]
+        m["sources"] = {k: p for k, _, p in sources}
+        sec.append(("TEXT", "\nNach Plugin/Mod:"))
+        meta = (sd["metadata"] or {}).get("sources") or {}
+        for k, v, p in sources:
+            ver = next((s["version"] for s in meta.values() if s.get("name") == k), "")
+            sec.append(("TEXT", f"  {p:5.1f}%  {k} {ver}".rstrip()))
+        for k, v, p in sources:
+            if p > 15 and k.lower() not in ("minecraft", "java", "paper", "spigot", "bukkit", "fabric", "forge"):
+                sec.append(("WARNUNG", f'"{k}" verbraucht {p:.0f}% der aktiven Zeit - dort zuerst ansetzen '
+                                       "(Config pruefen, updaten, ersetzen)."))
+    hot = [x for x in sorted(stats.items(), key=lambda kv: -kv[1]["self"]) if x[1]["self"] > 0][:12]
+    m["hot"] = {k: pct(v["self"], work) for k, v in hot}
+    sec.append(("TEXT", "\nHeisseste Methoden (Eigenzeit), Zeile, wer ruft sie auf:"))
+    for k, v in hot:
+        line = v["lines"].most_common(1)[0][0] if v["lines"] else 0
+        caller = v["callers"].most_common(1)[0][0] if v["callers"] else "-"
+        src = v["src"].most_common(1)[0][0] if v["src"] else ""
+        sec.append(("TEXT", f'  {pct(v["self"], work):5.1f}%  {k}' + (f":{line}" if line > 0 else "")))
+        sec.append(("TEXT", f'          <- {caller}' + (f"   [Plugin: {src}]" if src else "")))
+    seen = set()
+    for k, v in hot[:8]:
+        p = pct(v["self"], work)
+        for pat, tip in HINTS:
+            if re.search(pat, k) and tip not in seen and p >= 1.5:
+                seen.add(tip)
+                tips.append(f"{k} ({p:.1f}%): {tip}")
+                break
+    pr = rep.section("Bekannte Problemmuster")
+    for name, pat, thr, tip in PATTERN_RULES:
+        p = pct(pat_time.get(name, 0), work)
+        if p >= thr:
+            pr.append(("WARNUNG", f"{name}: {p:.1f}% der aktiven Zeit. {tip}"))
+    if not pr:
+        pr.append(("OK", "Keine der bekannten Problemmuster (Datenbank, Datei-IO, Netzwerk, Reflection ...) auffaellig."))
+    th = rep.section("Threads nach Gesamtzeit")
+    for n, v in sorted(((t["name"], thread_total(t)) for t in threads), key=lambda x: -x[1])[:6]:
+        th.append(("TEXT", f"  {v / 1000:9.1f} s  {n}"))
+    return mt
 
 
-def render(res, sd):
-    out = []
-    w = out.append
-    i = res["info"]
-    w("=" * 70)
-    w(" SPARK-PROFIL AUSWERTUNG")
-    w("=" * 70)
-    w(f'Plattform : {i["plattform"]}  (MC {i["minecraft"]}, spark {i["spark"]})')
-    w(f'Dauer     : {i["dauer_s"] / 60:.1f} min, Intervall {i["intervall_ms"]:g} ms, '
-      f'{i["ticks"]} Ticks, {i["spieler"]} Spieler')
-    if i["ersteller"]:
-        w(f'Ersteller : {i["ersteller"]}')
-    if i["kommentar"]:
-        w(f'Kommentar : {i["kommentar"]}')
-
-    w("\n--- BEFUNDE (Ist-Zustand) ---")
-    order = {"KRITISCH": 0, "WARNUNG": 1, "OK": 2}
-    for lvl, msg in sorted(res["findings"], key=lambda x: order[x[0]]):
-        w(f"[{lvl:8}] {msg}")
-    if not res["findings"]:
-        w("(keine Plattformdaten im Profil)")
-
-    if res.get("hauptthread"):
-        w(f'\n--- WO GEHT DIE ZEIT HIN? (Thread "{res["hauptthread"]}") ---')
-        if res["quellen"]:
-            w("Nach Plugin/Mod:")
-            for k, v, p in res["quellen"]:
-                w(f"  {p:5.1f}%  {k}")
-        w("Heisseste Methoden (Eigenzeit):")
-        for k, v, p in res["hot"]:
-            w(f"  {p:5.1f}%  {k}")
-        w("Threads nach Gesamtzeit:")
-        for n, v in res["threads"]:
-            w(f"  {v / 1000:9.1f} s  {n}")
-
-    w("\n--- EMPFEHLUNGEN (Soll-Zustand) ---")
-    if res["tips"]:
-        for tip in dict.fromkeys(res["tips"]):
-            w(f"* {tip}")
-    else:
-        w("* Keine auffaelligen Probleme gefunden.")
-    return "\n".join(out)
+# ===========================================================================
+# 11. Haupt-Analysen (Sampler / Health / Heap)
+# ===========================================================================
+def head_lines(md, dur, extra=None):
+    plat = md.get("platform_metadata") or {}
+    ps = md.get("platform_statistics") or {}
+    h = [f'Plattform : {plat.get("name", "?")} {plat.get("version", "")} '
+         f'(MC {plat.get("minecraft_version", "")}, spark {plat.get("spark_version", "")})']
+    if dur:
+        h.append(f'Dauer     : {dur / 60:.1f} min, {ps.get("player_count", 0)} Spieler')
+    creator = (md.get("creator") or {}).get("name")
+    if creator:
+        h.append(f"Ersteller : {creator}")
+    if md.get("comment"):
+        h.append(f'Kommentar : {md["comment"]}')
+    return h + (extra or [])
 
 
-def render_health(rep):
-    md = rep["metadata"]
-    return ("Health-Report erkannt. Plattform: "
-            f'{(md.get("platform_metadata") or {}).get("name", "?")}\n'
-            "Fuer eine Detailauswertung bitte ein Sampler-Profil (/spark profiler) verwenden.")
+def plugin_section(md, rep, sources_pct):
+    src = md.get("sources") or {}
+    if not src:
+        return
+    s = rep.section("Plugins/Mods im Profil")
+    names = sorted(((v.get("name", k), v.get("version", ""), v.get("author", "")) for k, v in src.items()
+                    if not v.get("builtin")), key=lambda x: -(sources_pct or {}).get(x[0], 0))
+    s.append(("TEXT", f"{len(names)} Plugins/Mods (ohne eingebaute)"))
+    for n, v, a in names[:40]:
+        p = (sources_pct or {}).get(n)
+        s.append(("TEXT", f"  {n} {v}" + (f"  - {a}" if a else "") + (f"  [{p:.1f}% Last]" if p else "")))
+
+
+def analyse(sd, opts=None):
+    opts = opts or {}
+    md = sd.get("metadata") or {}
+    rep, m, tips = Report(), {}, []
+    notes = []
+    if opts.get("deobf"):
+        deobfuscate(sd, notes)
+    dur = max((md.get("end_time", 0) - md.get("start_time", 0)) / 1000, 0)
+    analyse_platform(md, rep, m, tips)
+    analyse_sampler_settings(md, dur, rep, sd)
+    mt = analyse_profile(sd, rep, m, tips)
+    analyse_timeline(sd, md, rep, m, tips, mt)
+    plugin_section(md, rep, m.get("sources"))
+    if opts.get("updates"):
+        n2 = []
+        check_updates(md.get("sources") or {}, n2)
+        notes += n2
+    if notes:
+        s = rep.section("Hinweise")
+        for k, t in notes:
+            s.append((k if k in LEVELS else "TEXT", t))
+    t = rep.section("Empfehlungen (Soll-Zustand)")
+    for tip in dict.fromkeys(tips):
+        t.append(("TIP", tip))
+    if not tips:
+        t.append(("TIP", "Keine auffaelligen Probleme gefunden."))
+    plat = md.get("platform_metadata") or {}
+    info = {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip(), "dauer_s": dur}
+    return {"typ": "sampler", "report": rep, "metrics": m, "info": info, "tips": tips,
+            "head": head_lines(md, dur)}
+
+
+def analyse_health(hd, opts=None):
+    md = hd.get("metadata") or {}
+    rep, m, tips = Report(), {}, []
+    analyse_platform(md, rep, m, tips)
+    st = hd.get("time_window_statistics") or {}
+    tps = (md.get("metrics") or {}).get("tps") or {}
+    sec = rep.section("Zeitverlauf (Health-Metriken)")
+    if tps.get("values"):
+        v = tps["values"]
+        sec.append(("TEXT", "TPS : " + spark_line(v[-80:]) + f"  min {min(v):.1f}, mittel {sum(v) / len(v):.1f}"))
+        ts, worst = tps.get("start", 0), None
+        acc = ts
+        for d, val in zip(tps.get("deltas") or [0] * len(v), v):
+            acc += d
+            if worst is None or val < worst[1]:
+                worst = (acc, val)
+        if worst and worst[1] < 15:
+            sec.append(("WARNUNG", f"TPS-Einbruch auf {worst[1]:.1f} um {fmt_time(worst[0])}."))
+    if st:
+        for w, s in sorted(st.items())[:40]:
+            if s["mspt_max"] > 100:
+                sec.append(("WARNUNG", f'Fenster {w}: Tick mit {s["mspt_max"]:.0f} ms.'))
+    t = rep.section("Empfehlungen (Soll-Zustand)")
+    for tip in dict.fromkeys(tips):
+        t.append(("TIP", tip))
+    if not tips:
+        t.append(("TIP", "Keine auffaelligen Probleme gefunden."))
+    plat = md.get("platform_metadata") or {}
+    return {"typ": "health", "report": rep, "metrics": m, "tips": tips,
+            "info": {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip()},
+            "head": head_lines(md, 0, ["Typ       : Health-Report (kein CPU-Profil - fuer Hotspots /spark profiler nutzen)"])}
+
+
+def analyse_heap(hd, opts=None):
+    md = hd.get("metadata") or {}
+    rep, m, tips = Report(), {}, []
+    analyse_platform(md, rep, m, tips)
+    entries = hd.get("entries") or []
+    total = sum(e["size"] for e in entries) or 1
+    sec = rep.section("Speicher-Verbrauch nach Klasse (Heap-Summary)")
+    sec.append(("TEXT", f"Gesamt (Top-Eintraege): {fmt_mem(total)}"))
+    for e in sorted(entries, key=lambda e: -e["size"])[:15]:
+        sec.append(("TEXT", f'  {pct(e["size"], total):5.1f}%  {fmt_mem(e["size"]):>9}  {e["instances"]:>9} Instanzen  {e["type"]}'))
+    big = [e for e in entries if pct(e["size"], total) > 25 and not e["type"].startswith(("[", "java.lang.String", "byte", "int", "long"))]
+    for e in big:
+        sec.append(("WARNUNG", f'{e["type"]} belegt {pct(e["size"], total):.0f}% - verdaechtig, Verursacher (Plugin/Mod) pruefen.'))
+        tips.append(f"{e['type']}: grossen Speicheranteil pruefen (Cache-Groessen, Leaks, Plugin-Updates).")
+    hot_prefix = Counter()
+    for e in entries:
+        parts = e["type"].split(".")
+        if len(parts) > 2 and not e["type"].startswith(("java.", "jdk.", "sun.", "net.minecraft.", "[")):
+            hot_prefix[".".join(parts[:3])] += e["size"]
+    if hot_prefix:
+        s2 = rep.section("Speicher nach Paket (moegliche Plugins/Mods)")
+        for k, v in hot_prefix.most_common(8):
+            s2.append(("TEXT", f"  {fmt_mem(v):>9}  {k}"))
+    t = rep.section("Empfehlungen (Soll-Zustand)")
+    for tip in dict.fromkeys(tips):
+        t.append(("TIP", tip))
+    if not tips:
+        t.append(("TIP", "Keine einzelne Klasse dominiert den Speicher auffaellig."))
+    plat = md.get("platform_metadata") or {}
+    return {"typ": "heap", "report": rep, "metrics": m, "tips": tips,
+            "info": {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip()},
+            "head": head_lines(md, 0, ["Typ       : Heap-Summary"])}
+
+
+def analyse_data(data, ctype="", opts=None):
+    kind = detect_kind(data, ctype)
+    if kind == "heap":
+        return analyse_heap(decode("HeapData", data), opts)
+    if kind == "health":
+        return analyse_health(decode("HealthData", data), opts)
+    return analyse(decode("SamplerData", data), opts)
+
+
+# ===========================================================================
+# 12. Vergleich zweier Profile
+# ===========================================================================
+def compare(a, b):
+    ma, mb = a["metrics"], b["metrics"]
+    rep = Report()
+    s = rep.section("Vergleich vorher -> nachher")
+    rows = [("TPS", "tps", "{:.1f}", True), ("MSPT Median (ms)", "mspt_median", "{:.1f}", False),
+            ("MSPT 95% (ms)", "mspt_p95", "{:.1f}", False), ("Heap-Nutzung (%)", "heap_pct", "{:.0f}", False),
+            ("Tick-Auslastung (%)", "auslastung", "{:.0f}", False), ("GC-Anteil (%)", "gc_share", "{:.1f}", False)]
+    s.append(("TEXT", f'{"Messwert":<22}{"vorher":>10}{"nachher":>10}{"Aenderung":>12}'))
+    for name, k, fmt, higher_better in rows:
+        va, vb = ma.get(k), mb.get(k)
+        if va is None or vb is None:
+            continue
+        d = vb - va
+        better = d > 0 if higher_better else d < 0
+        mark = "" if abs(d) < 0.05 * max(abs(va), 1e-9) else ("  besser" if better else "  schlechter")
+        s.append(("TEXT", f"{name:<22}{fmt.format(va):>10}{fmt.format(vb):>10}{d:>+12.1f}{mark}"))
+    sa, sb = ma.get("sources", {}), mb.get("sources", {})
+    if sa or sb:
+        s.append(("TEXT", "\nPlugin/Mod-Anteil (% aktive Zeit):"))
+        for k in sorted(set(sa) | set(sb), key=lambda k: -max(sa.get(k, 0), sb.get(k, 0)))[:10]:
+            s.append(("TEXT", f"  {k:<28}{sa.get(k, 0):6.1f} -> {sb.get(k, 0):6.1f}  ({sb.get(k, 0) - sa.get(k, 0):+.1f})"))
+    ha, hb = ma.get("hot", {}), mb.get("hot", {})
+    if ha or hb:
+        s.append(("TEXT", "\nHeisse Methoden (% aktive Zeit), groesste Veraenderungen:"))
+        for k in sorted(set(ha) | set(hb), key=lambda k: -abs(hb.get(k, 0) - ha.get(k, 0)))[:8]:
+            s.append(("TEXT", f"  {ha.get(k, 0):5.1f} -> {hb.get(k, 0):5.1f}  {k}"))
+    v = rep.section("Fazit")
+    ta, tb = ma.get("tps"), mb.get("tps")
+    if ta is not None and tb is not None:
+        v.append(("OK" if tb > ta + 0.3 else "WARNUNG" if tb < ta - 0.3 else "OK",
+                  f"TPS {ta:.1f} -> {tb:.1f}: " + ("verbessert." if tb > ta + 0.3 else "verschlechtert." if tb < ta - 0.3 else "unveraendert.")))
+    return {"typ": "vergleich", "report": rep, "metrics": {}, "info": {}, "tips": [], "head": []}
+
+
+# ===========================================================================
+# 13. Ausgabe/CLI
+# ===========================================================================
+def render(res, fmt="text"):
+    f = {"text": render_text, "md": render_md, "html": render_html}[fmt]
+    return f(res["report"], res.get("head"))
 
 
 def main():
     ap = argparse.ArgumentParser(description="Minecraft-Spark-Profil auslesen")
-    ap.add_argument("profil", help="Spark-Link, Code oder lokale Datei")
-    ap.add_argument("--json", action="store_true", help="Ergebnis als JSON ausgeben")
+    ap.add_argument("profil", nargs="*", help="Spark-Link, Code oder lokale Datei (bei --vergleich zwei)")
+    ap.add_argument("--json", action="store_true", help="Metriken als JSON")
+    ap.add_argument("--html", metavar="DATEI", help="Bericht als HTML speichern (im Browser als PDF druckbar)")
+    ap.add_argument("--md", metavar="DATEI", help="Bericht als Markdown speichern")
+    ap.add_argument("--vergleich", action="store_true", help="zwei Profile vergleichen: vorher nachher")
+    ap.add_argument("--verlauf", action="store_true", help="bisher ausgewertete Profile anzeigen")
+    ap.add_argument("--updates", action="store_true", help="Plugin-Updates via Modrinth pruefen (Internet)")
+    ap.add_argument("--deobf", action="store_true", help="verschleierte Namen mit Mappings lesbar machen (Internet)")
+    ap.add_argument("--kein-verlauf", action="store_true", help="Auswertung nicht im Verlauf speichern")
     a = ap.parse_args()
-    data, ctype = load(a.profil)
-    rep = build_report(data, ctype)
-    if rep["typ"] == "health":
-        print(render_health(rep))
+    if a.verlauf:
+        print(history_text())
         return
-    res = analyse(rep["data"])
+    if not a.profil:
+        ap.error("Profil angeben (Link, Code oder Datei)")
+    opts = {"updates": a.updates, "deobf": a.deobf}
+    results = []
+    for p in a.profil[:2 if a.vergleich else 1]:
+        data, ctype = load(p)
+        r = analyse_data(data, ctype, opts)
+        results.append((p, r))
+        if not a.kein_verlauf:
+            history_add(p, r)
+    res = compare(results[0][1], results[1][1]) if a.vergleich and len(results) == 2 else results[0][1]
+    if a.vergleich and len(results) < 2:
+        ap.error("--vergleich braucht zwei Profile")
     if a.json:
-        print(json.dumps(res, indent=2, ensure_ascii=False, default=str))
+        print(json.dumps({"info": res["info"], "metrics": res["metrics"], "tips": res["tips"]},
+                         indent=2, ensure_ascii=False, default=str))
     else:
-        print(render(res, rep["data"]))
+        print(render(res))
+    if a.html:
+        with open(a.html, "w", encoding="utf-8") as f:
+            f.write(render(res, "html"))
+        print(f"\nHTML-Bericht: {a.html}")
+    if a.md:
+        with open(a.md, "w", encoding="utf-8") as f:
+            f.write(render(res, "md"))
+        print(f"Markdown-Bericht: {a.md}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+            sys.exit(1)
+        raise

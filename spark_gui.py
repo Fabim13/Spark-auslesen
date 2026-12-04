@@ -11,30 +11,44 @@ VIEWER_URL = "https://spark.lucko.me/"
 
 PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8"><style>
 body{margin:0;font:14px Segoe UI,sans-serif;background:#181e30;color:#e6e9f2;display:flex;flex-direction:column;height:100vh}
-#bar{display:flex;gap:6px;padding:10px;background:#232b45;flex-wrap:wrap}
-input{flex:1;min-width:240px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff}
+.bar{display:flex;gap:6px;padding:8px 10px;background:#232b45;flex-wrap:wrap;align-items:center}
+.bar+.bar{background:#1d243b;padding-top:4px}
+input[type=text]{flex:1;min-width:240px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff}
 button{padding:7px 12px;border:0;border-radius:6px;background:#f5b324;color:#222;font-weight:600;cursor:pointer}
-button.s{background:#3b4670;color:#fff}button:disabled{opacity:.5}
+button.s{background:#3b4670;color:#fff}button:disabled{opacity:.5}label{font-size:13px;color:#b9c1dc}
 pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;white-space:pre-wrap}
-.KRITISCH{color:#ff6b5b;font-weight:700}.WARNUNG{color:#ffb84d;font-weight:700}.OK{color:#5fd38d}.H{color:#6cb6ff;font-weight:700}
+.KRITISCH{color:#ff6b5b;font-weight:700}.WARNUNG{color:#ffb84d;font-weight:700}.OK{color:#5fd38d}.H{color:#6cb6ff;font-weight:700}.T{color:#9fe0a8}
 </style></head><body>
-<div id="bar">
-<input id="in" placeholder="Spark-Link oder Code einfügen …" autofocus>
+<div class="bar">
+<input type="text" id="in" placeholder="Spark-Link oder Code einfügen …" autofocus>
 <button id="go" onclick="run()">Auswerten</button>
-<button class="s" onclick="pick()">Datei öffnen…</button>
+<button class="s" onclick="pick('in')">Datei öffnen…</button>
 <button class="s" onclick="viewer()">Spark-Viewer öffnen</button>
 <button class="s" onclick="cur()">Seite aus Viewer auswerten</button>
+</div>
+<div class="bar">
+<input type="text" id="in2" placeholder="Zweites Profil (nachher) zum Vergleichen …">
+<button class="s" onclick="pick('in2')">…</button>
+<button class="s" onclick="cmp()">Vergleichen</button>
+<button class="s" onclick="hist()">Verlauf</button>
+<button class="s" id="save" onclick="save()">Bericht speichern (HTML)</button>
+<label><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
+<label><input type="checkbox" id="deo"> Namen entschlüsseln</label>
 </div><pre id="out">Link oder Code einfügen und „Auswerten“ klicken – oder im Spark-Viewer
-ein Profil öffnen und dann „Seite aus Viewer auswerten“ wählen.</pre>
+ein Profil öffnen und „Seite aus Viewer auswerten“ wählen.</pre>
 <script>
-const out=document.getElementById('out'),inp=document.getElementById('in'),go=document.getElementById('go');
-inp.addEventListener('keydown',e=>{if(e.key==='Enter')run()});
-function show(lines){out.innerHTML=lines.map(l=>{const t=l[0];return '<span class="'+t+'">'+l[1]+'</span>'}).join('\\n');out.scrollTop=0}
+const $=id=>document.getElementById(id),out=$('out'),go=$('go');
+$('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked});
+function show(lines){out.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\\n');out.scrollTop=0}
 async function wrap(p){go.disabled=true;out.textContent='Lade und werte aus …';try{show(await p)}finally{go.disabled=false}}
-function run(){const v=inp.value.trim();if(v)wrap(pywebview.api.analyze(v))}
-function cur(){wrap(pywebview.api.analyze_viewer())}
-async function pick(){const p=await pywebview.api.pick_file();if(p){inp.value=p;run()}}
-function viewer(){pywebview.api.open_viewer(inp.value.trim())}
+function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,opts()))}
+function cur(){wrap(pywebview.api.analyze_viewer(opts()))}
+function cmp(){const a=$('in').value.trim(),b=$('in2').value.trim();if(a&&b)wrap(pywebview.api.compare(a,b,opts()));else show([['WARNUNG','Bitte beide Felder (vorher und nachher) füllen.']])}
+function hist(){wrap(pywebview.api.history())}
+async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
+async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
+function viewer(){pywebview.api.open_viewer($('in').value.trim())}
 </script></body></html>"""
 
 
@@ -45,6 +59,8 @@ def classify(text):
         cls = next((t for t in ("KRITISCH", "WARNUNG", "OK") if line.startswith(f"[{t}")), "")
         if line.startswith(("---", "===", " SPARK")):
             cls = "H"
+        elif line.startswith("* "):
+            cls = "T"
         rows.append((cls, html.escape(line)))
     return rows
 
@@ -53,23 +69,53 @@ class Api:
     def __init__(self):
         self.main = None
         self.viewer = None
+        self.last = None  # letztes Ergebnis (fuer Export)
 
-    def _analyze(self, arg):
+    def _analyze(self, arg, opts=None):
         try:
             data, ctype = sa.load(arg)
-            rep = sa.build_report(data, ctype)
-            if rep["typ"] == "health":
-                return classify(sa.render_health(rep))
-            return classify(sa.render(sa.analyse(rep["data"]), rep["data"]))
+            res = sa.analyse_data(data, ctype, opts or {})
+            self.last = res
+            try:
+                sa.history_add(arg, res)
+            except Exception:
+                pass
+            return classify(sa.render(res))
         except SystemExit as e:
             return classify(f"[KRITISCH] {e}")
         except Exception as e:
             return classify(f"[KRITISCH] Fehler beim Auswerten: {e!r}")
 
-    def analyze(self, arg):
-        return self._analyze(arg.strip().strip('"'))
+    def analyze(self, arg, opts=None):
+        return self._analyze(arg.strip().strip('"'), opts)
 
-    def analyze_viewer(self):
+    def compare(self, a, b, opts=None):
+        try:
+            ra = sa.analyse_data(*sa.load(a.strip().strip('"')), opts or {})
+            rb = sa.analyse_data(*sa.load(b.strip().strip('"')), opts or {})
+            self.last = sa.compare(ra, rb)
+            return classify(sa.render(self.last))
+        except SystemExit as e:
+            return classify(f"[KRITISCH] {e}")
+        except Exception as e:
+            return classify(f"[KRITISCH] Fehler beim Vergleich: {e!r}")
+
+    def history(self):
+        return classify("--- VERLAUF ---\n" + sa.history_text())
+
+    def save_report(self, path=None):
+        if self.last is None:
+            return None
+        if path is None:
+            r = self.main.create_file_dialog(webview.SAVE_DIALOG, save_filename="spark-bericht.html")
+            path = r if isinstance(r, str) else (r[0] if r else None)
+        if not path:
+            return None
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(sa.render(self.last, "html"))
+        return f"Bericht gespeichert: {path}  (im Browser öffnen, dort „Drucken → Als PDF speichern“)"
+
+    def analyze_viewer(self, opts=None):
         if self.viewer is None:
             return classify("[WARNUNG] Der Spark-Viewer ist nicht geöffnet. Erst „Spark-Viewer öffnen“ klicken.")
         try:
@@ -78,7 +124,7 @@ class Api:
             return classify("[WARNUNG] Der Spark-Viewer wurde geschlossen.")
         if not sa.extract_code(url) or url.rstrip("/") == VIEWER_URL.rstrip("/"):
             return classify("[WARNUNG] Im Viewer ist gerade kein Profil geöffnet (URL: %s)." % url)
-        return self._analyze(url)
+        return self._analyze(url, opts)
 
     def pick_file(self):
         r = self.main.create_file_dialog(webview.OPEN_DIALOG)
@@ -100,20 +146,21 @@ class Api:
 
 
 def selftest(path, report):
-    """Automatischer Test der installierten App (fuer CI): python SparkAuslesen.exe --selftest <profil> <report.json>"""
+    """Automatischer Test der installierten App (fuer CI): SparkAuslesen.exe --selftest <profil> <report.json>"""
+    import faulthandler
     import json
     import os
     import threading
     import time
-    import faulthandler
     logf = open(report + ".log", "w", encoding="utf-8", buffering=1)
     faulthandler.enable(logf)
-    faulthandler.dump_traceback_later(60, file=logf)  # Stack-Dump falls es haengt
+    faulthandler.dump_traceback_later(60, file=logf)
 
     def log(m):
         logf.write(time.strftime("%H:%M:%S ") + m + "\n")
 
     log("selftest start, python %s" % sys.version.split()[0])
+    os.environ["SPARK_AUSLESEN_HOME"] = os.path.join(os.path.dirname(os.path.abspath(report)), "selftest_data")
     api = Api()
     api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
@@ -122,21 +169,33 @@ def selftest(path, report):
         log("js: " + code[:60])
         return api.main.evaluate_js(code)
 
+    def wait_out(needle, tries=60):
+        out = ""
+        for _ in range(tries):
+            time.sleep(0.5)
+            out = js("document.getElementById('out').textContent") or ""
+            if needle in out:
+                break
+        return out
+
     def run():
         try:
             log("thread gestartet")
             time.sleep(4)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
+            res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
-            out = ""
-            for _ in range(60):
-                time.sleep(0.5)
-                out = js("document.getElementById('out').textContent") or ""
-                if "SPARK-PROFIL" in out:
-                    break
-            res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "EMPFEHLUNGEN"))
+            out = wait_out("SPARK-PROFIL")
+            res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "EMPFEHLUNGEN", "Zeitverlauf"))
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
-            res["ohne_viewer_warnung"] = "nicht geöffnet" in (api.analyze_viewer()[0][1])
+            js("document.getElementById('in2').value=%s; cmp()" % json.dumps(path))
+            res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
+            js("hist()")
+            res["verlauf_ok"] = "VERLAUF" in wait_out("VERLAUF")
+            rp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.html")
+            api.save_report(rp)
+            res["export_ok"] = os.path.exists(rp) and os.path.getsize(rp) > 200
+            res["ohne_viewer_warnung_ok"] = "nicht geöffnet" in api.analyze_viewer()[0][1]
             log("auswertung fertig, oeffne viewer")
             api.open_viewer("")
             url = ""
@@ -150,9 +209,9 @@ def selftest(path, report):
                     break
             res["viewer_url"] = url
             res["viewer_ok"] = "spark.lucko.me" in url
-            res["viewer_ohne_profil_warnung"] = "kein Profil" in api.analyze_viewer()[0][1]
+            res["viewer_ohne_profil_warnung_ok"] = "kein Profil" in api.analyze_viewer()[0][1]
             res["fehlerfall_ok"] = "weder Datei" in api.analyze("!!!")[0][1]
-            time.sleep(2)  # Zeit fuer Screenshot
+            time.sleep(2)
         except Exception as e:
             import traceback
             res["exception"] = repr(e)
@@ -176,7 +235,7 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
-    api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
+    api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1100, height=760)
     webview.start()
 
 
