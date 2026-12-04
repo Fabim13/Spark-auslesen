@@ -608,6 +608,19 @@ if FTPServer:
     gh.save_settings(log_url="", log_user="", log_pass="")
     fsrv.close_all()
 
+# RCON-Timeout -> RconError statt TimeoutError
+_hang = socket.socket(); _hang.bind(("127.0.0.1", 0)); _hang.listen(1)
+threading.Thread(target=lambda: (_hang.accept(), __import__("time").sleep(4)), daemon=True).start()
+try:
+    rcm.Rcon("127.0.0.1", _hang.getsockname()[1], "x", timeout=0.5).connect(); assert False
+except rcm.RconError as e_:
+    assert "Zeitueberschreitung" in str(e_)
+# Ungueltige FTP-Adresse im GUI/CLI-Pfad -> verstaendlicher Fehler
+try:
+    rem.RemoteLog("http://x/y"); assert False
+except rem.RemoteError:
+    pass
+
 # ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
 for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
     try:

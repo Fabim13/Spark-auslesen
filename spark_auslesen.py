@@ -1721,7 +1721,7 @@ def main():
                     return
                 import spark_remote
                 code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), remote=spark_remote.from_settings(cfg))
-        except spark_rcon.RconError as e:
+        except (spark_rcon.RconError, RuntimeError) as e:
             sys.exit(str(e))
         if not code:
             sys.exit("Kein Spark-Link erhalten. Antwort: " + (ans or "-")[:200] + "\nLog-Pfad in den Einstellungen setzen (--log) oder Link manuell eintragen.")

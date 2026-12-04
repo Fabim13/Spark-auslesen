@@ -203,7 +203,7 @@ class Api:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
                 import spark_remote
                 code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60, remote=spark_remote.from_settings(cfg))
-        except spark_rcon.RconError as e:
+        except (spark_rcon.RconError, RuntimeError) as e:   # RuntimeError: z. B. RemoteError (FTP/SFTP)
             return classify(f"[KRITISCH] {e}")
         if not code:
             return classify("[WARNUNG] Kein Spark-Link erhalten. Antwort: " + (ans or "-")[:200] +

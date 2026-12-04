@@ -33,13 +33,21 @@ class Rcon:
     def _send(self, typ, body):
         self._id += 1
         data = struct.pack("<ii", self._id, typ) + body.encode("utf-8") + b"\x00\x00"
-        self.sock.sendall(struct.pack("<i", len(data)) + data)
+        try:
+            self.sock.sendall(struct.pack("<i", len(data)) + data)
+        except OSError as e:
+            raise RconError(f"Senden fehlgeschlagen: {e}")
         return self._id
 
     def _recv_exact(self, n):
         buf = b""
         while len(buf) < n:
-            chunk = self.sock.recv(n - len(buf))
+            try:
+                chunk = self.sock.recv(n - len(buf))
+            except socket.timeout:
+                raise RconError("Zeitueberschreitung - der Server antwortet nicht (Firewall? falscher Port? kein RCON?)")
+            except OSError as e:
+                raise RconError(f"Verbindungsfehler: {e}")
             if not chunk:
                 raise RconError("Verbindung vom Server geschlossen")
             buf += chunk
