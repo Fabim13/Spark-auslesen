@@ -384,6 +384,35 @@ def history_add(quelle, res):
         json.dump(h[-200:], f, ensure_ascii=False, indent=1)
 
 
+def add_trend(res):
+    """Fuegt einen Abschnitt 'Entwicklung' hinzu: Vergleich mit dem letzten Verlaufs-Eintrag derselben Plattform."""
+    try:
+        if res.get("typ") != "sampler":
+            return
+        m, plat = res.get("metrics", {}), res.get("info", {}).get("plattform", "")
+        prev = [e for e in history_load() if e.get("typ") == "sampler" and e.get("plattform") == plat]
+        if not prev:
+            return
+        p = prev[-1]
+        rows = []
+        for key, label, hi_bad, unit in (("last", "Tick-Auslastung", True, "%"), ("mspt", "MSPT", True, " ms"), ("tps", "TPS", False, ""), ("heap", "Heap", True, "%")):
+            cur = {"last": m.get("auslastung"), "mspt": m.get("mspt_median"), "tps": m.get("tps"), "heap": m.get("heap_pct")}[key]
+            old = p.get(key)
+            if cur is None or old is None:
+                continue
+            d = cur - old
+            if abs(d) < (0.5 if key != "tps" else 0.1):
+                rows.append(("TEXT", f"{label}: {cur:.1f}{unit} (unveraendert gegenueber {p['zeit']})."))
+            else:
+                better = (d < 0) == hi_bad
+                rows.append(("OK" if better else "WARNUNG", f"{label}: {old:.1f}{unit} -> {cur:.1f}{unit} ({d:+.1f}) seit {p['zeit']} - {'besser' if better else 'schlechter'}."))
+        if rows:
+            res["report"].sections.insert(2 if len(res["report"].sections) > 2 else len(res["report"].sections),
+                                          ("Entwicklung seit dem letzten Profil", rows))
+    except Exception:
+        pass
+
+
 def history_text():
     h = history_load()
     if not h:
@@ -530,6 +559,60 @@ def walk(thread):
         for j in reversed(n["children_refs"]):
             if j < len(nodes):
                 stack.append((j, path))
+
+
+def iter_nodes(thread):
+    """Alle Knoten eines Threads ohne Vorfahren-Liste (schnell)."""
+    nodes = thread["children"]
+    stack = [i for i in thread["children_refs"] if i < len(nodes)]
+    while stack:
+        n = nodes[stack.pop()]
+        yield n
+        stack.extend(j for j in n["children_refs"] if j < len(nodes))
+
+
+_IDLE_MEMO = {}
+
+
+def is_idle_key(key):
+    r = _IDLE_MEMO.get(key)
+    if r is None:
+        r = _IDLE_MEMO[key] = bool(IDLE.search(key))
+    return r
+
+
+def walk_state(thread, cs, mask_fn=None, cat_fn=None):
+    """Tiefensuche mit mitgefuehrtem Zustand statt Vorfahren-Listen (O(n) statt O(n*Tiefe)).
+    Liefert (knoten, key, parent_key, idle_in_vorfahren, letzte_quelle, quellen_der_vorfahren, maske_der_vorfahren).
+    mask_fn(key) -> Bitmaske der Muster, die dieser Knoten selbst erfuellt."""
+    nodes = thread["children"]
+    memo = {}
+    cmemo = {}
+    stack = [(i, None, False, None, frozenset(), 0, None) for i in reversed(thread["children_refs"]) if i < len(nodes)]
+    while stack:
+        i, pkey, idle_a, last_src, srcs, amask, lcat = stack.pop()
+        n = nodes[i]
+        key = f'{n["class_name"]}.{n["method_name"]}'
+        if cat_fn:
+            c = cmemo.get(key, 0)
+            if c == 0:
+                c = cmemo[key] = cat_fn(key)
+            lcat = c or lcat
+        yield n, key, pkey, idle_a, last_src, srcs, amask, lcat
+        src = cs.get(n["class_name"])
+        nsrcs = srcs | {src} if src and src not in srcs else srcs
+        nlast = src or last_src
+        nidle = idle_a or is_idle_key(key)
+        if mask_fn:
+            mk = memo.get(key)
+            if mk is None:
+                mk = memo[key] = mask_fn(key)
+            nmask = amask | mk
+        else:
+            nmask = 0
+        for j in reversed(n["children_refs"]):
+            if j < len(nodes):
+                stack.append((j, key, nidle, nlast, nsrcs, nmask, lcat))
 
 
 def thread_total(thread):
@@ -897,22 +980,19 @@ def analyse_threads(sd, md, rep, tips, m, dur, main):
         tot = thread_total(t)
         if tot <= 0:
             continue
-        idle, stats, srcs = 0.0, defaultdict(float), defaultdict(float)
-        for i, n, anc in walk(t):
-            key = key_of(n)
-            if IDLE.search(key) or any(IDLE.search(key_of(a)) for a in anc):
-                if IDLE.search(key) and not any(IDLE.search(key_of(a)) for a in anc):
+        idle, stats, srcs_t = 0.0, defaultdict(float), defaultdict(float)
+        for n, key, pkey, idle_a, last_src, srcs, amask, lcat in walk_state(t, cs):
+            if idle_a or is_idle_key(key):
+                if not idle_a and is_idle_key(key):
                     idle += node_total(n)
                 continue
-            kids = sum(node_total(nodes[j]) for j in n["children_refs"] if j < len(nodes))
-            stats[key] += max(node_total(n) - kids, 0)
-            sr = [cs.get(a["class_name"]) for a in anc if cs.get(a["class_name"])]
-            if cs.get(n["class_name"]):
-                sr.append(cs[n["class_name"]])
+            own_t = max(node_total(n) - sum(node_total(nodes[j]) for j in n["children_refs"] if j < len(nodes)), 0)
+            stats[key] += own_t
+            sr = cs.get(n["class_name"]) or last_src
             if sr:
-                srcs[sr[-1]] += max(node_total(n) - kids, 0)
+                srcs_t[sr] += own_t
         active = max(tot - idle, 0)
-        rows.append((active, t["name"], tot, idle, stats, srcs))
+        rows.append((active, t["name"], tot, idle, stats, srcs_t))
     rows.sort(key=lambda r: -r[0])
     if not rows:
         return
@@ -1024,12 +1104,12 @@ def window_hot(thread, widx, k=5):
     nodes = thread["children"]
     selfs = defaultdict(float)
     total = 0.0
-    for i, n, anc in walk(thread):
-        t = lambda x: x["times"][widx] if widx is not None and widx < len(x["times"]) else (
-            0.0 if widx is not None else node_total(x))
+    t = lambda x: x["times"][widx] if widx is not None and widx < len(x["times"]) else (
+        0.0 if widx is not None else node_total(x))
+    for n in iter_nodes(thread):
         kids = sum(t(nodes[j]) for j in n["children_refs"] if j < len(nodes))
         key = key_of(n)
-        if IDLE.search(key):
+        if is_idle_key(key):
             continue
         selfs[key] += max(t(n) - kids, 0)
     total = sum(selfs.values())
@@ -1042,6 +1122,52 @@ def window_hot(thread, widx, k=5):
 # ===========================================================================
 # 10. Analyse: Profil (Hotspots, Quellen, Aufrufer, Regeln)
 # ===========================================================================
+# Tick-Anatomie: grobe Kategorien (Methode -> Bereich). Reihenfolge = Prioritaet (erste Uebereinstimmung gewinnt).
+CATEGORIES = [
+    ("Garbage Collection / JVM", r"G1|ZGC|Shenandoah|SafepointSynchronize|VM_|GC |Concurrent Mark|jdk\.internal\.misc\.Unsafe\.park"),
+    ("Netzwerk / Pakete", r"net\.minecraft\.network|PacketListener|ServerGamePacketListenerImpl|ServerConnection|io\.netty|PacketEncoder|PacketDecoder|FriendlyByteBuf"),
+    ("Redstone / Blockupdates", r"Redstone|Observer|Piston|NeighborUpdater|ChainRestrictedNeighborUpdater|updateNeighbo|BlockBehaviour\.(update|neighborChanged)|DiodeBlock|RepeaterBlock|Comparator"),
+    ("Hopper / Container", r"[Hh]opper|Container.*(tick|transfer)|Dropper|Dispenser"),
+    ("Block-Entities", r"BlockEntity|TileEntity|LevelChunk\\$.*Ticker|updateBlockEntityTicker|tickBlockEntities"),
+    ("Mob-KI / Pathfinding", r"[Pp]athfind|PathNavigation|GoalSelector|Brain\.|Sensor|Behavior|MoveControl|LookControl|JumpControl|ai\.goal|Villager"),
+    ("Mob-Spawning", r"NaturalSpawner|SpawnPlacement|BaseSpawner|[Ss]pawnerBlock|MobSpawn|PhantomSpawner|PatrolSpawner|CatSpawner|WanderingTraderSpawner"),
+    ("Entities (Bewegung/Kollision/Tick)", r"EntityTickList|tickNonPassenger|Entity\.(tick|move|baseTick|push)|LivingEntity\.(tick|aiStep|travel|push)|EntityLookup|collid|pushEntities|ItemEntity"),
+    ("Chunks laden/generieren", r"ChunkMap|ChunkHolder|ServerChunkCache|ChunkGenerator|ChunkStatus|NoiseBasedChunk|WorldGen|worldgen|ChunkTaskScheduler|Chunk(Load|Gen|Task)|PoiManager|StructureManager"),
+    ("Licht", r"LightEngine|ThreadedLevelLightEngine|LightStorage|SkyLight|BlockLight"),
+    ("Welt/Block-Ticks (Random, Flüssigkeit)", r"tickChunk|randomTick|ServerLevel\.tick|LevelTicks|tickFluid|tickBlock|FluidState|BlockTick|Fire|Crop|Grass|Leaves"),
+    ("Speichern / Disk-IO", r"RegionFile|saveAll|ChunkSerializer|writeNbt|NbtIo|PlayerList\.save|ChunkStorage|IOWorker|saveChunk|FileChannel|Files\."),
+    ("Befehle / Datapacks / Funktionen", r"Commands\.|CommandDispatcher|ServerFunctionManager|CommandFunction|ExecutionContext|CommandSourceStack"),
+    ("Scheduler / Plugin-Tasks", r"CraftScheduler|CraftTask|BukkitRunnable|Scheduler|TaskScheduler|FoliaScheduler|CraftAsync"),
+    ("Events (Plugins)", r"PluginManager\.callEvent|SimplePluginManager|RegisteredListener|EventExecutor|callEvent|fireEvent"),
+    ("Spielerverwaltung / Chat", r"PlayerList|ServerPlayer\.|ChatMessage|PlayerChunkSender|ChunkSender|sendChunk|ClientboundLevelChunk"),
+]
+_CATS = [(n, re.compile(p)) for n, p in CATEGORIES]
+CATEGORY_TIPS = {
+    "Block-Entities": "Tile-Entities (Truhen, Trichter, Schilder, Spawner) reduzieren; Paper: hopper.cooldown-when-full, tick-rates (container-update/mob-spawner) pruefen.",
+    "Hopper / Container": "Trichter-Ketten vermeiden, Paper: hopper.disable-move-event (Plugin-Kompatibilitaet pruefen), spigot.yml ticks-per.hopper-check erhoehen, hopper.ignore-occluding-blocks.",
+    "Redstone / Blockupdates": "Redstone-Clocks/Observer-Ketten abschalten; Paper: misc.redstone-implementation=ALTERNATE_CURRENT testen.",
+    "Mob-KI / Pathfinding": "Weniger Mobs/Villager (Limiter), entity-activation-range senken, Paper: update-pathfinding-on-block-update=false.",
+    "Mob-Spawning": "spawn-limits und ticks-per.monster-spawns senken, mob-spawn-range an simulation-distance anpassen, per-player-mob-spawns aktivieren.",
+    "Entities (Bewegung/Kollision/Tick)": "Entity-Zahl reduzieren (Farmen, Items), collisions.max-entity-collisions senken, Armorstand-Ticks/Kollisionen pruefen.",
+    "Chunks laden/generieren": "Welt vorgenerieren (Chunky), Weltgrenze setzen, view-/simulation-distance senken, max-auto-save-chunks-per-tick pruefen.",
+    "Licht": "Licht-Updates durch grosse Bau-/Sprengaktionen vermeiden; Chunks vorgenerieren.",
+    "Welt/Block-Ticks (Random, Flüssigkeit)": "random_tick_speed pruefen, Paper tick-rates (grass-spread, dry-farmland) erhoehen, Fluessigkeits-/Feuerfarmen begrenzen.",
+    "Speichern / Disk-IO": "Autosave seltener/gleichmaessiger (max-auto-save-chunks-per-tick), schnellere SSD, Backups in Randzeiten.",
+    "Netzwerk / Pakete": "Anti-Cheat/Packet-Plugins pruefen, Proxy-Kompression (network-compression-threshold) und view-distance senken.",
+    "Scheduler / Plugin-Tasks": "Plugin-Tasks mit kurzen Intervallen (Hologramme, Scoreboards, Auto-Nachrichten) vergroessern oder asynchron machen.",
+    "Events (Plugins)": "Plugins mit vielen Event-Listenern (Schutz, Logging, Anti-Cheat) pruefen; unnoetige Plugins entfernen.",
+    "Befehle / Datapacks / Funktionen": "Datapack-Funktionen mit tick-Tag und Befehlsblock-Uhren pruefen; max_command_forks/Kettenlaenge begrenzen.",
+}
+
+
+def categorize(key):
+    """Ordnet eine Methode einem Bereich zu (oder None)."""
+    for name, rx in _CATS:
+        if rx.search(key):
+            return name
+    return None
+
+
 def analyse_profile(sd, rep, m, tips):
     threads = sd["threads"]
     mt = main_thread(threads)
@@ -1051,8 +1177,8 @@ def analyse_profile(sd, rep, m, tips):
     nodes = mt["children"]
     total = thread_total(mt)
     idle = 0.0
-    for i, n, anc in walk(mt):
-        if IDLE.search(key_of(n)) and not any(IDLE.search(key_of(a)) for a in anc):
+    for n, key, pkey, idle_a, last_src, srcs, amask, lcat in walk_state(mt, cs):
+        if not idle_a and is_idle_key(key):
             idle += node_total(n)
     work = max(total - idle, 0) or total
     m["auslastung"] = pct(work, total)
@@ -1061,27 +1187,36 @@ def analyse_profile(sd, rep, m, tips):
     stats = defaultdict(lambda: {"self": 0.0, "lines": Counter(), "callers": Counter(), "src": Counter()})
     src_time = defaultdict(float)
     pat_time = defaultdict(float)
-    for i, n, anc in walk(mt):
-        key = key_of(n)
-        tot = node_total(n)
-        if IDLE.search(key) or any(IDLE.search(key_of(a)) for a in anc):
+    pat_rx = [(name, re.compile(pat)) for name, pat, _, _ in PATTERN_RULES]
+
+    def pat_mask(key):
+        return sum(1 << k for k, (_, rx) in enumerate(pat_rx) if rx.search(key))
+
+    cat_time = defaultdict(float)
+    for n, key, pkey, idle_a, last_src, srcs, amask, lcat in walk_state(mt, cs, pat_mask, categorize):
+        if idle_a or is_idle_key(key):
             continue
+        tot = node_total(n)
         kids = sum(node_total(nodes[j]) for j in n["children_refs"] if j < len(nodes))
         self_t = max(tot - kids, 0)
         st = stats[key]
         st["self"] += self_t
         st["lines"][n["line_number"]] += self_t
-        if anc:
-            st["callers"][key_of(anc[-1])] += self_t
-        srcs = [cs.get(a["class_name"]) for a in anc if cs.get(a["class_name"])]
-        if srcs:
-            st["src"][srcs[-1]] += self_t
+        if pkey:
+            st["callers"][pkey] += self_t
+        if last_src:
+            st["src"][last_src] += self_t
         src = cs.get(n["class_name"])
-        if src and not any(cs.get(a["class_name"]) == src for a in anc):
+        if src and src not in srcs:
             src_time[src] += tot
-        for name, pat, _, _ in PATTERN_RULES:
-            if re.search(pat, key) and not any(re.search(pat, key_of(a)) for a in anc):
-                pat_time[name] += tot
+        own = pat_mask(key)
+        new = own & ~amask
+        if new:
+            for k, (name, _) in enumerate(pat_rx):
+                if new >> k & 1:
+                    pat_time[name] += tot
+        cat_time[lcat or "Sonstiges"] += self_t
+    m["kategorien"] = {k: pct(v, work) for k, v in cat_time.items()}
 
     sec = rep.section(f'Wo geht die Zeit hin? (Thread "{mt["name"]}")')
     sec.append(("TEXT", f"Prozente beziehen sich auf die AKTIVE Zeit (Leerlauf/sleep {pct(idle, total):.0f}% abgezogen)."))
@@ -1112,6 +1247,25 @@ def analyse_profile(sd, rep, m, tips):
         src = v["src"].most_common(1)[0][0] if v["src"] else ""
         sec.append(("TEXT", f'  {pct(v["self"], work):5.1f}%  {k}' + (f":{line}" if line > 0 else "")))
         sec.append(("TEXT", f'          <- {caller}' + (f"   [Plugin: {src}]" if src else "")))
+    cats = sorted(m["kategorien"].items(), key=lambda kv: -kv[1])
+    if cats:
+        nt = (sd["metadata"] or {}).get("number_of_ticks") or 0
+        ca = rep.section("Tick-Anatomie (wofuer die aktive Zeit ausgegeben wird)")
+        ca.append(("TEXT", "Jede Eigenzeit wird dem naechsten passenden Bereich in der Aufrufkette zugeordnet" +
+                   (f"; ca. {work / nt:.1f} ms aktive Zeit pro Tick." if nt else ".")))
+        for k, p in cats[:10]:
+            if p < 0.5:
+                continue
+            ms = f"  ~{p / 100 * work / nt:5.2f} ms/Tick" if nt else ""
+            ca.append(("TEXT", f"  {p:5.1f}%  {'█' * int(p / 2.5):<20} {k}{ms}"))
+        top, tp = cats[0]
+        if top != "Sonstiges" and tp >= 30:
+            ca.append(("TEXT", f"Groesster Bereich: {top} ({tp:.0f} %) - dort liegt der groesste Hebel."))
+            m["top_kategorie"] = top
+        for k, p in cats[:3]:
+            tip = CATEGORY_TIPS.get(k)
+            if tip and p >= 15 and m["auslastung"] >= 35:
+                tips.append(f"{k} ({p:.0f} %): {tip}")
     load = m["auslastung"]
     relevant = lambda p, thr: p >= thr and (load >= 35 or p * load / 100 >= 2)  # Anteil am Tick-Budget
     m["belastet"] = load >= 35
@@ -1193,6 +1347,34 @@ def verdict(rep, m, md, dur):
     return v
 
 
+def tip_score(t):
+    """Grobe Prioritaet einer Empfehlung (hoeher = wichtiger)."""
+    if re.search(r"KONFLIKT|zu alt|Leck|fast voll|Out ?Of ?Memory|Swap", t):
+        return 90
+    if "emulierte CPU" in t:
+        return 70
+    if "[Wirkung hoch]" in t:
+        return 60
+    if "[Wirkung mittel]" in t:
+        return 35
+    if "[Wirkung niedrig]" in t:
+        return 10
+    mm = re.search(r"\((\d+(?:\.\d+)?)\s?%\)", t)
+    if mm:
+        return min(float(mm.group(1)) + 30, 85)
+    return 25
+
+
+def top_measures(tips, n=5):
+    seen, ranked = set(), []
+    for i, t in enumerate(tips):
+        if t in seen:
+            continue
+        seen.add(t)
+        ranked.append((-tip_score(t), i, t))
+    return [t for _, _, t in sorted(ranked)[:n]]
+
+
 def analyse(sd, opts=None):
     opts = opts or {}
     md = sd.get("metadata") or {}
@@ -1211,8 +1393,10 @@ def analyse(sd, opts=None):
     spark_detail.analyse_metrics(md, rep, tips, m, healthy0)
     spark_detail.analyse_memory_net(md, rep, tips)
     spark_detail.analyse_world_rules(md, rep, tips)
+    spark_detail.analyse_entities(md, rep, tips)
     healthy = not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45
     spark_config.analyse_setup(md, rep, tips, healthy)
+    spark_config.plugin_knowledge(md, rep, tips, m)
     cfg_full = config_section(md, rep, tips, healthy, sd.get("time_window_statistics"))
     plugin_section(md, rep, m.get("sources"))
     if opts.get("updates"):
@@ -1231,6 +1415,9 @@ def analyse(sd, opts=None):
     if not tips:
         t.append(("TIP", "Keine auffaelligen Probleme gefunden."))
     rep.sections.insert(0, ("Gesamturteil", verdict(rep, m, md, dur)))
+    if len(set(tips)) >= 3:
+        rep.sections.insert(1, ("Top-Massnahmen (nach geschaetztem Nutzen sortiert)",
+                                [("TIP", f"{i}. {t}") for i, t in enumerate(top_measures(tips), 1)]))
     plat = md.get("platform_metadata") or {}
     info = {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip(), "dauer_s": dur}
     return {"typ": "sampler", "report": rep, "metrics": m, "info": info, "tips": tips,
@@ -1244,6 +1431,7 @@ def analyse_health(hd, opts=None):
     spark_detail.analyse_metrics(md, rep, tips, m)
     spark_detail.analyse_memory_net(md, rep, tips)
     spark_detail.analyse_world_rules(md, rep, tips)
+    spark_detail.analyse_entities(md, rep, tips)
     spark_config.analyse_setup(md, rep, tips, False)
     st = hd.get("time_window_statistics") or {}
     tps = (md.get("metrics") or {}).get("tps") or {}
@@ -1404,6 +1592,8 @@ def main():
         data, ctype = load(p)
         r = analyse_data(data, ctype, opts)
         results.append((p, r))
+        if not a.kein_verlauf and not a.vergleich:
+            add_trend(r)
         if not a.kein_verlauf:
             history_add(p, r)
     res = compare(results[0][1], results[1][1]) if a.vergleich and len(results) == 2 else results[0][1]

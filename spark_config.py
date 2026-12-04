@@ -558,7 +558,7 @@ def analyse_config(md, rep, tips, healthy, window_stats=None):
             s.append(("TIP", f"[Wirkung {it['wirkung']} | Risiko {it['risiko']}] {FILE_LABEL[it['fid']]} {it['pfad']}: "
                              f"jetzt {it['jetzt']!r} -> {it['ziel']}. {it['warum']}"))
             if not healthy and it["wirkung"] in ("hoch", "mittel"):
-                tips.append(f"{FILE_LABEL[it['fid']]} {it['pfad']}: {it['jetzt']!r} -> {it['ziel']} ({it['warum'][:110]})")
+                tips.append(f"[Wirkung {it['wirkung']}] {FILE_LABEL[it['fid']]} {it['pfad']}: {it['jetzt']!r} -> {it['ziel']} ({it['warum'][:110]})")
     else:
         s.append(("OK", "Keine der geprueften Optimierungs-Einstellungen weicht von den Empfehlungen ab."))
 
@@ -787,3 +787,84 @@ LEITFADEN = """=== LEITFADEN: PAPER-SERVER OPTIMIEREN (Stand Paper 26.x / MC 1.2
 
 def leitfaden_text():
     return LEITFADEN
+
+
+# ---------------------------------------------------------------------------
+# Plugin-Wissen: bekannte Plugins mit konkreten Einstellungen
+# (Regex auf Plugin-Name, Hinweis, Konfig-Tipp bei hoher Last)
+# ---------------------------------------------------------------------------
+PLUGIN_KB = [
+    (r"quickshop", "QuickShop schuetzt Shop-Kisten per InventoryMoveItemEvent vor Trichtern. Mit Paper hopper.disable-move-event=true wird dieser Schutz wirkungslos (Trichter koennen Shops leeren).",
+     "In der QuickShop-Config Anzeige-Items (display) reduzieren/abschalten, Datenbank asynchron (MySQL) nutzen, alte Shops bereinigen."),
+    (r"chestprotect|lwc|blocklocker|lockette", "Truhen-Schutz-Plugins nutzen oft InventoryMoveItemEvent - mit hopper.disable-move-event=true koennen Trichter geschuetzte Kisten leeren.",
+     "Schutz-Plugin pruefen: Einstellung fuer Trichter-Schutz aktiv lassen oder disable-move-event abschalten."),
+    (r"pl3xmap|dynmap|bluemap|squaremap", "Karten-Plugins rendern Chunks im Hintergrund (CPU/IO, teils auf dem Hauptthread beim Sammeln).",
+     "Render-Threads und Update-Intervall senken, Nether/End nicht rendern, Vollrender ausserhalb der Spitzenzeit, Weltgrenze setzen."),
+    (r"coreprotect", "CoreProtect protokolliert jede Blockaenderung; grosse Logs bremsen die Datenbank.",
+     "MySQL statt SQLite nutzen, unnoetiges Logging (z. B. natuerliche Block-Aenderungen, Chat/Befehle) abschalten, alte Daten purgen (/co purge)."),
+    (r"discordsrv", "DiscordSRV sendet Konsolen- und Chat-Nachrichten ueber das Netzwerk.",
+     "Konsolen-Kanal (DiscordConsoleChannelId) nur bei Bedarf, Update-Check/Debug abschalten, Nachrichten-Rate begrenzen."),
+    (r"^tab$|tabtps|^tab ", "TAB aktualisiert Tablist/Scoreboard/Nametags fuer alle Spieler periodisch.",
+     "refresh-interval in der TAB-Config erhoehen (z. B. 1000 ms+), teure Placeholder (Latenz, TPS, viele Gruppen) vermeiden."),
+    (r"placeholderapi", "PlaceholderAPI-Erweiterungen werden oft haeufig abgefragt (Scoreboards/Tablist).",
+     "Nur benoetigte Erweiterungen installieren; teure Placeholder (z. B. %player_*% in Schleifen) cachen oder seltener aktualisieren."),
+    (r"worldguard", "WorldGuard prueft bei jeder Aktion Regionen und Flags.",
+     "Viele ueberlappende Regionen vermeiden; teure Flags (entry/exit-Nachrichten, Blockierlisten) sparsam einsetzen."),
+    (r"griefprevention|residence|towny|claim", "Claim-/Grundstuecks-Plugins pruefen bei jeder Bau-/Interaktions-Aktion Berechtigungen.",
+     "Claim-Cache/Datenbank pruefen, Datenbank-Zugriffe asynchron halten, abgelaufene Claims entfernen."),
+    (r"citizens|znpcs|fancynpcs", "NPC-Plugins erzeugen Entities/Packets, die jeden Tick aktualisiert werden.",
+     "Anzahl NPCs reduzieren, Look-Close/Pathfinding abschalten, Packet-basierte NPCs bevorzugen."),
+    (r"mythicmobs|elitemobs", "Benutzerdefinierte Mobs mit Skills laufen auf dem Hauptthread.",
+     "Skill-Zahl/Intervalle reduzieren, Spawner-Cooldowns erhoehen, viele gleichzeitige Boss-Mobs vermeiden."),
+    (r"slimefun", "Slimefun tickt viele Bloecke (Maschinen) pro Tick.",
+     "Tick-Raten fuer Maschinen/Generatoren in der Slimefun-Config erhoehen, Block-Ticker asynchron halten, Anzahl Maschinen begrenzen."),
+    (r"mcmmo|aureliumskills|auraskills|jobs", "RPG-/Jobs-Plugins verarbeiten fast jedes Spiel-Event.",
+     "Unbenutzte Faehigkeiten/Jobs abschalten, Datenbank-Speicher-Intervall erhoehen, Boss-Bars/Aktionsleisten-Updates reduzieren."),
+    (r"graves", "Grab-Plugins erzeugen Hologramm-/Ruestungsstaender-Entities.",
+     "Anzahl/Dauer der Graeber begrenzen, Anzeige auf Packet-Hologramme umstellen, Entity-Anzeige abschalten."),
+    (r"treefeller|veinminer|timber", "Massen-Abbau-Plugins loesen viele Block-Updates in einem Tick aus (Lag-Spitzen).",
+     "Maximale Baumgroesse/Blockzahl begrenzen und Abbau ueber mehrere Ticks verteilen."),
+    (r"voicechat", "Simple Voice Chat nutzt eigene UDP-Threads und Netzwerk-Bandbreite.", "Audio-Bitrate/Distanz im Voice-Chat-Config begrenzen, wenn das Netzwerk ausgelastet ist."),
+    (r"villagerlimiter|villageroptimizer|entitylimiter|stackmob|wildstacker", "Entity-Begrenzung/-Stapelung ist sinnvoll - Intervalle/Radien so waehlen, dass das Plugin selbst nicht teuer wird.",
+     "Pruef-Intervall erhoehen und Radius verkleinern."),
+    (r"luckperms", "LuckPerms ist gut optimiert; Rechte-Pruefungen sind gecached.", "Verbose-Logging nicht dauerhaft aktiv lassen; MySQL/H2 statt Dateien bei vielen Spielern."),
+    (r"essentials", "EssentialsX: Teile (z. B. Wirtschaft, Warps) greifen auf Dateien zu.",
+     "economy-log, teleport-Cooldown-Logging und AFK-Pruefungen nur bei Bedarf; Userdata-Speicherintervall pruefen."),
+    (r"votifier|votingplugin", "Vote-Plugins verarbeiten Netzwerkanfragen/Datenbank.", "Datenbank asynchron/MySQL, Vote-Reminder-Intervalle erhoehen."),
+    (r"geyser|floodgate", "Geyser uebersetzt das Bedrock-Protokoll (CPU/Netzwerk), vor allem bei vielen Bedrock-Spielern.",
+     "Geyser moeglichst am Proxy statt am Backend betreiben; Cache-Chunks/Bedrock-Optionen pruefen."),
+]
+
+
+def plugin_knowledge(md, rep, tips, m):
+    names = [(v.get("name") or k) for k, v in (md.get("sources") or {}).items() if not v.get("builtin")]
+    if not names:
+        return
+    share = m.get("sources") or {}
+    cfg = Cfg(md.get("server_configurations"))
+    items = []
+    for rx, info, fix in PLUGIN_KB:
+        hit = [n for n in names if re.search(rx, n, re.I)]
+        if not hit:
+            continue
+        p = max((share.get(n, 0) for n in hit), default=0)
+        lvl = "WARNUNG" if p >= 3 else "TEXT"
+        txt = f"{', '.join(hit[:3])}: {info}"
+        if p >= 3:
+            txt += f" [{p:.1f} % der aktiven Zeit] Empfehlung: {fix}"
+            tips.append(f"Plugin {hit[0]} ({p:.0f} %): {fix}")
+        elif not items:
+            pass
+        items.append((lvl, txt))
+    dm = cfg.get("paper-world-defaults", "hopper.disable-move-event") is True
+    if dm:
+        bad = [n for n in names if re.search(r"quickshop|chestshop|shopchest|bossshop|lwc|blocklocker|lockette|chestprotect", n, re.I)]
+        if bad:
+            t = (f"KONFLIKT: hopper.disable-move-event=true ist aktiv, aber {', '.join(bad)} schuetzt Kisten/Shops typischerweise ueber InventoryMoveItemEvent - "
+                 "Trichter koennen diese Behaelter leeren oder befuellen. Event-Abschaltung zuruecknehmen oder den Schutz testen.")
+            items.insert(0, ("WARNUNG", t))
+            tips.append(t)
+    if items:
+        s = rep.section("Plugin-Wissen (bekannte Plugins und passende Einstellungen)")
+        for it in items:
+            s.append(it)

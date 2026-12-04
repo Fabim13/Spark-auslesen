@@ -407,3 +407,71 @@ def analyse_quality(md, rep, tips, m, dur, samples=None, load=None):
     for t in nxt:
         sec.append(("TIP", t))
     return nxt
+
+
+# ---------------------------------------------------------------------------
+# 5. Entities je Welt, Cluster, Typ-Schwellen
+# ---------------------------------------------------------------------------
+ENTITY_LIMITS = {  # Typ (ohne minecraft:) -> (Schwelle, Hinweis)
+    "item": (1500, "Viele Item-Entities: alt-item-despawn-rate, merge-radius.item, item-despawn-rate, Item-Farmen/Sortierer pruefen."),
+    "villager": (150, "Viele Dorfbewohner: Villager-Limiter, tick-inactive-villagers=false, Handelshallen verkleinern."),
+    "armor_stand": (400, "Viele Ruestungsstaender (Hologramme/Deko): Paper armor-stands.tick/do-collision-entity-lookups pruefen."),
+    "experience_orb": (500, "Viele XP-Kugeln: merge-radius.exp erhoehen, XP-Farmen begrenzen."),
+    "hopper_minecart": (30, "Trichterloren sind teuer - bei Farmen durch Trichter ersetzen."),
+    "chest_minecart": (60, "Viele Loren mit Inhalt."),
+    "minecart": (150, "Viele Loren: Bahnsysteme/Lagerloren pruefen."),
+    "bat": (60, "Fledermaeuse haben keinen Nutzen: bukkit.yml spawn-limits.ambient=0."),
+    "zombified_piglin": (300, "Viele Zombifizierte Piglins: Netherportal-Farmen begrenzen."),
+    "chicken": (250, "Viele Huehner (Zucht/Eierfarmen) begrenzen."),
+    "cow": (200, "Viele Kuehe begrenzen."),
+    "sheep": (200, "Viele Schafe begrenzen."),
+    "pig": (200, "Viele Schweine begrenzen."),
+    "item_frame": (800, "Viele Bilderrahmen: Karten/Items in Rahmen kosten Tracking, maps.item-frame-cursor-update-interval erhoehen."),
+    "glow_item_frame": (500, "Viele Leuchtrahmen."),
+    "text_display": (300, "Viele Text-Displays (Hologramme): Plugin-Hologramme bevorzugt per Packet."),
+    "item_display": (300, "Viele Item-Displays."),
+    "block_display": (300, "Viele Block-Displays."),
+    "interaction": (300, "Viele Interaction-Entities (Plugin-GUIs/Hologramme)."),
+}
+
+
+def analyse_entities(md, rep, tips):
+    world = (md.get("platform_statistics") or {}).get("world") or {}
+    if not world:
+        return
+    sec = rep.section("Entities im Detail (nach Welt, Typ und Bereich)")
+    counts = world.get("entity_counts") or {}
+    tot = world.get("total_entities") or sum(counts.values())
+    if counts:
+        top = sorted(counts.items(), key=lambda kv: -kv[1])[:8]
+        sec.append(("TEXT", f"{tot} Entities gesamt. Haeufigste Typen: " + ", ".join(f"{k.replace('minecraft:', '')}={v}" for k, v in top)))
+        for k, v in sorted(counts.items(), key=lambda kv: -kv[1]):
+            name = k.replace("minecraft:", "")
+            lim = ENTITY_LIMITS.get(name)
+            if lim and v > lim[0]:
+                sec.append(("WARNUNG", f"{v}x {name} (Richtwert ab {lim[0]}): {lim[1]}"))
+                tips.append(f"{v}x {name}: {lim[1]}")
+    for w in world.get("worlds") or []:
+        regions = w.get("regions") or []
+        chunks = [c for r in regions for c in (r.get("chunks") or [])]
+        sec.append(("TEXT", f"Welt '{w.get('name', '?')}': {w.get('total_entities', 0)} Entities in {len(regions)} Regionen"
+                            + (f", {len(chunks)} Chunks mit Details." if chunks else ".")))
+        if chunks:
+            cells = {}
+            for c in chunks:
+                key = (c["x"] // 4, c["z"] // 4)  # 4x4 Chunks = 64x64 Bloecke
+                e = cells.setdefault(key, {"n": 0, "types": {}, "chunks": 0})
+                e["n"] += c.get("total_entities", 0)
+                e["chunks"] += 1
+                for t, v in (c.get("entity_counts") or {}).items():
+                    e["types"][t] = e["types"].get(t, 0) + v
+            top_cells = sorted(cells.items(), key=lambda kv: -kv[1]["n"])[:3]
+            for (cx, cz), e in top_cells:
+                if e["n"] < 50:
+                    continue
+                tt = max(e["types"].items(), key=lambda kv: kv[1])[0].replace("minecraft:", "") if e["types"] else "?"
+                share = 100 * e["n"] / max(w.get("total_entities", 1), 1)
+                sec.append(("WARNUNG" if share > 25 and e["n"] > 200 else "TEXT",
+                            f"  Bereich um x={cx * 64 + 32}, z={cz * 64 + 32} (/tp): {e['n']} Entities ({share:.0f} % der Welt), Haupttyp {tt}"))
+    if len(sec) == 1:
+        sec.append(("TEXT", "Keine Entity-Details im Profil."))

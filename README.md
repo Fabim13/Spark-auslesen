@@ -14,6 +14,11 @@ Als Windows-App mit Installer und als Kommandozeilen-Tool.
 | Zeitverlauf | pro Zeitfenster TPS/MSPT/Spieler/Entities/Chunks, Lagspitzen, **Korrelationen**, Hotspots im schlechtesten Fenster |
 | Entity-Hotspots | Chunks mit den meisten Entities inkl. Blockkoordinaten |
 | Konfiguration | `server.properties`, `bukkit.yml`, `spigot.yml`, `paper-global/-world-defaults.yml` (+ Welt-Dateien): Konsistenz-Prüfung (simulation-distance ↔ mob-spawn-range/Despawn/Aktivierung, Auto-Save, Proxy/online-mode, unsupported-settings), Optimierungspotenzial mit Wirkung/Risiko (auch bei gesundem Server, plugin-bewusst), Abweichungen vom Standard, Platzhalter-Pfade |
+| Tick-Anatomie | Aktive Zeit nach Bereichen (Block-Entities, Hopper, Redstone, Mob-KI, Entities, Chunks, Licht, IO, Netzwerk, Plugins …) mit ms pro Tick, Zuordnung über die Aufrufkette; bereichsspezifische Maßnahmen |
+| Top-Maßnahmen | Die fünf wichtigsten Empfehlungen, nach geschätztem Nutzen sortiert (Konflikte/Lecks zuerst, dann Hotspot-Anteil und Wirkung) |
+| Plugin-Wissen | ~20 bekannte Plugin-Gruppen (QuickShop, CoreProtect, Pl3xMap, TAB, DiscordSRV …) mit passenden Einstellungen; erkennt Konflikte wie `hopper.disable-move-event` + Shop-/Schutz-Plugins |
+| Entities im Detail | Typ-Schwellen (Items, Villager, Armorstands …), je Welt, Cluster-Bereiche mit /tp-Koordinaten |
+| Entwicklung | Vergleich mit dem letzten Profil derselben Plattform (Auslastung, MSPT, TPS, Heap) |
 | Zeitreihen | Alle spark-Metriken: Tick-Dauer (Median/95 %/Max) mit Diagramm, Lagspitzen, TPS, CPU Prozess vs. System, Heap-Verlauf mit Leck-Erkennung (steigende Minima), Allokationsrate und Young-GC-Takt, Nicht-Heap, Tile-Entity-/Entity-Dichte, Ping, Zusammenhänge (Pearson) |
 | Weitere Threads | Last jedes Threads in „Kernen“, teuerste Methoden, Plugin-Zuordnung, Hinweise für Netty/Chunk-/Async-Threads |
 | Welt-Regeln | Spielregeln je Welt (random_tick_speed, Cramming, Log-Spam …), Datapacks/Feature-Packs (redstone_experiments), online-mode, Old-Gen-Live-Daten, Netzwerk, JVM-Typ |
@@ -53,3 +58,6 @@ Das Icon (`assets/`) lässt sich mit `python assets/make_icon.py` neu erzeugen.
 - Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.
 - Update-Prüfung vergleicht Plugin-Namen mit Modrinth; nicht gelistete Plugins werden übersprungen.
 - Regeln und Schwellwerte sind Erfahrungswerte, keine Garantie – immer gegen die Server-Realität prüfen.
+
+
+**Leistung:** Der Parser arbeitet linear (Zustand statt Vorfahren-Listen); ein Profil mit 150 000 Stack-Knoten wird in wenigen Sekunden ausgewertet. GUI-Export: HTML, Markdown, „Text kopieren“.

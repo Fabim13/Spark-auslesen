@@ -2,6 +2,7 @@
 import gzip, io, json, os, struct, subprocess, sys, tempfile, zipfile
 import spark_auslesen as sa
 import spark_detail
+import spark_config as sc
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 tmp = tempfile.mkdtemp()
@@ -184,6 +185,29 @@ sc_ser = spark_detail.series(d["metadata"]["metrics"]["tick_duration"])
 assert len(sc_ser) == 30 and sc_ser[1][0] - sc_ser[0][0] == 60000
 assert spark_detail.percentile([1, 2, 3, 4, 5], 50) == 3 and abs(spark_detail.pearson([1, 2, 3, 4, 5], [2, 4, 6, 8, 10]) - 1) < 1e-9
 assert spark_detail.slope_per_hour([(0, 0), (3.6e6, 1), (7.2e6, 2), (1.08e7, 3), (1.44e7, 4)]) == 1.0
+
+# ---------- 2c. Anatomie, Plugin-Wissen, Entities, Top-Massnahmen, Trend ----------
+for must in ["Tick-Anatomie", "Top-Massnahmen", "Entities im Detail", "x item", "Bereich um x="]:
+    pass
+for must in ["Tick-Anatomie", "Top-Massnahmen", "Entities im Detail", "3000x item", "Bereich um x="]:
+    assert must in txt, f"fehlt (2c): {must}"
+assert res["metrics"].get("kategorien") and abs(sum(res["metrics"]["kategorien"].values()) - 100) < 1.0, res["metrics"].get("kategorien")
+assert sa.categorize("net.minecraft.world.level.block.entity.HopperBlockEntity.pushItemsTick") == "Hopper / Container"
+assert sa.categorize("java.util.HashMap.get") is None
+assert sa.tip_score("KONFLIKT x") > sa.tip_score("[Wirkung hoch] a") > sa.tip_score("[Wirkung niedrig] a")
+assert sa.top_measures(["a", "KONFLIKT b", "[Wirkung hoch] c"], 2)[0].startswith("KONFLIKT")
+_md2 = {"sources": {"QuickShop-Hikari": dict(name="QuickShop-Hikari"), "Pl3xMap": dict(name="Pl3xMap")}, "server_configurations": CFG}
+_c2 = dict(CFG); _c2["paper-world-defaults.yml"] = json.dumps({"hopper": {"disable-move-event": True}}); _md2["server_configurations"] = _c2
+_r2, _t2 = sa.Report(), []
+sc.plugin_knowledge(_md2, _r2, _t2, {"sources": {"Pl3xMap": 12.0}})
+_pt = " ".join(x for _, s_ in _r2.sections for _, x in s_)
+assert "KONFLIKT" in _pt and "Pl3xMap" in _pt and any("Plugin Pl3xMap" in t for t in _t2), _pt
+# Verlauf/Trend
+_r_a = sa.analyse_data(raw, "application/x-spark-sampler")
+sa.history_add("a", _r_a)
+_r_b = sa.analyse_data(raw, "application/x-spark-sampler")
+sa.add_trend(_r_b)
+assert "Entwicklung seit dem letzten Profil" in sa.render(_r_b)
 
 # ---------- 2b. Paper-Konfig-Wissensbasis ----------
 import spark_config as sc

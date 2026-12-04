@@ -36,6 +36,8 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <button class="s" onclick="leit()">Optimierungs-Leitfaden</button>
 <button class="s" onclick="doku()">Paper-Config-Doku (Suchwort im 1. Feld)</button>
 <button class="s" id="save" onclick="save()">Bericht speichern (HTML)</button>
+<button class="s" onclick="saveMd()">Als Markdown</button>
+<button class="s" onclick="copyOut()">Text kopieren</button>
 <label><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
 <label><input type="checkbox" id="deo"> Namen entschlüsseln</label>
 </div><pre id="out">Link oder Code einfügen und „Auswerten“ klicken – oder im Spark-Viewer
@@ -53,6 +55,8 @@ function cfgall(){wrap(pywebview.api.config_all())}
 function leit(){wrap(pywebview.api.leitfaden())}
 function doku(){wrap(pywebview.api.config_doku($('in').value.trim()))}
 function hist(){wrap(pywebview.api.history())}
+async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)show([['OK',r]])}
+function copyOut(){const t=out.innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
 async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
@@ -86,6 +90,7 @@ class Api:
             self._last = res
             self._cfg = res.get("config_full")
             try:
+                sa.add_trend(res)
                 sa.history_add(arg, res)
             except Exception:
                 pass
@@ -127,17 +132,17 @@ class Api:
         """Durchsucht die eingebaute Paper-Konfigurations-Doku (alle Optionen, Standardwerte, Beschreibungen)."""
         return classify("--- PAPER-KONFIGURATION: DOKU ---\n" + spark_config.doku_text(query))
 
-    def save_report(self, path=None):
+    def save_report(self, path=None, fmt="html"):
         if self._last is None:
             return None
         if path is None:
-            r = self._main.create_file_dialog(webview.SAVE_DIALOG, save_filename="spark-bericht.html")
+            r = self._main.create_file_dialog(webview.SAVE_DIALOG, save_filename="spark-bericht." + ("md" if fmt == "md" else "html"))
             path = r if isinstance(r, str) else (r[0] if r else None)
         if not path:
             return None
         with open(path, "w", encoding="utf-8") as f:
-            f.write(sa.render(self._last, "html"))
-        return f"Bericht gespeichert: {path}  (im Browser öffnen, dort „Drucken → Als PDF speichern“)"
+            f.write(sa.render(self._last, "md" if fmt == "md" else "html"))
+        return (f"Bericht gespeichert: {path}" + ("" if fmt == "md" else "  (im Browser öffnen, dort „Drucken → Als PDF speichern“)"))
 
     def analyze_viewer(self, opts=None):
         if self._viewer is None:
@@ -230,6 +235,10 @@ def selftest(path, report):
             rp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.html")
             api.save_report(rp)
             res["export_ok"] = os.path.exists(rp) and os.path.getsize(rp) > 200
+            mp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.md")
+            api.save_report(mp, "md")
+            res["export_md_ok"] = os.path.exists(mp) and open(mp, encoding="utf-8").read().startswith("# Spark-Profil")
+            res["kopieren_ok"] = all(js("typeof %s==='function'" % f) for f in ("copyOut", "saveMd"))
             res["ohne_viewer_warnung_ok"] = "nicht geöffnet" in api.analyze_viewer()[0][1]
             log("auswertung fertig, oeffne viewer")
             api.open_viewer("")
