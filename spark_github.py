@@ -300,6 +300,10 @@ def check(owners=None, token=None, state=None, get=None, now=None):
             old[fn] = entry
         except GhError as e:
             errors.append(f"{fn}: {e}")
+    if not token and not any(e.get("plugin") for e in old.values()):
+        errors.append("Keine Plugin-Repos sichtbar - sind sie privat, ist ein GitHub-Token (nur Lesezugriff) noetig: "
+                      "GitHub > Settings > Developer settings > Fine-grained tokens > Repository access: deine Plugin-Repos, "
+                      "Permissions: Contents = Read-only.")
     st["stand"] = stamp
     st["changes"] = ([{"zeit": stamp, "text": c} for c in changes] + st.get("changes", []))[:60]
     st["unread"] = st.get("unread", 0) + len(changes)
