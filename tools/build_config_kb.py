@@ -76,6 +76,10 @@ def main(world, glob, spigot, out):
         for e in kb[fid].values():
             e.pop("path", None)
     with open(out, "w", encoding="utf-8") as f:
+        de = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "de_beschreibungen.json"), encoding="utf-8"))
+        for _f, _e in kb.items():  # englische Doku-Texte -> deutsche Uebersetzung
+            for _v in _e.values():
+                _v["desc"] = de.get(_v.get("desc"), _v.get("desc"))
         json.dump({"stand": "2026-12 (Paper 26.x)", "dateien": kb}, f, ensure_ascii=False, separators=(",", ":"))
     for fid, d in kb.items():
         print(fid, len(d))

@@ -177,6 +177,26 @@ assert "view-distance" in res["config_full"]
 r = subprocess.run([sys.executable, "spark_auslesen.py", "--konfig-doku", "hopper"], capture_output=True, text=True, encoding="utf-8")
 assert r.returncode == 0 and "disable-move-event" in r.stdout, r.stderr
 
+# Deutsche Wissensbasis: keine englischen Reste
+import re as _re
+for _f, _e in sc.kb().items():
+    if _f.startswith("_"): continue
+    for _p, _v in _e.items():
+        assert not _re.search(r"\b(the|whether|which)\b", _v.get("desc", ""), _re.I), (_f, _p, _v["desc"][:80])
+assert "Server-Setup" in txt and "Java" in txt
+assert "LEITFADEN" in sc.leitfaden_text() and "Aikar" in sc.leitfaden_text()
+r = subprocess.run([sys.executable, "spark_auslesen.py", "--leitfaden"], capture_output=True, text=True, encoding="utf-8")
+assert r.returncode == 0 and "Chunky" in r.stdout, r.stderr
+# Setup-Analyse: zu altes Java, Xms != Xmx, emulierte CPU, Spigot
+_md = {"platform_metadata": dict(name="Spigot", minecraft_version="1.21.4"),
+       "system_statistics": dict(java=dict(version="17.0.1", vm_args="-Xms2G -Xmx8G -XX:+UseG1GC"), cpu=dict(model_name="QEMU Virtual CPU version 2.5+", threads=2),
+                                 memory=dict(physical=dict(total=8 * 2**30, used=2**30)))}
+_rep, _tips = sa.Report(), []
+sc.analyse_setup(_md, _rep, _tips, False)
+_t = " ".join(x for _, s in _rep.sections for _, x in s)
+for must in ("zu alt", "Aikar", "-Xms", "generisch emulierte CPU", "Wechsel auf Paper", "Mehr als 80 %"):
+    assert must in _t or must in " ".join(_tips), must
+
 # ---------- 3. Export ----------
 html = sa.render(res, "html"); md = sa.render(res, "md")
 assert "<h2>" in html and "LaggyPlugin" in html and "# Spark-Profil" in md and "🔴" in md

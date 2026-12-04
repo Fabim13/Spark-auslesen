@@ -1119,6 +1119,7 @@ def analyse(sd, opts=None):
     mt = analyse_profile(sd, rep, m, tips)
     analyse_timeline(sd, md, rep, m, tips, mt)
     healthy = not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45
+    spark_config.analyse_setup(md, rep, tips, healthy)
     cfg_full = config_section(md, rep, tips, healthy, sd.get("time_window_statistics"))
     plugin_section(md, rep, m.get("sources"))
     if opts.get("updates"):
@@ -1284,8 +1285,12 @@ def main():
     ap.add_argument("--deobf", action="store_true", help="verschleierte Namen mit Mappings lesbar machen (Internet)")
     ap.add_argument("--kein-verlauf", action="store_true", help="Auswertung nicht im Verlauf speichern")
     ap.add_argument("--konfig-alles", action="store_true", help="alle erkannten Konfigurationswerte mit Standard und Beschreibung")
+    ap.add_argument("--leitfaden", action="store_true", help="Leitfaden: Paper-Server optimieren (ohne Profil)")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.leitfaden:
+        print(spark_config.leitfaden_text())
+        return
     if a.konfig_doku is not None:
         print(spark_config.doku_text(a.konfig_doku))
         return

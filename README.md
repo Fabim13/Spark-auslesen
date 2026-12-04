@@ -14,7 +14,9 @@ Als Windows-App mit Installer und als Kommandozeilen-Tool.
 | Zeitverlauf | pro Zeitfenster TPS/MSPT/Spieler/Entities/Chunks, Lagspitzen, **Korrelationen**, Hotspots im schlechtesten Fenster |
 | Entity-Hotspots | Chunks mit den meisten Entities inkl. Blockkoordinaten |
 | Konfiguration | `server.properties`, `bukkit.yml`, `spigot.yml`, `paper-global/-world-defaults.yml` (+ Welt-Dateien): Konsistenz-Prüfung (simulation-distance ↔ mob-spawn-range/Despawn/Aktivierung, Auto-Save, Proxy/online-mode, unsupported-settings), Optimierungspotenzial mit Wirkung/Risiko (auch bei gesundem Server, plugin-bewusst), Abweichungen vom Standard, Platzhalter-Pfade |
-| Paper-Doku offline | `paper_config_kb.json`: ~500 Optionen mit Standardwert und Beschreibung (aus der PaperMC-Doku erzeugt, `tools/build_config_kb.py`). CLI: `--konfig-alles` (alle Werte des Profils), `--konfig-doku hopper` (Suche); GUI: Buttons „Alle Konfig-Infos“ und „Paper-Config-Doku“ |
+| Server-Setup | Java-Version passend zur MC-Version, Heap vs. RAM, Aikar's Flags (Xms/Xmx, AlwaysPreTouch, G1-Werte je Heap-Größe), emulierte VM-CPU, Swap, Datenträger, Server-Fork (Spigot → Paper), Plugin-Hinweise (ClearLag, PlugMan, doppeltes Anti-Xray …) |
+| Leitfaden | `--leitfaden` bzw. GUI-Button „Optimierungs-Leitfaden“: Checkliste zum Optimieren eines Paper-Servers (messen, Hardware, Java, Welt, Entities, Redstone, Plugins, Netzwerk, Wartung) |
+| Paper-Doku offline | `paper_config_kb.json`: ~500 Optionen mit Standardwert und **deutscher** Beschreibung (aus der PaperMC-Doku erzeugt und übersetzt, Übersetzungen in `tools/de_beschreibungen.json`, `tools/build_config_kb.py`). CLI: `--konfig-alles` (alle Werte des Profils), `--konfig-doku hopper` (Suche); GUI: Buttons „Alle Konfig-Infos“ und „Paper-Config-Doku“ |
 | Problemmuster | Datenbank/Datei/Netzwerk im Tick, WorldEdit, Reflection, Logging, synchrones Chunk-Laden, … |
 | Profil-Qualität | zu kurz, grobes Intervall, Ticked-/Allocation-/Lock-Modus |
 | Weitere Typen | **Heap-Summary** und **Health-Report** |

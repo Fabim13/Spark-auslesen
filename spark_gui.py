@@ -33,6 +33,7 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <button class="s" onclick="cmp()">Vergleichen</button>
 <button class="s" onclick="hist()">Verlauf</button>
 <button class="s" onclick="cfgall()">Alle Konfig-Infos</button>
+<button class="s" onclick="leit()">Optimierungs-Leitfaden</button>
 <button class="s" onclick="doku()">Paper-Config-Doku (Suchwort im 1. Feld)</button>
 <button class="s" id="save" onclick="save()">Bericht speichern (HTML)</button>
 <label><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
@@ -49,6 +50,7 @@ function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,op
 function cur(){wrap(pywebview.api.analyze_viewer(opts()))}
 function cmp(){const a=$('in').value.trim(),b=$('in2').value.trim();if(a&&b)wrap(pywebview.api.compare(a,b,opts()));else show([['WARNUNG','Bitte beide Felder (vorher und nachher) füllen.']])}
 function cfgall(){wrap(pywebview.api.config_all())}
+function leit(){wrap(pywebview.api.leitfaden())}
 function doku(){wrap(pywebview.api.config_doku($('in').value.trim()))}
 function hist(){wrap(pywebview.api.history())}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
@@ -117,6 +119,9 @@ class Api:
         if not full:
             return classify("[WARNUNG] Erst ein Profil mit Konfigurationsdaten auswerten.")
         return classify(full)
+
+    def leitfaden(self):
+        return classify(spark_config.leitfaden_text())
 
     def config_doku(self, query=""):
         """Durchsucht die eingebaute Paper-Konfigurations-Doku (alle Optionen, Standardwerte, Beschreibungen)."""
@@ -218,7 +223,8 @@ def selftest(path, report):
             res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
             res["konfig_alles_ok"] = any("Alle erkannten" in l[1] for l in api.config_all())
             res["konfig_doku_ok"] = any("disable-move-event" in l[1] for l in api.config_doku("hopper"))
-            res["konfig_buttons_ok"] = all(js("typeof %s==='function'" % f) for f in ("cfgall", "doku"))
+            res["leitfaden_ok"] = any("LEITFADEN" in l[1] for l in api.leitfaden())
+            res["konfig_buttons_ok"] = all(js("typeof %s==='function'" % f) for f in ("cfgall", "doku", "leit"))
             js("hist()")
             res["verlauf_ok"] = "VERLAUF" in wait_out("VERLAUF")
             rp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.html")

@@ -80,7 +80,7 @@ def doku_text(query):
         if e.get("default") != "":
             lines.append(f"    Standard: {e['default']}")
         if e.get("desc"):
-            lines.append(f"    {e['desc'][:400]}")
+            lines.append(f"    {e['desc']}")
     return "\n".join(lines)
 
 
@@ -189,6 +189,7 @@ class Ctx:
         self.players = ps.get("player_count", 0)
         self.entity_counts = world.get("entity_counts") or {}
         self.cpu_threads = (ss.get("cpu") or {}).get("threads", 0)
+        self.proxy = False
         self.plugins = [(v.get("name") or k) for k, v in (md.get("sources") or {}).items() if not v.get("builtin")]
         st = sorted((window_stats or {}).values(), key=lambda s: s.get("start_time", 0))
         last = st[-1] if st else {}
@@ -196,6 +197,7 @@ class Ctx:
         self.tile_entities = last.get("tile_entities", 0)
         self.entities = last.get("entities", 0) or world.get("total_entities", 0)
         sp = cfg.get("server.properties", "simulation-distance")
+        self.proxy = cfg.get("paper-global", "proxies.velocity.enabled") is True or cfg.get("spigot", "settings.bungeecord") is True
         self.sim = int(_num(sp) or 10)
         sd = cfg.get("spigot", "simulation-distance")
         if _num(sd) is not None:
@@ -244,7 +246,7 @@ ADVICE = [
     ("server.properties", "region-file-compression", _is("deflate"), "lz4 (optional)", "niedrig", "gering",
      "lz4 spart CPU beim Chunk-Speichern/Laden, Dateien werden etwas groesser und sind nicht Vanilla-kompatibel.", None),
     # --- bukkit.yml ---
-    ("bukkit", "spawn-limits.monsters", _gt(50), "35 bis 45", "hoch", "gering",
+    ("bukkit", "spawn-limits.monsters", _gt(45), "20 (kleine/Skyblock-Server) bis 45 (Farm-Server)", "hoch", "gering",
      "Mob-Cap ist der staerkste Hebel gegen Mob-Last; eine Senkung um bis ~50 % faellt kaum auf. "
      "mob-spawn-range in spigot.yml mit anpassen (49 -> 6/7, 42 -> 6, 35 -> 5/6).", None),
     ("bukkit", "spawn-limits.animals", _gt(10), "5 bis 10", "mittel", "gering", "Weniger Tiere = weniger Pathfinding/Kollisionen.", None),
@@ -256,6 +258,52 @@ ADVICE = [
     # --- spigot.yml ---
     ("spigot", "nerf-spawner-mobs", _is(False), "true (nur wenn Spawner verschiebbar sind)", "niedrig", "mittel",
      "Mobs aus Spawnern ohne KI; dazu spawner-nerfed-mobs-should-jump=true in paper-world-defaults.yml.", None),
+
+    # --- weitere Empfehlungen aus dem Paper-Optimierungsleitfaden ---
+    ("server.properties", "network-compression-threshold", lambda v, c: c.proxy and _num(v) not in (None, -1.0), "-1 (hinter Proxy auf demselben Rechner)", "niedrig", "kein",
+     "Der Proxy komprimiert bereits; doppelte Kompression kostet nur CPU.", None),
+    ("server.properties", "sync-chunk-writes", _is(True), "false (nur mit Paper-Chunk-Speicher)", "mittel", "gering",
+     "Asynchrones Chunk-Schreiben statt synchronem Flush; kleines Risiko bei Stromausfall/Absturz.", None),
+    ("bukkit", "chunk-gc.period-in-ticks", _gt(400), "400", "niedrig", "kein",
+     "Von Plugins geladene Chunks werden eher entladen (weniger RAM).", None),
+    ("spigot", "entity-activation-range.animals", _gt(16), "16", "mittel", "gering", "Tiere weiter entfernt ticken seltener.", None),
+    ("spigot", "entity-activation-range.monsters", _gt(24), "24", "mittel", "gering", "Monster ausserhalb ticken seltener.", None),
+    ("spigot", "entity-activation-range.raiders", _gt(48), "48", "niedrig", "gering", "Plünderer-Reichweite.", None),
+    ("spigot", "entity-activation-range.misc", _gt(8), "8", "mittel", "gering", "Items/Loren/Pfeile ticken ausserhalb seltener.", None),
+    ("spigot", "entity-activation-range.water", _gt(8), "8", "niedrig", "gering", "Wassermobs sind selten wichtig.", None),
+    ("spigot", "entity-activation-range.villagers", _gt(16), "16", "mittel", "mittel",
+     "Dorfbewohner ausserhalb ticken seltener - Handelshallen koennen traege wirken.", None),
+    ("spigot", "entity-activation-range.flying-monsters", _gt(32), "32", "niedrig", "gering", "Phantome/Ghasts.", None),
+    ("spigot", "entity-activation-range.tick-inactive-villagers", _is(True), "false", "mittel", "mittel",
+     "Inaktive Dorfbewohner ticken nicht - spart viel, kann Farmen mit Villagern verlangsamen.", None),
+    ("spigot", "merge-radius.item", lambda v, c: _num(v) is not None and _num(v) < 3.5, "3.5", "mittel", "gering", "Mehr Items werden zu Stapeln verschmolzen.", None),
+    ("spigot", "merge-radius.exp", lambda v, c: _num(v) is not None and _num(v) < 4.0, "4.0", "niedrig", "gering", "XP-Kugeln verschmelzen frueher.", None),
+    ("spigot", "item-despawn-rate", _gt(3000), "3000 (2,5 min statt 5 min)", "mittel", "gering", "Weniger liegengebliebene Items.", None),
+    ("spigot", "ticks-per.hopper-check", _lt(8), "8 (optional)", "mittel", "mittel", "Trichter pruefen seltener auf Items; Item-Sortierer werden langsamer.", None),
+    ("spigot", "settings.save-user-cache-on-stop-only", _is(False), "true", "niedrig", "kein", "Weniger Plattenzugriffe.", None),
+    ("paper-world-defaults", "entities.armor-stands.do-collision-entity-lookups", _is(True), "false", "mittel", "gering",
+     "Ruestungsstaender suchen nicht mehr nach kollidierenden Entities.", None),
+    ("paper-world-defaults", "entities.behavior.disable-creeper-lingering-effect", _is(False), "true", "niedrig", "kein",
+     "Keine Effektwolken-Entities nach Creeper-Explosionen.", None),
+    ("paper-world-defaults", "tick-rates.container-update", _gt(1), "1 (Standard lassen)", "niedrig", "mittel",
+     "Hoehere Werte erzeugen Item-Desync/Geisterbilder - zurueck auf 1.", None),
+    ("paper-world-defaults", "tick-rates.sensor.villager.secondarypoisensor", lambda v, c: _num(v) is not None and _num(v) < 40, "40 bis 80", "mittel", "gering",
+     "Dorfbewohner suchen seltener nach Berufsbloecken; spart bei vielen Villagern.", None),
+    ("paper-world-defaults", "anticheat.obfuscation.items.enable-item-obfuscation", _is(True), "false (wenn nicht benoetigt)", "mittel", "mittel",
+     "Item-Verschleierung kostet CPU pro Inventar-Paket; nur sinnvoll gegen Cheat-Clients.", None),
+    ("paper-world-defaults", "chunks.auto-save-interval", lambda v, c: _num(v) is not None and 0 < _num(v) < 6000, "6000 oder default", "mittel", "gering",
+     "Haeufigeres Speichern = mehr Last. Lieber max-auto-save-chunks-per-tick klein halten.", None),
+    ("paper-world-defaults", "environment.disable-thunder", _is(False), "true (optional)", "niedrig", "kein", "Keine Gewitter - spart Blitz/Feuer-Berechnung.", None),
+    ("paper-world-defaults", "misc.disable-end-credits", _is(False), "true (optional)", "niedrig", "kein", "Kein Abspann beim Verlassen des Ends.", None),
+    ("paper-global", "timings.enabled", _is(True), "false (spark nutzen)", "mittel", "kein",
+     "Timings sind veraltet und kosten Leistung; spark ist praeziser.", None),
+    ("paper-global", "collisions.enable-player-collisions", _is(True), "false (optional)", "niedrig", "gering",
+     "Spieler-Kollisionen kosten Packets/Rechenzeit; Vanilla-Verhalten aendert sich.", None),
+    ("paper-global", "misc.region-file-cache-size", _gt(256), "256", "niedrig", "kein", "Gross = mehr RAM.", None),
+    ("paper-global", "chunk-system.io-threads", lambda v, c: _num(v) is not None and _num(v) > 4, "-1 (auto) oder 2 bis 4", "niedrig", "kein",
+     "Mehr IO-Threads bringen meist nichts.", None),
+    ("paper-global", "chunk-system.worker-threads", lambda v, c: _num(v) is not None and c.cpu_threads and _num(v) > c.cpu_threads // 2, "-1 (auto)", "mittel", "kein",
+     "Zu viele Worker-Threads konkurrieren mit dem Hauptthread.", None),
     # --- paper-world-defaults.yml ---
     ("paper-world-defaults", "entities.spawning.per-player-mob-spawns", _is(False), "true", "mittel", "gering",
      "Verteilt die Mob-Cap gleichmaessig auf Spieler und skaliert sie mit der Spielerzahl.", None),
@@ -312,7 +360,12 @@ def data_advice(cfg, ctx):
 
 def check_advice(cfg, ctx):
     items = []
-    entries = list(ADVICE) + data_advice(cfg, ctx)
+    entries, seen = [], set()
+    for e in list(ADVICE) + data_advice(cfg, ctx):
+        if (e[0], e[1]) in seen:
+            continue
+        seen.add((e[0], e[1]))
+        entries.append(e)
     for fid, path, test, nach, wirk, risk, warum, prx in entries:
         v = cfg.get(fid, path)
         if v is None:
@@ -465,7 +518,7 @@ def full_dump(cfg):
             mark = "*" if d is False else " "
             lines.append(f"{mark} {p} = {v!r}   (Standard: {e.get('default') or '-'})")
             if e.get("desc"):
-                lines.append(f"      {e['desc'][:300]}")
+                lines.append(f"      {e['desc'][:600]}")
         lines.append("")
     if unknown:
         lines.append(f"=== {len(unknown)} Werte ohne Eintrag in der Doku (neu/entfernt/frei benennbar) ===")
@@ -515,7 +568,222 @@ def analyse_config(md, rep, tips, healthy, window_stats=None):
         for fid, p, v, e in devs[:45]:
             d.append(("TEXT", f"  {FILE_LABEL[fid]}  {p} = {v!r}  (Standard: {e.get('default')})"))
             if e.get("desc"):
-                d.append(("TEXT", f"      {e['desc'][:170]}" + ("..." if len(e['desc']) > 170 else "")))
+                d.append(("TEXT", f"      {e['desc'][:260]}" + ("..." if len(e['desc']) > 260 else "")))
         if len(devs) > 45:
             d.append(("TEXT", f"  ... und {len(devs) - 45} weitere (Button/Option 'alle Konfig-Infos' zeigt alles)"))
     return full_dump(cfg), ctx
+
+
+# ---------------------------------------------------------------------------
+# Server-Setup: Java, Startparameter, Hardware, Fork, Plugins
+# ---------------------------------------------------------------------------
+def _mc_version(md):
+    pm = md.get("platform_metadata") or {}
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(pm.get("minecraft_version") or ""))
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def _min_java(mc):
+    if not mc:
+        return None
+    if mc[0] >= 26:
+        return 25
+    if mc[:2] >= (1, 20) and (mc[:2] > (1, 20) or mc[2] >= 5):
+        return 21
+    if mc[:2] >= (1, 18):
+        return 17
+    return 8
+
+
+def _heap_gb(vm, flag):
+    m = re.search(rf"-{flag}(\d+)([kKmMgG])", vm or "")
+    if not m:
+        return None
+    n, u = int(m.group(1)), m.group(2).lower()
+    return n / (1024 ** 2) if u == "k" else n / 1024 if u == "m" else float(n)
+
+
+# Plugin-Muster: (Regex, Hinweis)
+PLUGIN_HINTS = [
+    (r"clearlag|lagg ?remover|entityclearer|mobclear", "Entity-Clear-Plugins loesen oft selbst Lag-Spitzen aus. Besser Ursachen beheben (Limits, Mob-Cap, Despawn-Ranges)."),
+    (r"plugman|plugmanx|serverutils|reload", "Plugin-Reload zur Laufzeit (PlugMan/ServerUtils) ist instabil und verursacht Speicherlecks - nur zum Testen verwenden."),
+    (r"orebfuscator|antixray|anti-xray", "Ein separates Anti-Xray-Plugin plus Paper-Anti-Xray doppelt die Arbeit - nur eins nutzen."),
+    (r"^worldedit$", "Fuer grosse Bearbeitungen FastAsyncWorldEdit (FAWE) erwaegen - asynchron und schneller."),
+    (r"^chunky$", "Chunky vorhanden: Welt vorab generieren (/chunky) und Weltgrenze setzen verhindert Chunk-Generierungs-Lag."),
+    (r"lagfixer|lag ?fix", "Sogenannte Lag-Fixer-Plugins verbessern selten etwas; auf Paper-Config und Ursachenanalyse setzen."),
+    (r"holographicdisplays|decentholograms|armorstand", "Viele Hologramme/Rüstungsständer erzeugen Entities - Packet-basierte Hologramme (z. B. DecentHolograms/FancyHolograms) bevorzugen."),
+    (r"viaversion|viabackwards|viarewind|protocollib|packetevents", "Protokoll-Plugins (Via*/ProtocolLib/PacketEvents) kosten pro Paket CPU - nur installieren, was gebraucht wird; ViaVersion lieber am Proxy."),
+    (r"worldborder", "Weltgrenze vorhanden - gut, begrenzt die Chunk-Generierung."),
+]
+FORKS = {
+    "paper": "Paper - gute Basis fuer Optimierungen.",
+    "purpur": "Purpur (Paper-Fork) - zusaetzliche Optionen, z. B. purpur.yml.",
+    "pufferfish": "Pufferfish (Paper-Fork) - SIMD/DAB (Entity-Aktivierung nach Entfernung).",
+    "leaf": "Leaf (Paper-Fork) - viele Zusatzoptimierungen.",
+    "folia": "Folia - regionalisiertes Multithreading; viele Plugins sind nicht kompatibel.",
+    "spigot": "Spigot - deutlich weniger Optimierungen als Paper. Wechsel auf Paper bringt meist sofort Leistung (gleiche Plugins, Konfig wird uebernommen).",
+    "craftbukkit": "CraftBukkit - veraltet; auf Paper wechseln.",
+}
+
+
+def analyse_setup(md, rep, tips, healthy):
+    ss = md.get("system_statistics") or {}
+    ps = md.get("platform_statistics") or {}
+    pm = md.get("platform_metadata") or {}
+    java = ss.get("java") or {}
+    vm = java.get("vm_args", "") or ""
+    items = []  # (Stufe, Text, in_tips)
+
+    # Fork
+    name = (pm.get("name") or "").lower()
+    for k, t in FORKS.items():
+        if k in name:
+            items.append(("WARNUNG" if k in ("spigot", "craftbukkit") else "OK", f"Server-Software: {pm.get('name')} {pm.get('version', '')}. {t}".replace("  ", " "), k in ("spigot", "craftbukkit")))
+            break
+
+    # Java
+    mc = _mc_version(md)
+    jv = java.get("version", "")
+    jm = re.match(r"(\d+)", jv[2:] if jv.startswith("1.") else jv)
+    need = _min_java(mc)
+    if jm and need:
+        j = int(jm.group(1))
+        if j < need:
+            items.append(("WARNUNG", f"Java {jv} ist zu alt fuer Minecraft {'.'.join(map(str, mc[:3]))} (mindestens Java {need}).", True))
+        elif j >= need:
+            items.append(("OK", f"Java {jv} ({java.get('vendor', '?')}) passt zu Minecraft {'.'.join(map(str, mc[:3]))} (mindestens Java {need}).", False))
+    # Speicher
+    xmx, xms = _heap_gb(vm, "Xmx"), _heap_gb(vm, "Xms")
+    ram = ((ss.get("memory") or {}).get("physical") or {}).get("total")
+    ram_gb = ram / 1024 ** 3 if ram else None
+    heap = (ps.get("memory") or {}).get("heap") or {}
+    if xmx:
+        txt = f"Java-Heap max. {xmx:.1f} GB" + (f" von {ram_gb:.1f} GB System-RAM" if ram_gb else "") + "."
+        if ram_gb and xmx > ram_gb * 0.8:
+            items.append(("WARNUNG", txt + " Mehr als 80 % des RAMs - fuer Betriebssystem, Metaspace und Native-Speicher bleibt zu wenig (Swapping/OOM-Kill).", True))
+        elif xmx > 32:
+            items.append(("WARNUNG", txt + " Ueber ~32 GB verliert die JVM 'Compressed Oops' (mehr Speicherverbrauch) - bei G1 selten sinnvoll; ZGC erwaegen.", True))
+        elif heap.get("used") and heap.get("max") and heap["used"] < 0.3 * heap["max"] and xmx >= 8:
+            items.append(("TEXT", txt + f" Nur {100 * heap['used'] / heap['max']:.0f} % belegt - ein kleinerer Heap (mit passenden GC-Flags) verkuerzt GC-Pausen; nicht zu knapp kuerzen.", False))
+        else:
+            items.append(("OK", txt, False))
+    # Flags
+    if vm:
+        flags = []
+        if xms and xmx and abs(xms - xmx) > 0.01:
+            flags.append("-Xms und -Xmx auf denselben Wert (kein Heap-Resize)")
+        if "UseG1GC" in vm or not re.search(r"Use(Z|Shenandoah|Parallel|Serial)GC", vm):
+            for f, why in (("AlwaysPreTouch", "Heap beim Start reservieren (stabilere Tick-Zeiten)"), ("DisableExplicitGC", "System.gc()-Aufrufe von Plugins ignorieren"),
+                           ("ParallelRefProcEnabled", "schnellere Referenz-Verarbeitung")):
+                if f not in vm:
+                    flags.append(f"-XX:+{f} ({why})")
+            if "MaxGCPauseMillis" not in vm and "G1NewSizePercent" not in vm:
+                flags.append("Aikar's-Flags (G1-Feintuning) - siehe mcflags.emc.gs")
+            elif xmx and xmx > 12 and re.search(r"G1NewSizePercent=30", vm):
+                flags.append("bei Heap > 12 GB G1NewSizePercent=40, G1MaxNewSizePercent=50, G1HeapRegionSize=16M, G1ReservePercent=15, InitiatingHeapOccupancyPercent=20 (Aikar)")
+        if re.search(r"UseZGC", vm) and not re.search(r"ZGenerational", vm) and need and need < 25:
+            flags.append("-XX:+ZGenerational (ab Java 21 bis 23; ab Java 24 Standard)")
+        if re.search(r"-XX:\+UseConcMarkSweepGC|-XX:\+UseParNewGC|PermSize", vm):
+            flags.append("veraltete JVM-Flags (CMS/PermSize) entfernen - werden von neuen Java-Versionen abgelehnt/ignoriert")
+        if flags:
+            items.append(("WARNUNG", "Startparameter verbessern: " + "; ".join(flags) + ".", True))
+        elif "aikars.flags" in vm or "MaxGCPauseMillis" in vm:
+            items.append(("OK", "Startparameter entsprechen den bewaehrten Aikar's Flags (G1).", False))
+    # CPU / VM
+    cpu = ss.get("cpu") or {}
+    model = cpu.get("model_name") or ""
+    if re.search(r"qemu virtual cpu|kvm64|common kvm|virtual cpu", model, re.I):
+        items.append(("WARNUNG", f"CPU-Modell '{model}' ist eine generisch emulierte CPU (VM ohne Host-Passthrough): Java verliert dadurch Erweiterungen (AVX2/AES/SHA) "
+                                 "und der Hauptthread laeuft spuerbar langsamer. Im Hypervisor (Proxmox: CPU-Typ 'host') umstellen.", True))
+    if cpu.get("threads") and cpu["threads"] < 4:
+        items.append(("WARNUNG", f"Nur {cpu['threads']} CPU-Threads: JVM-GC, Chunk-IO und Netty teilen sich den Rechner mit dem Hauptthread - mindestens 4 Threads empfohlen.", not healthy))
+    items.append(("TEXT", "Hinweis: Der Minecraft-Hauptthread ist single-threaded - die Leistung eines einzelnen Kerns (hoher Takt, moderne Architektur) zaehlt mehr als die Kernzahl.", False))
+    # Swap / Platte
+    sw = (ss.get("memory") or {}).get("swap") or {}
+    if sw.get("total") and sw.get("used", 0) > 0.1 * sw["total"]:
+        items.append(("WARNUNG", f"Swap wird genutzt ({sw['used'] / 1024 ** 3:.1f} GB) - Auslagerung des Java-Heaps verursacht massive Lags. Heap verkleinern oder RAM erhoehen.", True))
+    dk = ss.get("disk") or {}
+    if dk.get("total") and dk.get("used", 0) / dk["total"] > 0.9:
+        items.append(("WARNUNG", f"Datentraeger zu {100 * dk['used'] / dk['total']:.0f} % voll - freien Platz schaffen (Chunk-Speichern/Backups).", True))
+    # Plugin-Hinweise
+    names = " | ".join((v.get("name") or k) for k, v in (md.get("sources") or {}).items() if not v.get("builtin"))
+    for rx, t in PLUGIN_HINTS:
+        hit = [p for p in names.split(" | ") if re.search(rx, p, re.I)]
+        if hit:
+            items.append(("TEXT", f"Plugin {', '.join(hit[:3])}: {t}", False))
+    n_plug = len([1 for v in (md.get("sources") or {}).values() if not v.get("builtin")])
+    if n_plug > 80:
+        items.append(("TEXT", f"{n_plug} Plugins/Mods - jedes Plugin kostet Start- und Tick-Zeit; ungenutzte entfernen.", False))
+    sec = rep.section("Server-Setup (Java, Startparameter, Hardware, Plugins)")
+    for lvl, t, tip in items:
+        sec.append((lvl if lvl in LEVELS_CFG else "TEXT", t))
+        if tip:
+            tips.append(t)
+    return items
+
+
+LEVELS_CFG = ("KRITISCH", "WARNUNG", "OK", "TIP", "TEXT", "INFO")
+
+
+LEITFADEN = """=== LEITFADEN: PAPER-SERVER OPTIMIEREN (Stand Paper 26.x / MC 1.21.x) ===
+
+1. Messen statt raten
+   - Mit spark profilen: /spark profiler start (ca. 5 bis 10 Minuten bei Last), dann /spark profiler stop.
+   - Auf Tick-Auslastung, MSPT (nicht nur TPS) und Spitzen achten. TPS 20 heisst nicht, dass Luft nach oben ist.
+   - Immer nur EINE Aenderung auf einmal, danach erneut profilen und mit diesem Programm vergleichen (Vergleich vorher/nachher).
+
+2. Server-Software
+   - Paper (oder ein Paper-Fork wie Purpur/Pufferfish/Leaf) statt Spigot/CraftBukkit.
+   - Immer die neueste Paper-Version fuer die eigene Minecraft-Version; Performance-Fixes kommen laufend.
+   - Folia nur, wenn alle Plugins kompatibel sind (regionalisiertes Multithreading, grosse Server).
+
+3. Hardware / Hosting
+   - Hauptthread ist single-threaded: Hoher Einzelkern-Takt schlaegt viele Kerne. Moderne CPU, NVMe-SSD.
+   - Genug RAM: Heap + ca. 1 bis 2 GB fuer System. In VMs CPU-Typ 'host' statt generischem QEMU/KVM64.
+   - Kein Swap fuer den Server-Prozess; keine Ueberbuchung der CPU durch andere Dienste.
+
+4. Java
+   - Aktuelle LTS-Version (fuer MC 26.x: Java 25, fuer 1.21: Java 21), z. B. Temurin/GraalVM.
+   - Xms = Xmx. Heap nicht zu gross: eher 6 bis 12 GB (G1) fuer typische Server; mehr RAM macht GC-Pausen laenger.
+   - Aikar's Flags fuer G1: -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions
+     -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:G1MixedGCLiveThresholdPercent=90
+     -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1
+     und bei < 12 GB Heap: G1NewSizePercent=30, G1MaxNewSizePercent=40, G1HeapRegionSize=8M, G1ReservePercent=20, InitiatingHeapOccupancyPercent=15;
+     bei >= 12 GB: G1NewSizePercent=40, G1MaxNewSizePercent=50, G1HeapRegionSize=16M, G1ReservePercent=15, InitiatingHeapOccupancyPercent=20.
+   - Alternative bei sehr grossen Heaps: ZGC (generational).
+
+5. Welt
+   - Welt vorab generieren (Chunky) und Weltgrenze setzen - Chunk-Generierung ist der groesste Einzel-Lagverursacher.
+   - view-distance 8 bis 10, simulation-distance 5 bis 8 (nicht unter 5); no-tick-view-distance steuert die reine Sichtweite.
+   - mob-spawn-range <= simulation-distance - 1; despawn-ranges (hard) an (simulation-distance - 1) * 16 anpassen.
+
+6. Mobs und Entities
+   - Mob-Cap senken (bukkit.yml spawn-limits), per-player-mob-spawns aktivieren.
+   - entity-activation-range (spigot.yml): Tiere 16, Monster 24, Raider 48, Misc 8, Wasser 8, Villager 16, fliegende 32.
+   - Tiere/Villager zuechten begrenzen (Farmen), Items stapeln (merge-radius), alt-item-despawn-rate fuer Muell-Items.
+   - Entity-Limits pro Chunk (entity-per-chunk-save-limit) gegen Lag-Maschinen.
+
+7. Redstone / Bloecke
+   - Hopper: disable-move-event nur, wenn kein Plugin das Event braucht; cooldown-when-full aktiv lassen; Hopper-Ketten vermeiden.
+   - Redstone: Alternate Current erwaegen (Verhalten leicht anders). Grosse Clocks/Observer-Schleifen vermeiden.
+   - optimize-explosions aktivieren; TNT-Kanonen/Duplikation begrenzen.
+
+8. Plugins
+   - Nur noetige Plugins; keine Lag-Fixer/Entity-Clear-Plugins; kein /reload.
+   - Alles Datenbank-/Datei-/Web-Zugriffe asynchron; Plugin-Updates regelmaessig; Holograms packet-basiert.
+   - Per spark die teuersten Plugins ermitteln (Plugin-Zuordnung in diesem Programm).
+
+9. Netzwerk
+   - Proxy (Velocity) auf demselben Rechner: network-compression-threshold=-1, online-mode=false am Backend, Modern Forwarding mit Secret.
+   - Firewall: Backend-Port nur fuer den Proxy erreichbar.
+   - Bei DDoS/Join-Spam: connection-throttle, packet-limiter, Anti-Bot-Plugin am Proxy.
+
+10. Wartung
+   - Regelmaessig neu starten (z. B. taeglich nachts), Backups ausserhalb der Spitzenzeit (komprimierend async).
+   - Ungenutzte/alte Welten entladen, gigantische Chunk-Regionen bereinigen (Entity-Hotspots).
+   - Logs beobachten: 'Can't keep up!', Watchdog-Meldungen, Fehler-Spam kosten Zeit.
+"""
+
+
+def leitfaden_text():
+    return LEITFADEN
