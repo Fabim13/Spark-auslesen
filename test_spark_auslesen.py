@@ -579,7 +579,7 @@ except rem.RemoteError:
     pass
 if FTPServer:
     root = os.path.join(tmp, "ftproot"); os.makedirs(root, exist_ok=True)
-    open(os.path.join(root, "latest.log"), "w", encoding="utf-8").write(LOG)
+    open(os.path.join(root, "latest.log"), "w", encoding="utf-8", newline="\n").write(LOG)
     auth = DummyAuthorizer(); auth.add_user("mc", "pw", root, perm="elr")
     class H(FTPHandler): pass
     H.authorizer = auth
@@ -602,7 +602,7 @@ if FTPServer:
     assert "Can't keep up" in sa.render(r_) and "Klartext-FTP" in sa.render(r_)
     # Spark-Link aus dem entfernten Log nach dem Stoppen
     pos_r = rl.size()
-    open(os.path.join(root, "latest.log"), "a", encoding="utf-8").write("[22:00:00] [Spark Profiler/INFO]: https://spark.lucko.me/RemoteCode7\n")
+    open(os.path.join(root, "latest.log"), "a", encoding="utf-8", newline="\n").write("[22:00:00] [Spark Profiler/INFO]: https://spark.lucko.me/RemoteCode7\n")
     assert rem.link_from_remote(rl, pos_r, wait_s=3, poll=0.3) == "RemoteCode7"
     assert rem.link_from_remote(rl, rl.size(), wait_s=0.5, poll=0.2) is None
     gh.save_settings(log_url="", log_user="", log_pass="")
