@@ -82,6 +82,12 @@ Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_proto
   Gefunden werden „Can't keep up“ (mit Spielerzahl), Watchdog, OutOfMemory, Plugin-Exceptions (dem Plugin zugeordnet),
   „Could not pass event“, Datenbank-Pool-Probleme, wiederholte Warnungen – und welche davon **während der Spark-Messung** passierten
   (Uhrzeit des Rechners, auf dem das Programm läuft; bei anderer Zeitzone des Servers kann der Abgleich leer bleiben).
+- **Log vom Root-Server holen (FTP/FTPS/SFTP):** Im Log-Feld statt eines Dateipfads eine Adresse eintragen, z. B.
+  `ftps://dein-server/minecraft/logs/latest.log` (oder `sftp://…:22/home/mc/logs/latest.log`), dazu FTP-Benutzer und -Passwort.
+  Das Programm lädt nur das Ende der Datei (max. 20 MB), schreibt nichts auf den Server und speichert das Passwort verschlüsselt (Windows).
+  Bei `ftp://` versucht es zuerst TLS und warnt, wenn nur Klartext möglich ist. Auf einem Root-Server ist **SFTP (Port 22, derselbe Zugang wie SSH)** meist am einfachsten
+  und sicher; ein FTP-Dienst muss sonst erst installiert werden. Kommandozeile: `--log-ftp URL --log-benutzer NAME --log-passwort PW`.
+  Nach „Profil abholen“ wird der Spark-Link bei Bedarf aus dem entfernten Log gelesen.
 - **Lag-Profil per RCON:** Am Server `enable-rcon=true`, `rcon.port`, `rcon.password` in `server.properties` setzen. Im Programm Adresse und Passwort
   speichern, dann **„Lag-Profil starten“** (zeichnet nur Ticks über 100 ms auf, max. 30 min) und nach dem Lag **„Profil abholen & auswerten“**.
   Den Link liest das Programm aus der RCON-Antwort, sonst aus dem Log. Kommandozeile: `--rcon host:25575 --rcon-passwort …`, `--rcon-start`, `--rcon-stop`.

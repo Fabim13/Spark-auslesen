@@ -54,8 +54,10 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <label><input type="checkbox" id="ghuse" checked> in Auswertung einbeziehen</label>
 </div>
 <div class="bar">
-<input type="text" id="logp" placeholder="Server-Log (latest.log) – optional" style="max-width:300px">
+<input type="text" id="logp" placeholder="Log: Datei oder ftp(s)://host/logs/latest.log" style="max-width:320px">
 <button class="s" onclick="pickLog()">…</button>
+<input type="text" id="ftpu" placeholder="FTP-Benutzer" style="max-width:120px">
+<input type="password" id="ftpw" placeholder="FTP-Passwort" style="max-width:130px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
 <input type="text" id="rcon" placeholder="RCON Host:Port (z. B. 192.168.1.5:25575)" style="max-width:260px">
 <input type="password" id="rpw" placeholder="RCON-Passwort" style="flex:1;min-width:140px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
 <button class="s" onclick="srvsave()">Server speichern</button>
@@ -81,12 +83,12 @@ async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)
 function copyOut(){const t=out.innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
 async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
-async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('logp').value=g.logpfad;$('rcon').value=g.rcon;$('rpw').placeholder=g.rcon_gesetzt?'RCON-Passwort gespeichert':'RCON-Passwort';$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
+async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('logp').value=g.logpfad;$('ftpu').value=g.log_user;$('ftpw').placeholder=g.log_pass_gesetzt?'FTP-Passwort gespeichert':'FTP-Passwort';$('rcon').value=g.rcon;$('rpw').placeholder=g.rcon_gesetzt?'RCON-Passwort gespeichert':'RCON-Passwort';$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
 async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value,$('ghmap').value);$('ghtok').value='';show([['OK',r]]);ghload()}
 function ghcheck(){wrap(pywebview.api.gh_check())}
 window.addEventListener('pywebviewready',()=>{ghload();setInterval(ghload,60000)});
 async function pickLog(){const p=await pywebview.api.pick_file();if(p)$('logp').value=p}
-async function srvsave(){const r=await pywebview.api.srv_save($('logp').value,$('rcon').value,$('rpw').value);$('rpw').value='';show([['OK',r]]);ghload()}
+async function srvsave(){const r=await pywebview.api.srv_save($('logp').value,$('rcon').value,$('rpw').value,$('ftpu').value,$('ftpw').value);$('rpw').value='';$('ftpw').value='';show([['OK',r]]);ghload()}
 function rstart(){wrap(pywebview.api.rcon_start())}
 function rstop(){wrap(pywebview.api.rcon_stop(opts()))}
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
@@ -147,7 +149,8 @@ class Api:
         if self._gh_err:
             banner += " – Fehler: " + self._gh_err[0][:80]
         return {"owners": ", ".join(s["owners"]), "banner": banner, "token_gesetzt": bool(s.get("token")), "zuordnung": s.get("zuordnung", ""),
-                "logpfad": s.get("logpfad", ""), "rcon": f"{s['rcon_host']}:{s['rcon_port']}" if s.get("rcon_pass") else "",
+                "logpfad": s.get("log_url") or s.get("logpfad", ""), "log_user": s.get("log_user", ""),
+                "log_pass_gesetzt": bool(s.get("log_pass")), "rcon": f"{s['rcon_host']}:{s['rcon_port']}" if s.get("rcon_pass") else "",
                 "rcon_gesetzt": bool(s.get("rcon_pass"))}
 
     def gh_save(self, owners, token, zuordnung=None):
@@ -157,20 +160,25 @@ class Api:
                                    zuordnung=zuordnung.strip() if zuordnung is not None else None)
         return "GitHub-Einstellungen gespeichert."
 
-    def srv_save(self, logpfad, rcon, pw):
+    def srv_save(self, logpfad, rcon, pw, ftp_user=None, ftp_pw=None):
         import spark_github
         host, port = None, None
         if rcon and rcon.strip():
             host, _, pt = rcon.strip().partition(":")
             port = int(pt) if pt.isdigit() else 25575
-        spark_github.save_settings(logpfad=(logpfad or "").strip().strip('"'), rcon_host=host, rcon_port=port,
-                                   rcon_pass=pw.strip() if pw and pw.strip() else None)
+        lp = (logpfad or "").strip().strip('"')
+        remote = bool(re.match(r"(?i)^(ftp|ftps|sftp)://", lp))
+        spark_github.save_settings(logpfad="" if remote else lp, log_url=lp if remote else "", rcon_host=host, rcon_port=port,
+                                   rcon_pass=pw.strip() if pw and pw.strip() else None,
+                                   log_user=ftp_user.strip() if ftp_user is not None else None,
+                                   log_pass=ftp_pw.strip() if ftp_pw and ftp_pw.strip() else None)
         return "Server-Einstellungen gespeichert."
 
     def _with_log(self, opts):
         import spark_github
         opts = dict(opts or {})
-        lp = spark_github.load_settings().get("logpfad")
+        import spark_remote
+        lp = spark_remote.log_option(spark_github.load_settings())
         opts["log"] = lp if (lp and opts.get("log", True)) else None
         return opts
 
@@ -193,7 +201,8 @@ class Api:
         cfg = spark_github.load_settings()
         try:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60)
+                import spark_remote
+                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60, remote=spark_remote.from_settings(cfg))
         except spark_rcon.RconError as e:
             return classify(f"[KRITISCH] {e}")
         if not code:

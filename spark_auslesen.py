@@ -1468,9 +1468,19 @@ def analyse(sd, opts=None):
     if opts.get("log"):
         try:
             import spark_log
-            lg = spark_log.analyse_file(opts["log"])
+            lpath = opts["log"]
+            if lpath == "@remote":
+                import spark_github
+                import spark_remote
+                rl = spark_remote.from_settings(spark_github.load_settings())
+                lpath = spark_remote.download_to_cache(rl, spark_github.data_dir())
+                if rl.warning:
+                    notes.append(("WARNUNG", rl.warning))
+            lg = spark_log.analyse_file(lpath)
             spark_log.build_section(lg, md, rep, tips, m)
         except (OSError, EOFError) as e:
+            notes.append(("WARNUNG", f"Server-Log nicht lesbar: {e}"))
+        except RuntimeError as e:
             notes.append(("WARNUNG", f"Server-Log nicht lesbar: {e}"))
         except Exception as e:
             notes.append(("TEXT", f"Log-Auswertung uebersprungen: {e!r}"))
@@ -1673,12 +1683,21 @@ def main():
     ap.add_argument("--github-konto", metavar="NAMEN", help="GitHub-Konten (Komma-getrennt) speichern")
     ap.add_argument("--github-token", metavar="TOKEN", help="GitHub-Token (nur Lesezugriff) speichern, fuer private Repos")
     ap.add_argument("--log", metavar="DATEI", help="Server-Log (latest.log oder .log.gz) mit auswerten")
+    ap.add_argument("--log-ftp", metavar="URL", help="Log per FTP/FTPS/SFTP holen, z. B. ftps://host/logs/latest.log (speichert die Adresse)")
+    ap.add_argument("--log-benutzer", metavar="NAME", help="FTP/SFTP-Benutzer speichern")
+    ap.add_argument("--log-passwort", metavar="PW", help="FTP/SFTP-Passwort speichern (verschluesselt unter Windows)")
     ap.add_argument("--rcon", metavar="HOST[:PORT]", help="RCON-Adresse des Servers speichern")
     ap.add_argument("--rcon-passwort", metavar="PW", help="RCON-Passwort speichern (verschluesselt unter Windows)")
     ap.add_argument("--rcon-start", nargs="?", const=-1, type=float, metavar="MINUTEN", help="Spark-Profiler per RCON starten (nur Ticks ueber Schwelle)")
     ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.log_ftp or a.log_benutzer or a.log_passwort:
+        import spark_github
+        spark_github.save_settings(log_url=a.log_ftp, log_user=a.log_benutzer, log_pass=a.log_passwort)
+        print("FTP/SFTP-Einstellungen gespeichert.")
+        if not (a.profil or a.rcon or a.rcon_start is not None or a.rcon_stop or a.github or a.github_check):
+            return
     if a.rcon or a.rcon_passwort or (a.log and not a.profil):
         import spark_github
         host, port = None, None
@@ -1700,7 +1719,8 @@ def main():
                     print(spark_rcon.start_profiler(rc, cfg["ticks_over"], mins) or "Profiler gestartet.")
                     print(f"Es werden nur Ticks ueber {cfg['ticks_over']} ms aufgezeichnet (max. {mins:g} min). Spaeter: --rcon-stop")
                     return
-                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""))
+                import spark_remote
+                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), remote=spark_remote.from_settings(cfg))
         except spark_rcon.RconError as e:
             sys.exit(str(e))
         if not code:
@@ -1747,7 +1767,8 @@ def main():
     opts = {"updates": a.updates, "deobf": a.deobf}
     try:
         import spark_github
-        opts["log"] = a.log or spark_github.load_settings().get("logpfad") or None
+        import spark_remote
+        opts["log"] = a.log or spark_remote.log_option(spark_github.load_settings())
     except Exception:
         opts["log"] = a.log
     if a.github:

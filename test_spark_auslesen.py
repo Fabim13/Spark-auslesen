@@ -562,6 +562,52 @@ gh.save_settings(rcon_pass="geheim", rcon_port=1234, logpfad="x.log")
 s_ = gh.load_settings(); assert s_["rcon_pass"] == "geheim" and s_["rcon_port"] == 1234 and s_["logpfad"] == "x.log"
 gh.save_settings(rcon_pass="", rcon_port=25575, logpfad="")
 
+# ---------- 8h. Log per FTP holen (lokaler pyftpdlib-Server, falls installiert) ----------
+import spark_remote as rem
+import logging; logging.getLogger('pyftpdlib').setLevel(logging.ERROR); logging.disable(logging.CRITICAL)
+try:
+    from pyftpdlib.authorizers import DummyAuthorizer
+    from pyftpdlib.handlers import FTPHandler
+    from pyftpdlib.servers import FTPServer
+except ImportError:
+    FTPServer = None
+    print("FTP-Test uebersprungen (pyftpdlib fehlt)")
+assert rem.parse_url("sftp://h:2222/a/b.log")[:4] == ("sftp", "h", 2222, "/a/b.log")
+try:
+    rem.parse_url("http://x/y"); assert False
+except rem.RemoteError:
+    pass
+if FTPServer:
+    root = os.path.join(tmp, "ftproot"); os.makedirs(root, exist_ok=True)
+    open(os.path.join(root, "latest.log"), "w", encoding="utf-8").write(LOG)
+    auth = DummyAuthorizer(); auth.add_user("mc", "pw", root, perm="elr")
+    class H(FTPHandler): pass
+    H.authorizer = auth
+    fsrv = FTPServer(("127.0.0.1", 0), H); fport = fsrv.socket.getsockname()[1]
+    threading.Thread(target=lambda: fsrv.serve_forever(timeout=0.2, handle_exit=False), daemon=True).start()
+    rl = rem.RemoteLog(f"ftp://127.0.0.1:{fport}/latest.log", "mc", "pw")
+    data_, size_, mt_ = rl.read()
+    assert data_.decode() == LOG and size_ == len(LOG.encode()) and "Klartext" in rl.warning
+    assert rl.size() == size_
+    part_, _, _ = rl.read(from_pos=size_ - 20); assert part_ == LOG.encode()[-20:]
+    for bad in (rem.RemoteLog(f"ftp://127.0.0.1:{fport}/latest.log", "mc", "falsch"), rem.RemoteLog(f"ftp://127.0.0.1:{fport}/nix.log", "mc", "pw")):
+        try:
+            bad.read(); assert False
+        except rem.RemoteError as e_:
+            assert "abgelehnt" in str(e_) or "nicht gefunden" in str(e_), e_
+    # Analyse mit entferntem Log ueber die Einstellungen
+    gh.save_settings(log_url=f"ftp://127.0.0.1:{fport}/latest.log", log_user="mc", log_pass="pw")
+    assert rem.log_option(gh.load_settings()) == "@remote"
+    r_ = sa.analyse_data(raw, "application/x-spark-sampler", {"log": "@remote"})
+    assert "Can't keep up" in sa.render(r_) and "Klartext-FTP" in sa.render(r_)
+    # Spark-Link aus dem entfernten Log nach dem Stoppen
+    pos_r = rl.size()
+    open(os.path.join(root, "latest.log"), "a", encoding="utf-8").write("[22:00:00] [Spark Profiler/INFO]: https://spark.lucko.me/RemoteCode7\n")
+    assert rem.link_from_remote(rl, pos_r, wait_s=3, poll=0.3) == "RemoteCode7"
+    assert rem.link_from_remote(rl, rl.size(), wait_s=0.5, poll=0.2) is None
+    gh.save_settings(log_url="", log_user="", log_pass="")
+    fsrv.close_all()
+
 # ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
 for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
     try:

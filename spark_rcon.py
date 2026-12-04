@@ -127,11 +127,22 @@ def log_size(path):
         return 0
 
 
-def stop_and_fetch(rc, log_path="", wait_s=90):
-    """Profiler beenden und Link liefern (RCON-Antwort, sonst Log). Rueckgabe: (code|None, antwort)."""
-    pos = log_size(log_path) if log_path else 0
+def stop_and_fetch(rc, log_path="", wait_s=90, remote=None):
+    """Profiler beenden und Link liefern (RCON-Antwort, sonst lokales Log oder entferntes Log per FTP/SFTP).
+    Rueckgabe: (code|None, antwort)."""
+    pos = 0
+    if remote is not None:
+        try:
+            pos = remote.size()
+        except Exception:
+            pos = 0
+    elif log_path:
+        pos = log_size(log_path)
     ans = stop_profiler(rc)
     code = find_link(ans)
-    if not code and log_path:
+    if not code and remote is not None:
+        import spark_remote
+        code = spark_remote.link_from_remote(remote, pos, wait_s)
+    elif not code and log_path:
         code = link_from_log(log_path, pos, wait_s)
     return code, ans
