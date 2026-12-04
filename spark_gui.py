@@ -167,6 +167,12 @@ def selftest(path, report):
 
     def js(code):
         log("js: " + code[:60])
+        for attempt in range(3):  # WebView2-Start kann auf frischen Rechnern lange dauern
+            try:
+                return api.main.evaluate_js(code)
+            except Exception as e:
+                log("js-Fehler (Versuch %d): %r" % (attempt + 1, e))
+                api.main.events.loaded.wait(60)
         return api.main.evaluate_js(code)
 
     def wait_out(needle, tries=60):
@@ -181,7 +187,8 @@ def selftest(path, report):
     def run():
         try:
             log("thread gestartet")
-            time.sleep(4)
+            log("loaded-Event: %r" % api.main.events.loaded.wait(90))
+            time.sleep(1)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
