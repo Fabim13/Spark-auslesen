@@ -67,15 +67,15 @@ def classify(text):
 
 class Api:
     def __init__(self):
-        self.main = None
-        self.viewer = None
-        self.last = None  # letztes Ergebnis (fuer Export)
+        self._main = None
+        self._viewer = None
+        self._last = None  # letztes Ergebnis (fuer Export)
 
     def _analyze(self, arg, opts=None):
         try:
             data, ctype = sa.load(arg)
             res = sa.analyse_data(data, ctype, opts or {})
-            self.last = res
+            self._last = res
             try:
                 sa.history_add(arg, res)
             except Exception:
@@ -93,8 +93,8 @@ class Api:
         try:
             ra = sa.analyse_data(*sa.load(a.strip().strip('"')), opts or {})
             rb = sa.analyse_data(*sa.load(b.strip().strip('"')), opts or {})
-            self.last = sa.compare(ra, rb)
-            return classify(sa.render(self.last))
+            self._last = sa.compare(ra, rb)
+            return classify(sa.render(self._last))
         except SystemExit as e:
             return classify(f"[KRITISCH] {e}")
         except Exception as e:
@@ -104,22 +104,22 @@ class Api:
         return classify("--- VERLAUF ---\n" + sa.history_text())
 
     def save_report(self, path=None):
-        if self.last is None:
+        if self._last is None:
             return None
         if path is None:
-            r = self.main.create_file_dialog(webview.SAVE_DIALOG, save_filename="spark-bericht.html")
+            r = self._main.create_file_dialog(webview.SAVE_DIALOG, save_filename="spark-bericht.html")
             path = r if isinstance(r, str) else (r[0] if r else None)
         if not path:
             return None
         with open(path, "w", encoding="utf-8") as f:
-            f.write(sa.render(self.last, "html"))
+            f.write(sa.render(self._last, "html"))
         return f"Bericht gespeichert: {path}  (im Browser öffnen, dort „Drucken → Als PDF speichern“)"
 
     def analyze_viewer(self, opts=None):
-        if self.viewer is None:
+        if self._viewer is None:
             return classify("[WARNUNG] Der Spark-Viewer ist nicht geöffnet. Erst „Spark-Viewer öffnen“ klicken.")
         try:
-            url = self.viewer.get_current_url() or ""
+            url = self._viewer.get_current_url() or ""
         except Exception:
             return classify("[WARNUNG] Der Spark-Viewer wurde geschlossen.")
         if not sa.extract_code(url) or url.rstrip("/") == VIEWER_URL.rstrip("/"):
@@ -127,7 +127,7 @@ class Api:
         return self._analyze(url, opts)
 
     def pick_file(self):
-        r = self.main.create_file_dialog(webview.OPEN_DIALOG)
+        r = self._main.create_file_dialog(webview.OPEN_DIALOG)
         return r[0] if r else None
 
     def open_viewer(self, arg=""):
@@ -135,14 +135,14 @@ class Api:
         code = sa.extract_code(arg) if arg and "spark.lucko.me" in arg else None
         if code:
             url = VIEWER_URL + code
-        if self.viewer is not None:
+        if self._viewer is not None:
             try:
-                self.viewer.load_url(url)
+                self._viewer.load_url(url)
                 return
             except Exception:
-                self.viewer = None
-        self.viewer = webview.create_window("Spark Viewer", url, width=1100, height=800)
-        self.viewer.events.closed += lambda: setattr(self, "viewer", None)
+                self._viewer = None
+        self._viewer = webview.create_window("Spark Viewer", url, width=1100, height=800)
+        self._viewer.events.closed += lambda: setattr(self, "_viewer", None)
 
 
 def selftest(path, report):
@@ -162,18 +162,18 @@ def selftest(path, report):
     log("selftest start, python %s" % sys.version.split()[0])
     os.environ["SPARK_AUSLESEN_HOME"] = os.path.join(os.path.dirname(os.path.abspath(report)), "selftest_data")
     api = Api()
-    api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
+    api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
 
     def js(code):
         log("js: " + code[:60])
         for attempt in range(3):  # WebView2-Start kann auf frischen Rechnern lange dauern
             try:
-                return api.main.evaluate_js(code)
+                return api._main.evaluate_js(code)
             except Exception as e:
                 log("js-Fehler (Versuch %d): %r" % (attempt + 1, e))
-                api.main.events.loaded.wait(60)
-        return api.main.evaluate_js(code)
+                api._main.events.loaded.wait(60)
+        return api._main.evaluate_js(code)
 
     def wait_out(needle, tries=60):
         out = ""
@@ -187,7 +187,7 @@ def selftest(path, report):
     def run():
         try:
             log("thread gestartet")
-            log("loaded-Event: %r" % api.main.events.loaded.wait(90))
+            log("loaded-Event: %r" % api._main.events.loaded.wait(90))
             time.sleep(1)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
@@ -209,7 +209,7 @@ def selftest(path, report):
             for _ in range(40):
                 time.sleep(1)
                 try:
-                    url = api.viewer.get_current_url() or ""
+                    url = api._viewer.get_current_url() or ""
                 except Exception:
                     url = ""
                 if "spark.lucko.me" in url:
@@ -242,7 +242,7 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
-    api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1100, height=760)
+    api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1100, height=760)
     webview.start()
 
 
