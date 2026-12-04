@@ -2,6 +2,7 @@
 import gzip, io, json, os, struct, subprocess, sys, tempfile, zipfile
 import spark_auslesen as sa
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 tmp = tempfile.mkdtemp()
 os.environ["SPARK_AUSLESEN_HOME"] = tmp
 
@@ -171,15 +172,15 @@ p = os.path.join(tmp, "x.bin"); open(p, "wb").write(gzip.compress(raw))
 p2 = os.path.join(tmp, "y.bin"); open(p2, "wb").write(enc("SamplerData", better))
 env = dict(os.environ)
 r = subprocess.run([sys.executable, "spark_auslesen.py", p, "--html", os.path.join(tmp, "b.html"),
-                    "--md", os.path.join(tmp, "b.md")], capture_output=True, text=True, env=env)
+                    "--md", os.path.join(tmp, "b.md")], capture_output=True, text=True, encoding="utf-8", env=env)
 assert r.returncode == 0 and os.path.getsize(os.path.join(tmp, "b.html")) > 500, r.stderr
-r = subprocess.run([sys.executable, "spark_auslesen.py", p, p2, "--vergleich"], capture_output=True, text=True, env=env)
+r = subprocess.run([sys.executable, "spark_auslesen.py", p, p2, "--vergleich"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert r.returncode == 0 and "Vergleich" in r.stdout, r.stderr
-r = subprocess.run([sys.executable, "spark_auslesen.py", "--verlauf"], capture_output=True, text=True, env=env)
+r = subprocess.run([sys.executable, "spark_auslesen.py", "--verlauf"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert "Quelle" in r.stdout
-r = subprocess.run([sys.executable, "spark_auslesen.py", p, "--json"], capture_output=True, text=True, env=env)
+r = subprocess.run([sys.executable, "spark_auslesen.py", p, "--json"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert json.loads(r.stdout)["metrics"]["tps"] == 15.0
-r = subprocess.run([sys.executable, "spark_auslesen.py", "!!!"], capture_output=True, text=True, env=env)
+r = subprocess.run([sys.executable, "spark_auslesen.py", "!!!"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert r.returncode == 1 and "weder Datei" in r.stderr
 
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest

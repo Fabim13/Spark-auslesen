@@ -1222,6 +1222,11 @@ def render(res, fmt="text"):
 
 
 def main():
+    for st in (sys.stdout, sys.stderr):
+        try:
+            st.reconfigure(encoding="utf-8", errors="replace")  # Windows-Konsole (cp1252)
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(description="Minecraft-Spark-Profil auslesen")
     ap.add_argument("profil", nargs="*", help="Spark-Link, Code oder lokale Datei (bei --vergleich zwei)")
     ap.add_argument("--json", action="store_true", help="Metriken als JSON")
