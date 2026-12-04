@@ -1,0 +1,12 @@
+@echo off
+REM Baut SparkAuslesen.exe und (falls Inno Setup installiert ist) den Installer.
+REM Voraussetzung: Python 3.10+ (python.org, "Add to PATH" aktiv)
+python -m pip install --upgrade pyinstaller || exit /b 1
+python -m PyInstaller --noconsole --onefile --name SparkAuslesen spark_gui.py || exit /b 1
+set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if exist %ISCC% (
+  %ISCC% installer\spark_auslesen.iss
+  echo Installer: Output\SparkAuslesen-Setup.exe
+) else (
+  echo Inno Setup 6 nicht gefunden - nur dist\SparkAuslesen.exe gebaut.
+)
