@@ -564,7 +564,7 @@ def analyse_config(md, rep, tips, healthy, window_stats=None):
 
     if devs:
         d = rep.section("Konfiguration: Abweichungen vom Paper-Standard")
-        d.append(("TEXT", f"{len(devs)} Optionen weichen vom Standard ab (Beschreibung aus der Paper-Doku, englisch):"))
+        d.append(("TEXT", f"{len(devs)} Optionen weichen vom Standard ab (Beschreibung aus der Paper-Doku):"))
         for fid, p, v, e in devs[:45]:
             d.append(("TEXT", f"  {FILE_LABEL[fid]}  {p} = {v!r}  (Standard: {e.get('default')})"))
             if e.get("desc"):

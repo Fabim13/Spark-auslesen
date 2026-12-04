@@ -1,6 +1,7 @@
 """Tests: erzeugt synthetische Spark-Profile (Protobuf) und prueft alle Auswertungen."""
 import gzip, io, json, os, struct, subprocess, sys, tempfile, zipfile
 import spark_auslesen as sa
+import spark_detail
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 tmp = tempfile.mkdtemp()
@@ -82,12 +83,33 @@ PLATFORM = dict(
     system_statistics=dict(cpu=dict(threads=8, system_usage=dict(last1m=0.5), model_name="X"),
                            java=dict(version="1.8.0_300", vm_args="-Xms2G -Xmx8G")),
     server_configurations=CFG,
+    metrics=dict(
+        tick_duration=dict(start_timestamp_ms=1700000000000, timestamp_deltas_ms=[0] + [60000] * 29,
+                           values=[dict(mean=30.0, max=130.0 if i == 20 else 70.0, min=5.0, median=30.0, percentile95=60.0) for i in range(30)]),
+        memory_usage_heap=dict(start_timestamp_ms=1700000000000, timestamp_deltas_ms=[0] + [60000] * 29,
+                               values=[dict(used=int(GB * (2 + 0.1 * i + (1 if i % 2 else 0))), committed=8 * GB, init=8 * GB, max=8 * GB) for i in range(30)]),
+        memory_allocation=dict(start_timestamp_ms=1700000000000, timestamp_deltas_ms=[0] + [60000] * 29, values=[800e6] * 30),
+        world_info=dict(start_timestamp_ms=1700000000000, timestamp_deltas_ms=[0] + [60000] * 29,
+                        values=[dict(players=10 + i, entities=2000 + 50 * i, tile_entities=9000, chunks=300) for i in range(30)]),
+        player_ping=dict(start_timestamp_ms=1700000000000, timestamp_deltas_ms=[0] + [60000] * 29,
+                         values=[dict(mean=200.0, max=300.0, min=100.0, median=200.0, percentile95=280.0)] * 30),
+    ),
 )
+PLATFORM["platform_statistics"]["online_mode"] = 1
+PLATFORM["platform_statistics"]["world"]["game_rules"] = [
+    dict(name="random_tick_speed", default_value="3", world_values={"world": "30"}),
+    dict(name="pvp", default_value="true", world_values={"world": "true", "nether": "false"})]
+PLATFORM["platform_statistics"]["world"]["data_packs"] = [dict(name="redstone_experiments", source="feature"), dict(name="mypack", source="world")]
+PLATFORM["platform_statistics"]["memory"]["pools"] = [
+    dict(name="G1 Old Gen", usage=dict(used=7 * GB, committed=7 * GB, max=8 * GB), collection_usage=dict(used=6 * GB, max=8 * GB))]
+PLATFORM["system_statistics"]["jvm"] = dict(name="OpenJ9 VM", vendor="IBM", version="1")
 profile = dict(
     metadata=dict(creator=dict(name="Admin"), start_time=1000, end_time=601000, interval=4000, comment="Test",
                   number_of_ticks=12000, data_aggregator=dict(type=1, tick_length_threshold=50000),
                   sources={"LaggyPlugin": dict(name="LaggyPlugin", version="1.0", author="Bob")}, **PLATFORM),
-    threads=[dict(name="Server thread", children=nodes, children_refs=[0], times=[1000.0, 1000.0, 1000.0, 900.0])],
+    threads=[dict(name="Server thread", children=nodes, children_refs=[0], times=[1000.0, 1000.0, 1000.0, 900.0]),
+             dict(name="Netty Server IO #0", children=[dict(class_name="io.netty.channel.nio.NioEventLoop", method_name="run", times=[900000.0] * 4, children_refs=[])],
+                  children_refs=[0], times=[900000.0] * 4)],
     class_sources={"com.example.LaggyPlugin": "LaggyPlugin"},
     time_windows=[1, 2, 3, 4], time_window_statistics=STATS,
 )
@@ -152,6 +174,17 @@ idle["time_window_statistics"] = {}
 it = sa.render(sa.analyse_data(enc("SamplerData", idle)))
 assert "Der Server laeuft gesund" in it and "0 Spieler" in it and "Optimierungspotenzial (optional" in it, it
 
+# ---------- 2a. Detail-Auswertung (Zeitreihen, Regeln, Threads, Messqualitaet) ----------
+for must in ["Zeitreihen im Detail", "Lagspitzen > 100 ms", "Heap nach GC waechst", "Tile-Entities auf", "Speicher-Allokation",
+             "Spieler-Ping", "Spielregel random_tick_speed", "redstone_experiments", "online-mode ist AUS", "Live-Daten", "Nicht-HotSpot-JVM",
+             "Weitere Threads", "Netty Server IO", "Kerne", "Genauigkeit dieser Messung", "Stichproben", "--only-ticks-over"]:
+    assert must in txt, f"fehlt (Detail): {must}"
+assert "Netty-Thread" in txt
+sc_ser = spark_detail.series(d["metadata"]["metrics"]["tick_duration"])
+assert len(sc_ser) == 30 and sc_ser[1][0] - sc_ser[0][0] == 60000
+assert spark_detail.percentile([1, 2, 3, 4, 5], 50) == 3 and abs(spark_detail.pearson([1, 2, 3, 4, 5], [2, 4, 6, 8, 10]) - 1) < 1e-9
+assert spark_detail.slope_per_hour([(0, 0), (3.6e6, 1), (7.2e6, 2), (1.08e7, 3), (1.44e7, 4)]) == 1.0
+
 # ---------- 2b. Paper-Konfig-Wissensbasis ----------
 import spark_config as sc
 assert sc.kb() and sum(len(v) for k, v in sc.kb().items() if not k.startswith("_")) > 400
@@ -213,8 +246,8 @@ heap = enc("HeapData", dict(metadata=dict(**PLATFORM), entries=[
     dict(order=2, instances=10, size=GB // 10, type="java.util.HashMap")]))
 ht = sa.render(sa.analyse_data(heap, "application/x-spark-heap"))
 assert "com.bad.plugin.Cache$Entry" in ht and "verdaechtig" in ht, ht
-health = enc("HealthData", dict(metadata=dict(**PLATFORM, metrics=dict(
-    tps=dict(start=1700000000000, deltas=[0, 60000, 60000], values=[20.0, 19.0, 9.0]))),
+health = enc("HealthData", dict(metadata=dict(**{k: v for k, v in PLATFORM.items() if k != "metrics"}, metrics=dict(
+    tps=dict(start_timestamp_ms=1700000000000, timestamp_deltas_ms=[0, 60000, 60000], values=[20.0, 19.0, 9.0]))),
     time_window_statistics=STATS))
 ht = sa.render(sa.analyse_data(health, "application/x-spark-health"))
 assert "TPS-Einbruch auf 9.0" in ht, ht

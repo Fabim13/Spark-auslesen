@@ -27,6 +27,7 @@ import zipfile
 from collections import Counter, defaultdict
 
 import spark_config
+import spark_detail
 
 USERCONTENT = "https://spark-usercontent.lucko.me/"
 UA = {"User-Agent": "spark-auslesen/2.0"}
@@ -58,7 +59,7 @@ S = {
         16: ("sampler_engine", "int", False), 17: ("sampler_engine_version", "str", False),
         18: ("metrics", "msg:Metrics", False),
     },
-    "ThreadDumper": {1: ("type", "int", False), 3: ("patterns", "str", True)},
+    "ThreadDumper": {1: ("type", "int", False), 2: ("ids", "int", True), 3: ("patterns", "str", True)},
     "DataAggregator": {1: ("type", "int", False), 2: ("thread_grouper", "int", False),
                        3: ("tick_length_threshold", "int", False),
                        4: ("number_of_included_ticks", "int", False)},
@@ -78,7 +79,11 @@ S = {
     "SystemStatistics": {1: ("cpu", "msg:Cpu", False), 2: ("memory", "msg:SysMemory", False),
                          3: ("gc", "map:str:msg:Gc", False), 4: ("disk", "msg:Pool", False),
                          5: ("os", "msg:Os", False), 6: ("java", "msg:Java", False),
-                         7: ("uptime", "int", False)},
+                         7: ("uptime", "int", False), 8: ("net", "map:str:msg:NetIf", False),
+                         9: ("jvm", "msg:Jvm", False)},
+    "NetIf": {1: ("rx_bytes_per_second", "msg:Avg", False), 2: ("tx_bytes_per_second", "msg:Avg", False),
+              3: ("rx_packets_per_second", "msg:Avg", False), 4: ("tx_packets_per_second", "msg:Avg", False)},
+    "Jvm": {1: ("name", "str", False), 2: ("vendor", "str", False), 3: ("version", "str", False)},
     "Cpu": {1: ("threads", "int", False), 2: ("process_usage", "msg:Usage", False),
             3: ("system_usage", "msg:Usage", False), 4: ("model_name", "str", False)},
     "Usage": {1: ("last1m", "double", False), 2: ("last15m", "double", False)},
@@ -92,8 +97,13 @@ S = {
     "PlatformStatistics": {1: ("memory", "msg:PlatMemory", False), 2: ("gc", "map:str:msg:Gc", False),
                            3: ("uptime", "int", False), 4: ("tps", "msg:Tps", False),
                            5: ("mspt", "msg:Mspt", False), 6: ("ping", "msg:Ping", False),
-                           7: ("player_count", "int", False), 8: ("world", "msg:WorldStats", False)},
-    "PlatMemory": {1: ("heap", "msg:MemUsage", False), 2: ("non_heap", "msg:MemUsage", False)},
+                           7: ("player_count", "int", False), 8: ("world", "msg:WorldStats", False),
+                           9: ("online_mode", "int", False)},
+    "PlatMemory": {1: ("heap", "msg:MemUsage", False), 2: ("non_heap", "msg:MemUsage", False),
+                   3: ("pools", "msg:MemPool", True), 4: ("alloc_bps_last1m", "msg:Avg", False),
+                   5: ("alloc_bps_last5m", "msg:Avg", False), 6: ("alloc_bps_last15m", "msg:Avg", False)},
+    "MemPool": {1: ("name", "str", False), 2: ("usage", "msg:MemUsage", False),
+                3: ("collection_usage", "msg:MemUsage", False)},
     "MemUsage": {1: ("used", "int", False), 2: ("committed", "int", False),
                  3: ("init", "int", False), 4: ("max", "int", False)},
     "Tps": {1: ("last1m", "double", False), 2: ("last5m", "double", False),
@@ -104,7 +114,12 @@ S = {
     "Avg": {1: ("mean", "double", False), 2: ("max", "double", False), 3: ("min", "double", False),
             4: ("median", "double", False), 5: ("percentile95", "double", False)},
     "WorldStats": {1: ("total_entities", "int", False), 2: ("entity_counts", "map:str:int", False),
-                   3: ("worlds", "msg:World", True)},
+                   3: ("worlds", "msg:World", True), 4: ("game_rules", "msg:GameRule", True),
+                   5: ("data_packs", "msg:DataPack", True)},
+    "GameRule": {1: ("name", "str", False), 2: ("default_value", "str", False),
+                 3: ("world_values", "map:str:str", False)},
+    "DataPack": {1: ("name", "str", False), 2: ("description", "str", False),
+                 3: ("source", "str", False), 4: ("builtin", "bool", False)},
     "World": {1: ("name", "str", False), 2: ("total_entities", "int", False),
               3: ("regions", "msg:Region", True)},
     "Region": {1: ("total_entities", "int", False), 2: ("chunks", "msg:Chunk", True)},
@@ -117,9 +132,21 @@ S = {
                          9: ("tile_entities", "int", False), 10: ("chunks", "int", False),
                          11: ("start_time", "int", False), 12: ("end_time", "int", False),
                          13: ("duration", "int", False)},
-    "DoubleSeries": {1: ("start", "int", False), 2: ("deltas", "int", True), 3: ("values", "double", True)},
-    "AvgSeries": {1: ("start", "int", False), 2: ("deltas", "int", True), 3: ("values", "msg:Avg", True)},
-    "Metrics": {1: ("tps", "msg:DoubleSeries", False), 2: ("tick_duration", "msg:AvgSeries", False)},
+    "DoubleSeries": {1: ("start_timestamp_ms", "int", False), 2: ("timestamp_deltas_ms", "int", True),
+                     3: ("values", "double", True)},
+    "AvgSeries": {1: ("start_timestamp_ms", "int", False), 2: ("timestamp_deltas_ms", "int", True),
+                  3: ("values", "msg:Avg", True)},
+    "MemSeries": {1: ("start_timestamp_ms", "int", False), 2: ("timestamp_deltas_ms", "int", True),
+                  3: ("values", "msg:MemUsage", True)},
+    "WorldSeries": {1: ("start_timestamp_ms", "int", False), 2: ("timestamp_deltas_ms", "int", True),
+                    3: ("values", "msg:WorldInfoV", True)},
+    "WorldInfoV": {1: ("players", "int", False), 2: ("entities", "int", False),
+                   3: ("tile_entities", "int", False), 4: ("chunks", "int", False)},
+    "Metrics": {1: ("tps", "msg:DoubleSeries", False), 2: ("tick_duration", "msg:AvgSeries", False),
+                3: ("cpu_usage_process", "msg:DoubleSeries", False), 4: ("cpu_usage_system", "msg:DoubleSeries", False),
+                5: ("memory_usage_heap", "msg:MemSeries", False), 6: ("memory_usage_non_heap", "msg:MemSeries", False),
+                7: ("memory_allocation", "msg:DoubleSeries", False), 8: ("world_info", "msg:WorldSeries", False),
+                9: ("player_ping", "msg:AvgSeries", False)},
     # Health-Report und Heap-Summary teilen sich die Metadaten-Struktur
     "HealthData": {1: ("metadata", "msg:HealthMetadata", False),
                    2: ("time_window_statistics", "map:int:msg:WindowStatistics", False)},
@@ -130,6 +157,7 @@ S = {
                        5: ("generated_time", "int", False),
                        6: ("server_configurations", "map:str:str", False),
                        7: ("sources", "map:str:msg:PluginOrMod", False),
+                       8: ("extra_platform_metadata", "map:str:str", False),
                        9: ("metrics", "msg:Metrics", False)},
     "HeapData": {1: ("metadata", "msg:HealthMetadata", False), 2: ("entries", "msg:HeapEntry", True)},
     "HeapEntry": {1: ("order", "int", False), 2: ("instances", "int", False),
@@ -400,10 +428,12 @@ def render_text(rep, head=None):
         out.append(f"\n--- {title} ---")
         lv = sorted([i for i in items if i[0] in LEVELS], key=lambda x: LEVELS[x[0]])
         rest = [i for i in items if i[0] not in LEVELS]
-        for k, t in lv:
-            out.append(f"[{k:8}] {t}")
-        for k, t in rest:
-            out.append(f"* {t}" if k == "TIP" else t)
+        lines_lv = [f"[{k:8}] {t}" for k, t in lv]
+        lines_rest = [f"* {t}" if k == "TIP" else t for k, t in rest]
+        if title.startswith(("Zeitreihen", "Speicherbereiche", "Weitere Threads")):
+            out += lines_rest + lines_lv  # Diagramme/Kontext zuerst, dann Bewertung
+        else:
+            out += lines_lv + lines_rest
     return "\n".join(out)
 
 
@@ -853,6 +883,62 @@ def config_section(md, rep, tips, healthy, window_stats=None):
     return full
 
 
+def analyse_threads(sd, md, rep, tips, m, dur, main):
+    """Weitere Threads (Netty, Chunk-Worker, Async-Tasks ...): Last, teuerste Methoden, Plugin-Zuordnung."""
+    others = [t for t in sd["threads"] if t is not main]
+    if not others:
+        return
+    cs = sd["class_sources"]
+    dur_ms = max(dur * 1000, 1)
+    sec = rep.section("Weitere Threads (Hintergrund-Arbeit)")
+    rows = []
+    for t in others:
+        nodes = t["children"]
+        tot = thread_total(t)
+        if tot <= 0:
+            continue
+        idle, stats, srcs = 0.0, defaultdict(float), defaultdict(float)
+        for i, n, anc in walk(t):
+            key = key_of(n)
+            if IDLE.search(key) or any(IDLE.search(key_of(a)) for a in anc):
+                if IDLE.search(key) and not any(IDLE.search(key_of(a)) for a in anc):
+                    idle += node_total(n)
+                continue
+            kids = sum(node_total(nodes[j]) for j in n["children_refs"] if j < len(nodes))
+            stats[key] += max(node_total(n) - kids, 0)
+            sr = [cs.get(a["class_name"]) for a in anc if cs.get(a["class_name"])]
+            if cs.get(n["class_name"]):
+                sr.append(cs[n["class_name"]])
+            if sr:
+                srcs[sr[-1]] += max(node_total(n) - kids, 0)
+        active = max(tot - idle, 0)
+        rows.append((active, t["name"], tot, idle, stats, srcs))
+    rows.sort(key=lambda r: -r[0])
+    if not rows:
+        return
+    sec.append(("TEXT", "Aktive Arbeit pro Thread-Gruppe (1,00 = ein Kern dauerhaft ausgelastet; ohne Leerlauf):"))
+    for active, name, tot, idle, stats, srcs in rows[:10]:
+        cores = active / dur_ms
+        lvl = "WARNUNG" if cores > 0.8 else "TEXT"
+        top = sorted(stats.items(), key=lambda kv: -kv[1])[:3]
+        sec.append((lvl, f"  {cores:5.2f} Kerne  {name}"))
+        for k, v in top:
+            if v > 0:
+                sec.append(("TEXT", f"            {pct(v, active):4.0f} %  {k}"))
+        if srcs:
+            sp = max(srcs.items(), key=lambda kv: kv[1])
+            if pct(sp[1], active) > 20:
+                sec.append(("TEXT", f"            Plugin/Mod: {sp[0]} ({pct(sp[1], active):.0f} % dieser Thread-Arbeit)"))
+        nl = name.lower()
+        if cores > 0.8 and re.search(r"netty|epoll|nio", nl):
+            tips.append(f"Netty-Thread '{name}' ist nahezu voll ausgelastet - Netzwerk/Spieleranzahl/Paket-Last pruefen (Proxy, Via-Plugins, Packet-Limiter).")
+        elif cores > 0.8 and re.search(r"chunk|worker|io", nl):
+            tips.append(f"Hintergrund-Thread '{name}' ist ausgelastet - Chunk-Generierung/IO pruefen (Vorgenerierung mit Chunky, Weltgrenze, schnellere SSD).")
+        elif cores > 0.8 and re.search(r"scheduler|async", nl):
+            tips.append(f"Async-Thread '{name}' ist ausgelastet - asynchrone Plugin-Tasks (Datenbank, HTTP) pruefen.")
+    return rows
+
+
 def analyse_sampler_settings(md, dur, rep, sd):
     s = rep.section("Profil-Qualitaet (spark-Einstellungen)")
     interval = (md.get("interval") or 0) / 1000
@@ -970,6 +1056,7 @@ def analyse_profile(sd, rep, m, tips):
             idle += node_total(n)
     work = max(total - idle, 0) or total
     m["auslastung"] = pct(work, total)
+    m["main_total_ms"], m["main_active_ms"] = total, work
 
     stats = defaultdict(lambda: {"self": 0.0, "lines": Counter(), "callers": Counter(), "src": Counter()})
     src_time = defaultdict(float)
@@ -1118,6 +1205,12 @@ def analyse(sd, opts=None):
     analyse_sampler_settings(md, dur, rep, sd)
     mt = analyse_profile(sd, rep, m, tips)
     analyse_timeline(sd, md, rep, m, tips, mt)
+    healthy0 = not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45
+    if mt:
+        analyse_threads(sd, md, rep, tips, m, dur, mt)
+    spark_detail.analyse_metrics(md, rep, tips, m, healthy0)
+    spark_detail.analyse_memory_net(md, rep, tips)
+    spark_detail.analyse_world_rules(md, rep, tips)
     healthy = not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45
     spark_config.analyse_setup(md, rep, tips, healthy)
     cfg_full = config_section(md, rep, tips, healthy, sd.get("time_window_statistics"))
@@ -1130,6 +1223,8 @@ def analyse(sd, opts=None):
         s = rep.section("Hinweise")
         for k, t in notes:
             s.append((k if k in LEVELS else "TEXT", t))
+    smp = (m.get("main_active_ms") or 0) / ((md.get("interval") or 4000) / 1000) if m.get("main_active_ms") else None
+    spark_detail.analyse_quality(md, rep, tips, m, dur, smp)
     t = rep.section("Empfehlungen (Soll-Zustand)")
     for tip in dict.fromkeys(tips):
         t.append(("TIP", tip))
@@ -1146,15 +1241,19 @@ def analyse_health(hd, opts=None):
     md = hd.get("metadata") or {}
     rep, m, tips = Report(), {}, []
     analyse_platform(md, rep, m, tips)
+    spark_detail.analyse_metrics(md, rep, tips, m)
+    spark_detail.analyse_memory_net(md, rep, tips)
+    spark_detail.analyse_world_rules(md, rep, tips)
+    spark_config.analyse_setup(md, rep, tips, False)
     st = hd.get("time_window_statistics") or {}
     tps = (md.get("metrics") or {}).get("tps") or {}
     sec = rep.section("Zeitverlauf (Health-Metriken)")
     if tps.get("values"):
         v = tps["values"]
         sec.append(("TEXT", "TPS : " + spark_line(v[-80:]) + f"  min {min(v):.1f}, mittel {sum(v) / len(v):.1f}"))
-        ts, worst = tps.get("start", 0), None
+        ts, worst = tps.get("start_timestamp_ms", 0), None
         acc = ts
-        for d, val in zip(tps.get("deltas") or [0] * len(v), v):
+        for d, val in zip(tps.get("timestamp_deltas_ms") or [0] * len(v), v):
             acc += d
             if worst is None or val < worst[1]:
                 worst = (acc, val)
