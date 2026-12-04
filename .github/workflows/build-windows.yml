@@ -30,6 +30,7 @@ jobs:
           Get-ChildItem C:\SparkTest
       - name: Installierte App testen (GUI, Auswertung, Viewer)
         run: |
+          reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv
           $p = Start-Process C:\SparkTest\SparkAuslesen.exe -ArgumentList '--selftest',"$PWD\sample_profile.bin","$PWD\report.json" -PassThru
           Start-Sleep -Seconds 14
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
@@ -37,7 +38,9 @@ jobs:
           $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
           $bmp.Save("$PWD\screenshot.png")
-          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Selbsttest Timeout" }
+          $done = $p.WaitForExit(90000)
+          "--- Log ---"; if (Test-Path report.json.log) { Get-Content report.json.log }
+          if (-not $done) { $p.Kill(); Get-Process | ? { $_.ProcessName -match 'Spark|msedgewebview2' } | Select Name,Id | Out-String; throw "Selbsttest Timeout" }
           if (Test-Path report.json) { Get-Content report.json }
           if ($p.ExitCode -ne 0) { throw "Selbsttest fehlgeschlagen (Exit $($p.ExitCode))" }
       - name: Deinstallieren
@@ -51,6 +54,7 @@ jobs:
           name: Testergebnis
           path: |
             report.json
+            report.json.log
             screenshot.png
       - uses: actions/upload-artifact@v4
         with:

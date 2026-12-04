@@ -105,15 +105,26 @@ def selftest(path, report):
     import os
     import threading
     import time
+    import faulthandler
+    logf = open(report + ".log", "w", encoding="utf-8", buffering=1)
+    faulthandler.enable(logf)
+    faulthandler.dump_traceback_later(60, file=logf)  # Stack-Dump falls es haengt
+
+    def log(m):
+        logf.write(time.strftime("%H:%M:%S ") + m + "\n")
+
+    log("selftest start, python %s" % sys.version.split()[0])
     api = Api()
     api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
 
     def js(code):
+        log("js: " + code[:60])
         return api.main.evaluate_js(code)
 
     def run():
         try:
+            log("thread gestartet")
             time.sleep(4)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
@@ -126,6 +137,7 @@ def selftest(path, report):
             res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "EMPFEHLUNGEN"))
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
             res["ohne_viewer_warnung"] = "nicht geöffnet" in (api.analyze_viewer()[0][1])
+            log("auswertung fertig, oeffne viewer")
             api.open_viewer("")
             url = ""
             for _ in range(40):
@@ -142,13 +154,22 @@ def selftest(path, report):
             res["fehlerfall_ok"] = "weder Datei" in api.analyze("!!!")[0][1]
             time.sleep(2)  # Zeit fuer Screenshot
         except Exception as e:
+            import traceback
             res["exception"] = repr(e)
+            log(traceback.format_exc())
+        log("ergebnis: %r" % res)
         res["ok"] = all(v for k, v in res.items() if k.endswith("_ok") or k == "seite_geladen") and "exception" not in res
         with open(report, "w", encoding="utf-8") as f:
             json.dump(res, f, indent=2, ensure_ascii=False)
         os._exit(0 if res["ok"] else 1)
 
-    webview.start(lambda: threading.Thread(target=run, daemon=True).start())
+    try:
+        webview.start(lambda: threading.Thread(target=run, daemon=True).start())
+        log("webview.start beendet")
+    except BaseException:
+        import traceback
+        log("webview.start Fehler: " + traceback.format_exc())
+        raise
 
 
 def main():
