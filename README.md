@@ -82,6 +82,11 @@ Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_proto
   Gefunden werden „Can't keep up“ (mit Spielerzahl), Watchdog, OutOfMemory, Plugin-Exceptions (dem Plugin zugeordnet),
   „Could not pass event“, Datenbank-Pool-Probleme, wiederholte Warnungen – und welche davon **während der Spark-Messung** passierten
   (Uhrzeit des Rechners, auf dem das Programm läuft; bei anderer Zeitzone des Servers kann der Abgleich leer bleiben).
+- **Crafty-Panel (empfohlen, wenn du Crafty nutzt):** Adresse (`https://host:8443`) und **API-Schlüssel** eintragen
+  (in Crafty: Benutzer → API-Schlüssel anlegen, Rechte „Logs“ und „Befehle“ für deinen Server; alternativ `--crafty-benutzer/--crafty-passwort`).
+  Damit holt das Programm das Log **und** startet/stoppt den Profiler über die Crafty-API – **kein FTP und kein RCON nötig**. „Verbindung testen“ prüft alles.
+  Crafty nutzt meist ein selbstsigniertes Zertifikat: das Programm merkt sich beim ersten Kontakt den Fingerabdruck und verweigert die Verbindung, falls er sich ändert.
+  Kommandozeile: `--crafty URL --crafty-token T [--crafty-server NAME] --crafty-test`. Crafty hat Vorrang vor FTP und RCON.
 - **Log vom Root-Server holen (FTP/FTPS/SFTP):** Im Log-Feld statt eines Dateipfads eine Adresse eintragen, z. B.
   `ftps://dein-server/minecraft/logs/latest.log` (oder `sftp://…:22/home/mc/logs/latest.log`), dazu FTP-Benutzer und -Passwort.
   Das Programm lädt nur das Ende der Datei (max. 20 MB), schreibt nichts auf den Server und speichert das Passwort verschlüsselt (Windows).

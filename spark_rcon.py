@@ -13,7 +13,7 @@ import time
 LINK = re.compile(r"https://spark\.lucko\.me/([A-Za-z0-9]{6,})")
 
 
-class RconError(Exception):
+class RconError(RuntimeError):
     pass
 
 

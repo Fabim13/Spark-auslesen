@@ -201,7 +201,9 @@ def link_from_remote(rl, since_size, wait_s=60, poll=4.0):
 
 
 def log_option(cfg):
-    """Wert fuer opts["log"]: '@remote' (FTP/SFTP) oder lokaler Pfad oder None."""
+    """Wert fuer opts["log"]: '@crafty' (Panel-API), '@remote' (FTP/SFTP), lokaler Pfad oder None."""
+    if cfg.get("crafty_url") and (cfg.get("crafty_token") or cfg.get("crafty_user")):
+        return "@crafty"
     if cfg.get("log_url"):
         return "@remote"
     return cfg.get("logpfad") or None

@@ -1469,7 +1469,17 @@ def analyse(sd, opts=None):
         try:
             import spark_log
             lpath = opts["log"]
-            if lpath == "@remote":
+            if lpath == "@crafty":
+                import spark_crafty
+                import spark_github
+                cl = spark_crafty.from_settings(spark_github.load_settings())
+                cache = os.path.join(spark_github.data_dir(), "server_latest.log")
+                with open(cache, "w", encoding="utf-8") as fh:
+                    fh.write("\n".join(cl.log_lines()) + "\n")
+                lpath = cache
+                if cl.warning:
+                    notes.append(("WARNUNG", cl.warning))
+            elif lpath == "@remote":
                 import spark_github
                 import spark_remote
                 rl = spark_remote.from_settings(spark_github.load_settings())
@@ -1658,6 +1668,41 @@ def render(res, fmt="text"):
     return f(res["report"], res.get("head"))
 
 
+def remote_control(start=None, stop=False):
+    """Spark-Profiler am Server fernsteuern (Crafty-API, sonst RCON). start: Minuten (-1 = Standard).
+    Rueckgabe: Spark-Code nach 'stop', None nach 'start'. Fehler -> SystemExit mit Klartext."""
+    import spark_crafty
+    import spark_github
+    import spark_rcon
+    import spark_remote
+    cfg = spark_github.load_settings()
+    mins = start if (start is not None and start > 0) else cfg["profil_minuten"]
+    try:
+        if spark_crafty.use_crafty(cfg):
+            cl = spark_crafty.from_settings(cfg)
+            if start is not None:
+                spark_rcon.start_profiler(cl, cfg["ticks_over"], mins)
+                print(f"Profiler ueber Crafty gestartet: nur Ticks ueber {cfg['ticks_over']} ms (max. {mins:g} min). Spaeter: --rcon-stop")
+                return None
+            code, hint = spark_crafty.stop_and_fetch(cl)
+            if hint:
+                print(hint)
+            ans = ""
+        else:
+            with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
+                if start is not None:
+                    print(spark_rcon.start_profiler(rc, cfg["ticks_over"], mins) or "Profiler gestartet.")
+                    print(f"Es werden nur Ticks ueber {cfg['ticks_over']} ms aufgezeichnet (max. {mins:g} min). Spaeter: --rcon-stop")
+                    return None
+                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), remote=spark_remote.from_settings(cfg))
+    except RuntimeError as e:      # RconError, CraftyError, RemoteError
+        sys.exit(str(e))
+    if not code:
+        sys.exit("Kein Spark-Link erhalten" + (f" (Antwort: {ans[:200]})" if ans else "") +
+                 ". Log-Zugriff (Crafty/FTP/Pfad) einrichten oder den Link manuell eintragen.")
+    return code
+
+
 def main():
     for st in (sys.stdout, sys.stderr):
         try:
@@ -1683,6 +1728,12 @@ def main():
     ap.add_argument("--github-konto", metavar="NAMEN", help="GitHub-Konten (Komma-getrennt) speichern")
     ap.add_argument("--github-token", metavar="TOKEN", help="GitHub-Token (nur Lesezugriff) speichern, fuer private Repos")
     ap.add_argument("--log", metavar="DATEI", help="Server-Log (latest.log oder .log.gz) mit auswerten")
+    ap.add_argument("--crafty", metavar="URL", help="Crafty-Panel-Adresse speichern, z. B. https://host:8443")
+    ap.add_argument("--crafty-token", metavar="TOKEN", help="Crafty-API-Schluessel speichern")
+    ap.add_argument("--crafty-benutzer", metavar="NAME", help="Crafty-Benutzer (statt API-Schluessel)")
+    ap.add_argument("--crafty-passwort", metavar="PW", help="Crafty-Passwort (statt API-Schluessel)")
+    ap.add_argument("--crafty-server", metavar="NAME_ODER_ID", help="Servername/ID in Crafty (bei mehreren Servern)")
+    ap.add_argument("--crafty-test", action="store_true", help="Verbindung zu Crafty testen")
     ap.add_argument("--log-ftp", metavar="URL", help="Log per FTP/FTPS/SFTP holen, z. B. ftps://host/logs/latest.log (speichert die Adresse)")
     ap.add_argument("--log-benutzer", metavar="NAME", help="FTP/SFTP-Benutzer speichern")
     ap.add_argument("--log-passwort", metavar="PW", help="FTP/SFTP-Passwort speichern (verschluesselt unter Windows)")
@@ -1692,6 +1743,22 @@ def main():
     ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if a.crafty or a.crafty_token or a.crafty_benutzer or a.crafty_passwort or a.crafty_server:
+        import spark_github
+        spark_github.save_settings(crafty_url=a.crafty, crafty_token=a.crafty_token, crafty_user=a.crafty_benutzer,
+                                   crafty_pass=a.crafty_passwort, crafty_server=a.crafty_server,
+                                   crafty_fp="" if a.crafty else None)
+        print("Crafty-Einstellungen gespeichert.")
+        if not (a.profil or a.crafty_test or a.rcon_start is not None or a.rcon_stop or a.github or a.github_check):
+            return
+    if a.crafty_test:
+        import spark_crafty
+        import spark_github
+        try:
+            print("\n".join(spark_crafty.test_connection(spark_crafty.from_settings(spark_github.load_settings()))))
+        except (spark_crafty.CraftyError, AttributeError) as e:
+            sys.exit(str(e) if isinstance(e, spark_crafty.CraftyError) else "Crafty ist nicht eingerichtet (--crafty URL --crafty-token ...)")
+        return
     if a.log_ftp or a.log_benutzer or a.log_passwort:
         import spark_github
         spark_github.save_settings(log_url=a.log_ftp, log_user=a.log_benutzer, log_pass=a.log_passwort)
@@ -1709,22 +1776,9 @@ def main():
         if not (a.profil or a.rcon_start is not None or a.rcon_stop or a.github or a.github_check):
             return
     if a.rcon_start is not None or a.rcon_stop:
-        import spark_github
-        import spark_rcon
-        cfg = spark_github.load_settings()
-        try:
-            with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                if a.rcon_start is not None:
-                    mins = a.rcon_start if a.rcon_start > 0 else cfg["profil_minuten"]
-                    print(spark_rcon.start_profiler(rc, cfg["ticks_over"], mins) or "Profiler gestartet.")
-                    print(f"Es werden nur Ticks ueber {cfg['ticks_over']} ms aufgezeichnet (max. {mins:g} min). Spaeter: --rcon-stop")
-                    return
-                import spark_remote
-                code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), remote=spark_remote.from_settings(cfg))
-        except (spark_rcon.RconError, RuntimeError) as e:
-            sys.exit(str(e))
-        if not code:
-            sys.exit("Kein Spark-Link erhalten. Antwort: " + (ans or "-")[:200] + "\nLog-Pfad in den Einstellungen setzen (--log) oder Link manuell eintragen.")
+        code = remote_control(start=a.rcon_start, stop=a.rcon_stop)
+        if code is None:
+            return
         a.profil = [code]
     if a.github_check:
         import spark_github

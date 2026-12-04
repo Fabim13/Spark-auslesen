@@ -621,6 +621,89 @@ try:
 except rem.RemoteError:
     pass
 
+# ---------- 8i. Crafty-Panel-API (Fake-Server) ----------
+import http.server, ssl as _ssl, subprocess as _sp, spark_crafty as cr
+CR = {"log": ["[21:00:00] [Server thread/INFO]: alt https://spark.lucko.me/OLDOLD1"], "cmds": [], "auth": []}
+
+class CrafH(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _j(self, obj, code=200):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n).decode()
+        if self.path == "/api/v2/auth/login":
+            d = json.loads(body)
+            return self._j({"status": "ok", "data": {"token": "T123", "user_id": "1"}}) if d["password"] == "pw" else self._j({"status": "error", "error": "INVALID"}, 400)
+        if self.headers.get("Authorization") != "Bearer T123": return self._j({"status": "error", "error": "NOT_AUTHORIZED"}, 403)
+        if self.path.endswith("/stdin"):
+            CR["cmds"].append(body)
+            if body.startswith("spark profiler stop") and not CR.get("noappend"):
+                CR["log"].append("[22:00:00] [Spark Profiler/INFO]: Profiler stopped! https://spark.lucko.me/CraftyNew77")
+            return self._j({"status": "ok"})
+        self._j({"status": "error"}, 404)
+    def do_GET(self):
+        if self.headers.get("Authorization") != "Bearer T123": return self._j({"status": "error", "error": "NOT_AUTHORIZED"}, 403)
+        if self.path.startswith("/api/v2/servers/") and "/logs" in self.path: return self._j({"status": "ok", "data": CR["log"]})
+        if self.path == "/api/v2/servers": return self._j({"status": "ok", "data": [{"server_id": "sid-1", "server_name": "Survival"}, {"server_id": "sid-2", "server_name": "Test"}]})
+        self._j({"status": "error"}, 404)
+
+csrv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CrafH); csrv.handle_error = lambda *a: None; cport = csrv.server_address[1]
+threading.Thread(target=csrv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{cport}"
+c1 = cr.CraftyClient(base, token="T123", server="Survival")
+assert c1.server_id() == "sid-1" and "unverschluesselt" in c1.warning
+try:
+    cr.CraftyClient(base, token="T123").server_id(); assert False          # mehrere Server ohne Auswahl
+except cr.CraftyError as e_:
+    assert "Survival" in str(e_) and "Test" in str(e_)
+try:
+    cr.CraftyClient(base, token="falsch", server="Survival").log_lines(); assert False
+except cr.CraftyError as e_:
+    assert "verweigert" in str(e_)
+cl2 = cr.CraftyClient(base, user="admin", password="pw", server="Survival"); assert cl2.log_lines()               # Login per Passwort
+try:
+    cr.CraftyClient(base, user="admin", password="x", server="Survival").log_lines(); assert False
+except cr.CraftyError:
+    pass
+code_c, hint_c = cr.stop_and_fetch(c1, wait_s=3)
+assert code_c == "CraftyNew77" and not hint_c and CR["cmds"][-1] == "spark profiler stop", (code_c, CR["cmds"])
+assert rcm.start_profiler(c1, 100, 30) == "" and CR["cmds"][-1] == "spark profiler start --timeout 1800 --only-ticks-over 100"
+CR["log"] = ["x https://spark.lucko.me/OnlyOld99"]; CR["noappend"] = True     # kein neuer Link -> letzter Link im Log + Hinweis
+c3 = cr.CraftyClient(base, token="T123", server="Survival")
+CR["cmds"].clear()
+code_c3, hint_c3 = cr.stop_and_fetch(c3, wait_s=0.3)
+assert code_c3 == "OnlyOld99" and "letzten Spark-Link" in hint_c3, (code_c3, hint_c3)
+CR["noappend"] = False
+assert "Verbindung OK" in cr.test_connection(cr.CraftyClient(base, token="T123", server="Survival"))[0]
+# Einstellungen + Log-Auswertung ueber Crafty
+CR["log"] = LOG.splitlines()
+gh.save_settings(crafty_url=base, crafty_token="T123", crafty_server="Survival")
+assert rem.log_option(gh.load_settings()) == "@crafty" and cr.use_crafty(gh.load_settings())
+rc_ = sa.analyse_data(raw, "application/x-spark-sampler", {"log": "@crafty"})
+assert "Can't keep up" in sa.render(rc_) and "Crafty ueber http" in sa.render(rc_)
+gh.save_settings(crafty_url="", crafty_token="", crafty_server="")
+# Verschluesselte Verbindung mit Zertifikats-Fingerabdruck (nur wenn openssl vorhanden)
+try:
+    crt, key = os.path.join(tmp, "c.pem"), os.path.join(tmp, "k.pem")
+    _sp.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", crt, "-days", "2", "-subj", "/CN=localhost"],
+            check=True, capture_output=True)
+    tsrv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CrafH)
+    ctx_ = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER); ctx_.load_cert_chain(crt, key)
+    tsrv.socket = ctx_.wrap_socket(tsrv.socket, server_side=True)
+    tsrv.handle_error = lambda *a: None
+    threading.Thread(target=tsrv.serve_forever, daemon=True).start()
+    seen = []
+    ct = cr.CraftyClient(f"https://127.0.0.1:{tsrv.server_address[1]}", token="T123", server="Survival", on_fingerprint=seen.append)
+    assert ct.log_lines() and len(seen) == 1 and not ct.warning           # erster Kontakt: Fingerabdruck gemerkt
+    ct2 = cr.CraftyClient(f"https://127.0.0.1:{tsrv.server_address[1]}", token="T123", server="Survival", fingerprint=seen[0]); assert ct2.log_lines()
+    try:
+        cr.CraftyClient(f"https://127.0.0.1:{tsrv.server_address[1]}", token="T123", server="Survival", fingerprint="00" * 32).log_lines(); assert False
+    except cr.CraftyError as e_:
+        assert "Zertifikat" in str(e_)
+except (FileNotFoundError, _sp.CalledProcessError):
+    print("TLS-Test uebersprungen (openssl fehlt)")
+
 # ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
 for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
     try:
