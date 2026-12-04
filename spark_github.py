@@ -7,7 +7,6 @@
 - Statische Pruefung der Java-Quellen auf bekannte Lag-Muster (Heuristik).
 Netzwerk laeuft ueber _get(), in Tests ersetzbar. Der Token wird nur an api.github.com gesendet.
 """
-import base64
 import json
 import os
 import re
@@ -82,6 +81,17 @@ class GhError(Exception):
     pass
 
 
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """Folgt Weiterleitungen nur innerhalb api.github.com (Token darf nie an andere Hosts gehen)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith(API):
+            raise GhError("Weiterleitung auf fremden Host abgelehnt")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SameHost)
+
+
 def _get(path, token="", raw=False):
     """GET gegen die GitHub-API. path relativ (users/..) oder absolute URL. Rueckgabe: JSON bzw. Text (raw)."""
     url = path if path.startswith("http") else API + path
@@ -93,7 +103,7 @@ def _get(path, token="", raw=False):
     if token:
         h["Authorization"] = "Bearer " + token
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=15) as r:
+        with _OPENER.open(urllib.request.Request(url, headers=h), timeout=15) as r:
             body = r.read()
     except urllib.error.HTTPError as e:
         if e.code == 403 and e.headers.get("X-RateLimit-Remaining") == "0":
@@ -171,12 +181,13 @@ def analyse_java(text, path=""):
     out = []
     if not text:
         return out
-    lines = text.splitlines()
     for rid, rx, sev, msg, unless in RULES:
         m = re.search(rx, text, re.S if rid == "period1" else 0)
         if not m:
             continue
         if unless and re.search(unless, text):
+            continue
+        if rid == "future_get" and "Future" not in text:
             continue
         out.append({"id": rid, "sev": sev, "zeile": text[:m.start()].count("\n") + 1, "text": msg, "datei": path})
     # heisse Events: Handler mit schweren Aufrufen
@@ -252,7 +263,7 @@ def check(owners=None, token=None, state=None, get=None, now=None):
             c = get(f"repos/{fn}/commits/{urllib.parse.quote(br)}", token)
             sha = c["sha"]
             msg = (c.get("commit", {}).get("message") or "").splitlines()[0][:100]
-            if prev.get("sha") == sha and "plugin" in prev:
+            if prev.get("sha") == sha and "plugin" in prev and not prev.get("incomplete"):
                 prev["checked"] = stamp
                 continue
             entry = {"sha": sha, "branch": br, "pushed": r.get("pushed_at"), "checked": stamp, "private": r.get("private", False),
@@ -284,18 +295,28 @@ def check(owners=None, token=None, state=None, get=None, now=None):
                 if prev.get("version") and prev["version"] != entry["version"]:
                     changes.append(f"{fn}: Version {prev['version']} -> {entry['version']}.")
                 javas = [t for t in files if t["path"].endswith(".java") and t.get("size", 0) <= MAX_BYTES and "/test/" not in t["path"]][:MAX_JAVA]
+                pb, pf = prev.get("blobs", {}), prev.get("ffind", {})
+                entry["blobs"], entry["ffind"] = {}, {}
                 for t in javas:
                     entry["classes"][class_from_path(t["path"])] = t["path"]
+                    if t.get("sha") and pb.get(t["path"]) == t["sha"] and t["path"] in pf:   # Datei unveraendert: Cache
+                        entry["blobs"][t["path"]], entry["ffind"][t["path"]] = t["sha"], pf[t["path"]]
+                        continue
                     try:
                         txt = get(f"repos/{fn}/contents/{urllib.parse.quote(t['path'])}?ref={sha}", token, raw=True)
-                    except GhError:
+                    except GhError as e:
+                        entry["incomplete"] = True      # beim naechsten Lauf erneut versuchen
+                        errors.append(f"{fn}: {t['path']}: {e}")
+                        if pf.get(t["path"]):
+                            entry["ffind"][t["path"]] = pf[t["path"]]
                         continue
-                    entry["findings"] += analyse_java(txt, t["path"])
+                    entry["blobs"][t["path"]], entry["ffind"][t["path"]] = t.get("sha"), analyse_java(txt, t["path"])
+                entry["findings"] = [f for lst in entry["ffind"].values() for f in lst]
                 known = {(f["datei"], f["id"]) for f in prev.get("findings", [])}
                 for f in entry["findings"]:
                     f["neu"] = bool(prev) and (f["datei"], f["id"]) not in known
                 nn = sum(1 for f in entry["findings"] if f["neu"] and f["sev"] == "WARNUNG")
-                if nn:
+                if nn and not entry.get("incomplete"):
                     changes.append(f"{fn}: {nn} neue Lag-Warnung(en) in den Quellen.")
             old[fn] = entry
         except GhError as e:

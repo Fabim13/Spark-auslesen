@@ -338,7 +338,7 @@ def fake_get(path, token="", raw=False):
         if "Notizen" in path:
             return dict(tree=[dict(type="blob", path="README.md", size=10)])
         return dict(tree=[dict(type="blob", path="src/main/resources/plugin.yml", size=50),
-                          dict(type="blob", path="src/main/java/com/example/LaggyPlugin.java", size=900)])
+                          dict(type="blob", path="src/main/java/com/example/LaggyPlugin.java", size=900, sha="blob1")])
     if path.endswith("plugin.yml") or "plugin.yml?" in path:
         return "name: LaggyPlugin\nversion: " + STATE["ver"] + "\nmain: com.example.LaggyPlugin\napi-version: '1.21'\n"
     if "LaggyPlugin.java" in path:
@@ -358,10 +358,35 @@ st, ch, er = gh.check(owners=["Fabim13"], token="", state=st, get=fake_get)   # 
 assert not ch and not any("contents" in c for c in calls[n_calls:]), calls[n_calls:]
 STATE.update(sha="bbb222", ver="1.1", msgs=["Neuer Fix"])                      # neuer Commit + Version
 STATE["repos"].append("NeuesPlugin")
+n_calls = len(calls)
 st, ch, er = gh.check(owners=["Fabim13"], token="", state=st, get=fake_get)
+assert not any("LaggyPlugin.java" in c and "Fabim13/LaggyPlugin/contents" in c for c in calls[n_calls:]), "Datei-Cache greift nicht"
+assert {"sleep", "jdbc"} <= {f["id"] for f in st["repos"]["Fabim13/LaggyPlugin"]["findings"]}
 txt_ch = " | ".join(ch)
 assert "Neues Repo: Fabim13/NeuesPlugin" in txt_ch and "Version 1.0 -> 1.1" in txt_ch and "neue Commit" in txt_ch, ch
 assert st["unread"] >= 3
+
+# Teilausfall (z. B. Rate-Limit mitten im Lauf): wird beim naechsten Lauf nachgeholt
+FAIL = {"on": True}
+def flaky(path, token="", raw=False):
+    if FAIL["on"] and "LaggyPlugin.java" in path and "Fabim13/LaggyPlugin/contents" in path:
+        raise gh.GhError("Rate-Limit")
+    return fake_get(path, token, raw)
+STATE.update(sha="ccc333", ver="1.2", msgs=["Noch ein Fix"])
+STATE["repos"] = ["LaggyPlugin"]
+st_f = {"repos": {}, "changes": [], "stand": None}
+st_f, _, er_f = gh.check(owners=["Fabim13"], token="", state=st_f, get=flaky)
+assert er_f and st_f["repos"]["Fabim13/LaggyPlugin"]["incomplete"]
+FAIL["on"] = False
+st_f, _, er_f = gh.check(owners=["Fabim13"], token="", state=st_f, get=flaky)
+assert not er_f and not st_f["repos"]["Fabim13/LaggyPlugin"].get("incomplete") and st_f["repos"]["Fabim13/LaggyPlugin"]["findings"]
+STATE.update(sha="bbb222", ver="1.1", msgs=["Neuer Fix"])
+STATE["repos"] = ["LaggyPlugin", "Notizen", "NeuesPlugin"]
+# Weiterleitung auf fremden Host wird abgelehnt
+try:
+    gh._SameHost().redirect_request(None, None, 302, "", {}, "https://evil.example/x"); assert False
+except gh.GhError:
+    pass
 
 # Auswertung mit Profil: Server hat 1.0, GitHub 1.1
 res = sa.analyse_data(raw, "application/x-spark-sampler", {"github": st, "github_get": fake_get})
@@ -379,6 +404,13 @@ def broken(path, token="", raw=False): raise gh.GhError("Rate-Limit")
 st2, ch2, er2 = gh.check(owners=["Fabim13"], token="", state={"repos": {}, "changes": [], "stand": None}, get=broken)
 assert er2 and "Rate-Limit" in er2[0]
 assert "GITHUB-PRUEFUNG" in gh.report_text(st, er2)
+
+# ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
+for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
+    try:
+        sa.analyse_data(bad, "application/x-spark-sampler"); assert False, bad[:10]
+    except SystemExit as e:
+        assert isinstance(e.code, str) and e.code, e
 
 # ---------- 9. CLI inkl. Export ----------
 p = os.path.join(tmp, "x.bin"); open(p, "wb").write(gzip.compress(raw))

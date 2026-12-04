@@ -1510,17 +1510,27 @@ def analyse_heap(hd, opts=None):
 
 
 def analyse_data(data, ctype="", opts=None):
-    if data.lstrip()[:1] == b"{":  # spark-JSON
-        j = json.loads(data.decode("utf-8"))
-        kind = j.get("type", "sampler")
-        d = from_json(JSON_KINDS.get(kind, "SamplerData"), j)
-        return {"heap": analyse_heap, "health": analyse_health}.get(kind, analyse)(d, opts)
-    kind = detect_kind(data, ctype)
-    if kind == "heap":
-        return analyse_heap(decode("HeapData", data), opts)
-    if kind == "health":
-        return analyse_health(decode("HealthData", data), opts)
-    return analyse(decode("SamplerData", data), opts)
+    if not data or not data.strip():
+        raise SystemExit("Die Datei/Antwort ist leer - kein Spark-Profil.")
+    if data.lstrip()[:1] == b"<":
+        raise SystemExit("Statt eines Profils kam eine Webseite (HTML) - Link/Code pruefen oder Profil ist abgelaufen.")
+    try:
+        if data.lstrip()[:1] == b"{":  # spark-JSON
+            j = json.loads(data.decode("utf-8"))
+            kind = j.get("type", "sampler")
+            d = from_json(JSON_KINDS.get(kind, "SamplerData"), j)
+            return {"heap": analyse_heap, "health": analyse_health}.get(kind, analyse)(d, opts)
+        kind = detect_kind(data, ctype)
+        if kind == "heap":
+            return analyse_heap(decode("HeapData", data), opts)
+        if kind == "health":
+            return analyse_health(decode("HealthData", data), opts)
+        d = decode("SamplerData", data)
+    except (IndexError, ValueError, struct.error, UnicodeDecodeError, KeyError) as e:
+        raise SystemExit(f"Profil ist beschaedigt oder abgeschnitten und nicht lesbar ({type(e).__name__}).")
+    if not d.get("threads") and not (d.get("metadata") or {}).get("platform_metadata"):
+        raise SystemExit("Die Daten sind kein Spark-Profil (nichts Erkennbares gefunden).")
+    return analyse(d, opts)
 
 
 # ===========================================================================
