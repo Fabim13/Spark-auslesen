@@ -74,4 +74,5 @@ with tempfile.TemporaryDirectory() as td:
     assert "LaggyPlugin" in r.stdout and "KRITISCH" in r.stdout and "Hopper" in r.stdout
     r = subprocess.run([sys.executable, "spark_auslesen.py", p, "--json"], capture_output=True, text=True)
     assert r.returncode == 0
+open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("TEST OK")

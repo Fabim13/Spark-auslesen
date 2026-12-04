@@ -99,7 +99,61 @@ class Api:
         self.viewer.events.closed += lambda: setattr(self, "viewer", None)
 
 
+def selftest(path, report):
+    """Automatischer Test der installierten App (fuer CI): python SparkAuslesen.exe --selftest <profil> <report.json>"""
+    import json
+    import os
+    import threading
+    import time
+    api = Api()
+    api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
+    res = {}
+
+    def js(code):
+        return api.main.evaluate_js(code)
+
+    def run():
+        try:
+            time.sleep(4)
+            res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
+            js("document.getElementById('in').value=%s; run()" % json.dumps(path))
+            out = ""
+            for _ in range(60):
+                time.sleep(0.5)
+                out = js("document.getElementById('out').textContent") or ""
+                if "SPARK-PROFIL" in out:
+                    break
+            res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "EMPFEHLUNGEN"))
+            res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
+            res["ohne_viewer_warnung"] = "nicht geöffnet" in (api.analyze_viewer()[0][1])
+            api.open_viewer("")
+            url = ""
+            for _ in range(40):
+                time.sleep(1)
+                try:
+                    url = api.viewer.get_current_url() or ""
+                except Exception:
+                    url = ""
+                if "spark.lucko.me" in url:
+                    break
+            res["viewer_url"] = url
+            res["viewer_ok"] = "spark.lucko.me" in url
+            res["viewer_ohne_profil_warnung"] = "kein Profil" in api.analyze_viewer()[0][1]
+            res["fehlerfall_ok"] = "weder Datei" in api.analyze("!!!")[0][1]
+            time.sleep(2)  # Zeit fuer Screenshot
+        except Exception as e:
+            res["exception"] = repr(e)
+        res["ok"] = all(v for k, v in res.items() if k.endswith("_ok") or k == "seite_geladen") and "exception" not in res
+        with open(report, "w", encoding="utf-8") as f:
+            json.dump(res, f, indent=2, ensure_ascii=False)
+        os._exit(0 if res["ok"] else 1)
+
+    webview.start(lambda: threading.Thread(target=run, daemon=True).start())
+
+
 def main():
+    if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
+        return selftest(sys.argv[2], sys.argv[3])
     api = Api()
     api.main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     webview.start()

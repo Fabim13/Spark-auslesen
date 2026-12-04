@@ -1,0 +1,6 @@
+sample_profile.bin
+Output/
+dist/
+build/
+*.spec
+__pycache__/
