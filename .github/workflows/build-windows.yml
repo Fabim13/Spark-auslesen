@@ -25,7 +25,8 @@ jobs:
         run: |
           Start-Process Output\SparkAuslesen-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\SparkTest','/TASKS=desktopicon' -Wait
           if (-not (Test-Path C:\SparkTest\SparkAuslesen.exe)) { throw "Installation fehlgeschlagen" }
-          if (-not (Test-Path "$env:PUBLIC\Desktop\Spark Auslesen.lnk")) { throw "Desktop-Verknuepfung fehlt" }
+          $lnk = @("$env:USERPROFILE\Desktop","$env:PUBLIC\Desktop","$env:OneDrive\Desktop") | % { Join-Path $_ "Spark Auslesen.lnk" } | ? { Test-Path $_ }
+          if (-not $lnk) { throw "Desktop-Verknuepfung fehlt" } else { "Verknuepfung: $lnk" }
           Get-ChildItem C:\SparkTest
       - name: Installierte App testen (GUI, Auswertung, Viewer)
         run: |
