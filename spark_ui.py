@@ -1,0 +1,398 @@
+"""Oberflaeche (HTML/CSS/JS) der Windows-App. Die Python-Seite steht in spark_gui.py (pywebview js_api)."""
+
+PAGE = r"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Spark Auslesen</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0e1322;--side:#0a0f1c;--card:#161d33;--card2:#1b2440;--line:#27325a;--text:#e8ecf8;--muted:#8d99bd;
+--acc:#f5b324;--acc2:#ffd067;--ok:#5fd38d;--warn:#ffb84d;--bad:#ff6b5b;--info:#6cb6ff;--r:10px}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;display:flex;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit}
+/* Seitenleiste */
+aside{width:208px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px;flex:none}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.logo{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,var(--acc),#e8851c);display:grid;place-items:center;color:#2b1d00;font-weight:800}
+.brand b{display:block;font-size:15px}.brand small{color:var(--muted);font-size:11px}
+nav{display:flex;flex-direction:column;gap:3px}
+nav button{display:flex;align-items:center;gap:11px;width:100%;padding:9px 11px;border:0;border-radius:8px;background:none;color:var(--muted);text-align:left;cursor:pointer}
+nav button .i{width:20px;text-align:center;font-size:16px}
+nav button:hover{background:#141b31;color:var(--text)}
+nav button.on{background:#1d2747;color:var(--text);box-shadow:inset 3px 0 0 var(--acc)}
+.spacer{flex:1}
+.status{padding:10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:5px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#46507a;margin-right:7px}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}
+/* Hauptbereich */
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+#upbar{display:none;align-items:center;gap:12px;padding:8px 18px;background:#24472c;border-bottom:1px solid #2f6a3d}
+#upbar span{flex:1}
+.page{display:none;flex:1;flex-direction:column;min-height:0;padding:18px 22px;gap:14px}.page.on{display:flex}
+h1{margin:0;font-size:19px}h2{margin:0 0 4px;font-size:14px}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>input[type=text],.row>input[type=password]{flex:1;min-width:200px}
+input[type=text],input[type=password],input[type=number],select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#0f1527;color:var(--text);outline:none}
+input:focus,select:focus{border-color:var(--acc)}
+input::placeholder{color:#59658f}
+button.b{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;white-space:nowrap}
+button.b:hover{border-color:#41518a}
+button.b.p{background:var(--acc);border-color:var(--acc);color:#251800;font-weight:700}
+button.b.p:hover{background:var(--acc2)}
+button.b:disabled{opacity:.5;cursor:default}
+button.b.sm{padding:5px 10px;font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:12.5px;cursor:pointer;user-select:none}
+.chip input{accent-color:var(--acc);margin:0}
+.chip:has(input:checked){color:var(--text);border-color:#41518a;background:#1b2440}
+/* Ergebnis */
+.out-wrap{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.out-bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#131a30}
+.out-bar b{flex:1;font-size:13px;color:var(--muted);font-weight:600}
+#out{flex:1;margin:0;padding:14px 18px;overflow:auto;min-height:0}
+#out.raw{font:13px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;word-break:break-word}
+#out .empty{color:var(--muted);font-family:"Segoe UI",system-ui,sans-serif;font-size:14px}
+/* strukturierte Ansicht */
+.rtools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.rtools button{padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:#131a30;color:var(--muted);cursor:pointer;font-size:12.5px}
+.rtools button.on{background:#222d52;color:var(--text);border-color:#41518a}
+.meta{color:var(--muted);font-size:12.5px;margin-bottom:12px;line-height:1.6}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.k{background:#121a31;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.k small{color:var(--muted);font-size:11.5px;display:block}
+.k b{font-size:22px;display:block;margin-top:1px}.k i{font-style:normal;color:var(--muted);font-size:11.5px}
+.k.KRITISCH{border-color:#6b2f2f}.k.KRITISCH b{color:var(--bad)}.k.WARNUNG{border-color:#6b5222}.k.WARNUNG b{color:var(--warn)}.k.OK b{color:var(--ok)}
+.verdict{padding:14px 16px;border-radius:10px;border:1px solid var(--line);background:#121a31;margin-bottom:12px;font-size:15px;line-height:1.5}
+.verdict.KRITISCH{background:#2a1618;border-color:#7a3434}.verdict.WARNUNG{background:#2a2113;border-color:#7a5d27}.verdict.OK{background:#14281c;border-color:#2c6a43}
+.verdict .cnt{display:block;margin-top:6px;color:var(--muted);font-size:12.5px}
+.top{padding:12px 16px;border-radius:10px;border:1px solid #6b5222;background:#1d1a12;margin-bottom:12px}
+.top h3{margin:0 0 6px;font-size:13.5px;color:var(--acc)}.top div{padding:3px 0;font-size:13.5px}
+details.sec{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#121a31}
+details.sec>summary{cursor:pointer;padding:9px 14px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px;user-select:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary:before{content:"▸";color:var(--muted);width:12px}
+details.sec[open]>summary:before{content:"▾"}
+details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
+.pill{font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px}
+.pill.KRITISCH{background:#4a2224;color:var(--bad)}.pill.WARNUNG{background:#4a3a1a;color:var(--warn)}.pill.OK{background:#1d3b29;color:var(--ok)}
+.sec .body{padding:2px 14px 12px;border-top:1px solid var(--line)}
+.it{padding:5px 0;font-size:13.5px;display:flex;gap:9px;align-items:baseline;line-height:1.5}
+.it .bd{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;width:76px;text-align:center}
+.it.KRITISCH .bd{background:#4a2224;color:var(--bad)}.it.WARNUNG .bd{background:#4a3a1a;color:var(--warn)}.it.OK .bd{background:#1d3b29;color:var(--ok)}
+.it.tip{color:#a8e6b4}.it.tip:before{content:"➜";color:var(--ok)}
+.it.txt{font:12.5px/1.5 Consolas,"Cascadia Mono",monospace;color:#c7cfe8;white-space:pre-wrap;display:block;padding:1px 0}
+.it span.m{white-space:pre-wrap;flex:1;word-break:break-word}
+.KRITISCH{color:var(--bad);font-weight:700}.WARNUNG{color:var(--warn);font-weight:700}.OK{color:var(--ok)}.H{color:var(--info);font-weight:700;display:inline-block;margin-top:8px}.T{color:#9fe0a8}
+.busy{height:3px;background:linear-gradient(90deg,transparent,var(--acc),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:mv 1s linear infinite;visibility:hidden}
+.busy.on{visibility:visible}@keyframes mv{from{background-position:-40% 0}to{background-position:140% 0}}
+/* Einstellungen */
+.settings{overflow:auto;padding-right:4px;display:flex;flex-direction:column;gap:14px}
+.grid{display:grid;grid-template-columns:150px 1fr;gap:9px 12px;align-items:center;margin-top:12px}
+.grid label{color:var(--muted);font-size:13px}
+.hint{color:var(--muted);font-size:12px;grid-column:2}
+.seg{display:flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;width:max-content;max-width:100%;flex-wrap:wrap}
+.seg button{padding:7px 14px;border:0;background:#0f1527;color:var(--muted);cursor:pointer}
+.seg button.on{background:#222d52;color:var(--text);box-shadow:inset 0 -2px 0 var(--acc)}
+.fs{display:none}.fs.on{display:contents}
+.actions{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.msg{font-size:13px;color:var(--ok)}.msg.err{color:var(--bad)}
+.res{margin-top:10px;padding:9px 12px;background:#0f1527;border:1px solid var(--line);border-radius:8px;font:12.5px/1.5 Consolas,monospace;white-space:pre-wrap;display:none}
+.res.on{display:block}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:#1d2747;color:var(--muted);font-size:11.5px;margin-left:8px;vertical-align:middle}
+.tag.ok{background:#1f3b2b;color:var(--ok)}
+@media(max-width:820px){aside{width:58px}.brand div,nav button span.t,.status span.t{display:none}nav button{justify-content:center}.grid{grid-template-columns:1fr}.hint{grid-column:1}}
+</style></head><body>
+<aside>
+ <div class="brand"><div class="logo">S</div><div><b>Spark Auslesen</b><small id="ver">Version …</small></div></div>
+ <nav>
+  <button id="n-auswerten" class="on" onclick="nav('auswerten')"><span class="i">📊</span><span class="t">Auswerten</span></button>
+  <button id="n-vergleichen" onclick="nav('vergleichen')"><span class="i">⚖️</span><span class="t">Vergleichen</span></button>
+  <button id="n-verlauf" onclick="nav('verlauf')"><span class="i">🕘</span><span class="t">Verlauf</span></button>
+  <button id="n-wissen" onclick="nav('wissen')"><span class="i">📚</span><span class="t">Wissen</span></button>
+  <button id="n-einstellungen" onclick="nav('einstellungen')"><span class="i">⚙️</span><span class="t">Einstellungen</span></button>
+ </nav>
+ <div class="spacer"></div>
+ <div class="status">
+  <div><span class="dot" id="d-server"></span><span class="t" id="t-server">Server: nicht verbunden</span></div>
+  <div><span class="dot" id="d-gh"></span><span class="t" id="t-gh">GitHub: –</span></div>
+ </div>
+</aside>
+<main>
+ <div id="upbar"><span id="upban"></span><button class="b p sm" id="upbtn" onclick="upinst()">Update installieren</button></div>
+ <div class="busy" id="busy"></div>
+
+ <!-- Auswerten -->
+ <section class="page on" id="p-auswerten">
+  <div><h1>Profil auswerten</h1><div class="sub">Spark-Link oder Code einfügen – oder eine gespeicherte Profil-Datei wählen.</div></div>
+  <div class="card">
+   <div class="row">
+    <input type="text" id="in" placeholder="https://spark.lucko.me/… oder Code oder Datei" autofocus>
+    <button class="b" onclick="pick('in')">Datei …</button>
+    <button class="b p" id="go" onclick="run()">Auswerten</button>
+   </div>
+   <div class="chips">
+    <label class="chip"><input type="checkbox" id="ghuse" checked> GitHub-Plugins einbeziehen</label>
+    <label class="chip"><input type="checkbox" id="loguse" checked> Server-Log einbeziehen</label>
+    <label class="chip"><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
+    <label class="chip"><input type="checkbox" id="deo"> Namen entschlüsseln</label>
+   </div>
+  </div>
+  <div class="card">
+   <div class="row"><div style="flex:1"><h2>Live-Server <span class="tag" id="live-tag">nicht eingerichtet</span></h2>
+    <div class="sub" id="live-sub">Lag-Profil direkt am Server aufzeichnen und danach auswerten.</div></div>
+    <button class="b" id="rstart" onclick="rstart()">Lag-Profil starten</button>
+    <button class="b" id="rstop" onclick="rstop()">Abholen &amp; auswerten</button>
+    <button class="b" onclick="viewer()">Spark-Viewer</button>
+    <button class="b" onclick="cur()">Aus Viewer auswerten</button></div>
+  </div>
+  <div class="out-wrap" id="ow-auswerten"></div>
+ </section>
+
+ <!-- Vergleichen -->
+ <section class="page" id="p-vergleichen">
+  <div><h1>Vorher / Nachher vergleichen</h1><div class="sub">Zwei Profile gegenüberstellen, zum Beispiel vor und nach einer Optimierung.</div></div>
+  <div class="card"><div class="grid" style="grid-template-columns:90px 1fr auto;margin-top:0">
+   <label>Vorher</label><input type="text" id="in1" placeholder="Link, Code oder Datei"><button class="b" onclick="pick('in1')">Datei …</button>
+   <label>Nachher</label><input type="text" id="in2" placeholder="Link, Code oder Datei"><button class="b" onclick="pick('in2')">Datei …</button>
+  </div><div class="actions"><button class="b p" onclick="cmp()">Vergleichen</button></div></div>
+  <div class="out-wrap" id="ow-vergleichen"></div>
+ </section>
+
+ <!-- Verlauf -->
+ <section class="page" id="p-verlauf">
+  <div><h1>Verlauf</h1><div class="sub">Alle bisher ausgewerteten Profile mit TPS, MSPT, Heap und größtem Verbraucher.</div></div>
+  <div class="out-wrap" id="ow-verlauf"></div>
+ </section>
+
+ <!-- Wissen -->
+ <section class="page" id="p-wissen">
+  <div><h1>Wissen</h1><div class="sub">Optimierungs-Leitfaden und die komplette Paper-Konfigurations-Dokumentation.</div></div>
+  <div class="card"><div class="row">
+   <button class="b p" onclick="leit()">Optimierungs-Leitfaden</button>
+   <button class="b" onclick="cfgall()">Alle Konfig-Werte des Profils</button>
+   <span style="flex:1"></span>
+   <input type="text" id="dq" placeholder="Konfig-Option suchen, z. B. hopper" style="max-width:260px" onkeydown="if(event.key==='Enter')doku()">
+   <button class="b" onclick="doku()">Suchen</button>
+  </div></div>
+  <div class="out-wrap" id="ow-wissen"></div>
+ </section>
+
+ <!-- Einstellungen -->
+ <section class="page" id="p-einstellungen">
+  <div><h1>Einstellungen</h1><div class="sub">Verbindungen zum Server und zu GitHub. Passwörter und Schlüssel werden verschlüsselt gespeichert und nie angezeigt.</div></div>
+  <div class="settings">
+
+   <div class="card">
+    <h2>Server-Zugang <span class="tag" id="srv-tag">nicht eingerichtet</span></h2>
+    <div class="sub">Wie kommt das Programm an Log und Profiler deines Servers? Eine Methode wählen.</div>
+    <div class="seg" style="margin-top:12px" id="seg-zugang">
+     <button data-v="crafty" onclick="zugang('crafty')">Crafty-Panel</button>
+     <button data-v="ftp" onclick="zugang('ftp')">FTP / SFTP</button>
+     <button data-v="rcon" onclick="zugang('rcon')">RCON</button>
+     <button data-v="lokal" onclick="zugang('lokal')">Lokale Datei</button>
+    </div>
+    <div class="grid">
+     <div class="fs" data-z="crafty">
+      <label>Crafty-Adresse</label><input type="text" id="s_crafty_url" placeholder="https://dein-server:8443">
+      <label>API-Schlüssel</label><input type="password" id="s_crafty_token" placeholder="">
+      <div class="hint">Crafty: Benutzer → API-Schlüssel, Rechte „Logs“ und „Befehle“. Log und Profiler laufen darüber.</div>
+      <label>Server</label><input type="text" id="s_crafty_server" placeholder="nur nötig bei mehreren Servern">
+     </div>
+     <div class="fs" data-z="ftp">
+      <label>Log-Adresse</label><input type="text" id="s_ftp_url" placeholder="sftp://host:22/pfad/logs/latest.log">
+      <div class="hint">ftp://, ftps:// oder sftp:// – auf einem Root-Server meist sftp:// (gleicher Zugang wie SSH).</div>
+      <label>Benutzer</label><input type="text" id="s_ftp_user">
+      <label>Passwort</label><input type="password" id="s_ftp_pass">
+     </div>
+     <div class="fs" data-z="rcon">
+      <label>RCON-Adresse</label><input type="text" id="s_rcon" placeholder="host:25575">
+      <label>RCON-Passwort</label><input type="password" id="s_rcon_pass">
+      <div class="hint">server.properties: enable-rcon=true, rcon.password. Unverschlüsselt – Port per Firewall auf deine IP beschränken.</div>
+      <label>Log-Datei (optional)</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="s_logpfad_r" placeholder="damit der Spark-Link gelesen werden kann"><button class="b" onclick="pickInto('s_logpfad_r')">Datei …</button></div>
+     </div>
+     <div class="fs" data-z="lokal">
+      <label>Log-Datei</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="s_logpfad" placeholder="C:\\Server\\logs\\latest.log"><button class="b" onclick="pickInto('s_logpfad')">Datei …</button></div>
+      <div class="hint">Nur Auswertung des Logs; Profiler-Steuerung am Server ist damit nicht möglich.</div>
+     </div>
+     <label>Profiler: Ticks über</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_ticks" min="0" max="5000" style="max-width:110px"><span class="sub">ms &nbsp;·&nbsp; Dauer</span><input type="number" id="s_minutes" min="1" max="720" style="max-width:110px"><span class="sub">min</span></div>
+     <div class="hint">„Lag-Profil starten“ zeichnet nur Ticks auf, die länger als diese Zeit dauern.</div>
+    </div>
+    <div class="actions"><button class="b p" onclick="saveSection('server')">Speichern</button><button class="b" onclick="testConn()">Verbindung testen</button><span class="msg" id="m-server"></span></div>
+    <div class="res" id="r-server"></div>
+   </div>
+
+   <div class="card">
+    <h2>GitHub – eigene Plugins <span class="tag" id="gh-tag">–</span></h2>
+    <div class="sub">Das Programm prüft deine Repos regelmäßig auf Änderungen und wertet sie mit dem Profil aus.</div>
+    <div class="grid">
+     <label>Konten</label><input type="text" id="s_gh_owners" placeholder="Fabim13, MeineOrganisation">
+     <label>Token</label><input type="password" id="s_gh_token">
+     <div class="hint">Nur nötig für private Repos: Fine-grained Token, „Contents: Read-only“ auf deine Plugin-Repos.</div>
+     <label>Zuordnung</label><input type="text" id="s_gh_map" placeholder="optional: PluginName=Repo, Anderes=Besitzer/Repo">
+     <label>Prüfintervall</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_gh_hours" min="1" max="168" style="max-width:110px"><span class="sub">Stunden (solange die App läuft)</span></div>
+    </div>
+    <div class="actions"><button class="b p" onclick="saveSection('github')">Speichern</button><button class="b" onclick="ghcheck()">Jetzt prüfen</button><span class="msg" id="m-github"></span></div>
+   </div>
+
+   <div class="card">
+    <h2>Programm</h2>
+    <div class="grid">
+     <label>Version</label><div id="s_version">–</div>
+     <label>Updates</label><div class="row" style="flex-wrap:nowrap"><span id="s_update" style="flex:1">–</span><button class="b sm" onclick="upcheck()">Jetzt suchen</button></div>
+     <label>Datenordner</label><div id="s_dir" class="sub" style="word-break:break-all">–</div>
+    </div>
+   </div>
+  </div>
+ </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let view='auswerten',zug='';
+const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
+const EMPTY='<span class="empty">Noch keine Auswertung. Oben einen Spark-Link einfügen und auf „Auswerten“ klicken.<br>Tipp: Im Spark-Viewer ein Profil öffnen und „Aus Viewer auswerten“ wählen.</span>';
+const BAR='<div class="out-bar"><b id="outtitle">Ergebnis</b><button class="b sm" onclick="save()">HTML speichern</button><button class="b sm" onclick="saveMd()">Markdown</button><button class="b sm" onclick="copyOut()">Kopieren</button></div><div id="out" class="raw"></div>';
+let lastRun=null,rawMode=false,onlyProblems=false;
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function nav(v){
+  view=v;
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='p-'+v));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));
+  if(v==='einstellungen'){loadSettings();return}
+  $('ow-'+v).innerHTML=BAR;
+  if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
+  if(v==='verlauf')hist();
+}
+function emptyOut(){const o=$('out');o.className='raw';o.innerHTML=EMPTY}
+function showRaw(lines,title){
+  const o=$('out');if(!o)return;o.className='raw';
+  o.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\n');o.scrollTop=0;
+  if(title&&$('outtitle'))$('outtitle').textContent=title;
+}
+function show(lines,title){showRaw(lines,title)}
+function showResult(lines,d,title){
+  if(title&&$('outtitle'))$('outtitle').textContent=title;
+  if(d&&d.sections&&d.sections.length&&!rawMode)renderStruct(d,lines,title);else showRaw(lines,title);
+  if(view==='auswerten')lastRun={lines,d,title};
+}
+function setAll(open){document.querySelectorAll('#out details.sec').forEach(x=>x.open=open)}
+function renderStruct(d,lines,title){
+  const o=$('out');o.className='rep';o.innerHTML='';
+  const tb=el('div','rtools');
+  const mk=(t,f,on)=>{const b=el('button',on?'on':'',t);b.onclick=f;tb.appendChild(b)};
+  mk('Nur Probleme',()=>{onlyProblems=!onlyProblems;renderStruct(d,lines,title)},onlyProblems);
+  mk('Alles aufklappen',()=>setAll(true));mk('Alles zuklappen',()=>setAll(false));
+  mk('Rohtext',()=>{rawMode=true;showResult(lines,d,title)});
+  o.appendChild(tb);
+  if(d.head&&d.head.length)o.appendChild(el('div','meta',d.head.join('\n')));o.lastChild.style&&(o.lastChild.style.whiteSpace='pre-wrap');
+  if(d.kpis&&d.kpis.length){const g=el('div','kpis');d.kpis.forEach(k=>{const t=el('div','k '+k.lvl);t.appendChild(el('small',null,k.label));t.appendChild(el('b',null,k.value));if(k.sub)t.appendChild(el('i',null,k.sub));g.appendChild(t)});o.appendChild(g)}
+  let nk=0,nw=0,no=0;d.sections.forEach(s=>s.items.forEach(i=>{if(i[0]==='KRITISCH')nk++;else if(i[0]==='WARNUNG')nw++;else if(i[0]==='OK')no++}));
+  d.sections.forEach(sec=>{
+    const t=sec.title;
+    if(t==='Gesamturteil'){
+      const first=sec.items[0]||['TEXT',''];const v=el('div','verdict '+(first[0]==='TEXT'?'':first[0]));
+      v.appendChild(el('span',first[0],first[0]==='TEXT'?'':'['+first[0]+'] '));v.appendChild(document.createTextNode(first[1]));
+      v.appendChild(el('span','cnt',nk+' kritisch · '+nw+' Warnungen · '+no+' in Ordnung'));o.appendChild(v);return}
+    if(t.startsWith('Top-Massnahmen')){
+      const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));
+      sec.items.forEach(i=>c.appendChild(el('div',null,i[1])));o.appendChild(c);return}
+    const kr=sec.items.filter(i=>i[0]==='KRITISCH').length,wa=sec.items.filter(i=>i[0]==='WARNUNG').length,ok=sec.items.filter(i=>i[0]==='OK').length;
+    const always=t.startsWith('Empfehlungen');
+    if(onlyProblems&&!kr&&!wa&&!always)return;
+    const dt=el('details','sec');dt.open=kr>0||wa>0||always;
+    const sm=el('summary');sm.appendChild(el('span',null,t));const n=el('span','n');
+    if(kr)n.appendChild(el('span','pill KRITISCH',kr+' kritisch'));if(wa)n.appendChild(el('span','pill WARNUNG',wa+' Warnung'+(wa>1?'en':'')));
+    if(!kr&&!wa&&ok)n.appendChild(el('span','pill OK',ok+' OK'));sm.appendChild(n);dt.appendChild(sm);
+    const body=el('div','body');
+    sec.items.forEach(i=>{
+      const k=i[0];
+      if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r)}
+      else if(k==='TIP'){const r=el('div','it tip');r.appendChild(el('span','m',i[1]));body.appendChild(r)}
+      else body.appendChild(el('div','it txt',i[1]));
+    });
+    dt.appendChild(body);o.appendChild(dt);
+  });
+  o.scrollTop=0;
+}
+async function wrap(p,title,struct){
+  document.querySelectorAll('button.b').forEach(b=>b.disabled=true);$('busy').classList.add('on');
+  if($('out')){$('out').className='raw';$('out').innerHTML='<span class="empty">Lade und werte aus …</span>'}
+  try{
+    const lines=await p;let d=null;
+    if(struct){try{d=await pywebview.api.last_structured()}catch(e){}}
+    showResult(lines,d,title);
+  }catch(e){showRaw([['KRITISCH','Fehler: '+e]])}
+  finally{document.querySelectorAll('button.b').forEach(b=>b.disabled=false);$('busy').classList.remove('on')}
+}
+function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,opts()),'Auswertung',true)}
+function cur(){wrap(pywebview.api.analyze_viewer(opts()),'Auswertung (Viewer)',true)}
+function cmp(){const a=$('in1').value.trim(),b=$('in2').value.trim();if(a&&b)wrap(pywebview.api.compare(a,b,opts()),'Vergleich',true);else show([['WARNUNG','Bitte beide Felder (vorher und nachher) füllen.']])}
+function cfgall(){wrap(pywebview.api.config_all(),'Alle Konfig-Werte')}
+function leit(){wrap(pywebview.api.leitfaden(),'Optimierungs-Leitfaden')}
+function doku(){wrap(pywebview.api.config_doku($('dq').value.trim()),'Paper-Konfig-Doku')}
+function hist(){wrap(pywebview.api.history(),'Verlauf')}
+function rstart(){wrap(pywebview.api.rcon_start(),'Lag-Profil')}
+function rstop(){wrap(pywebview.api.rcon_stop(opts()),'Lag-Profil – Auswertung',true)}
+function ghcheck(){nav('wissen');wrap(pywebview.api.gh_check(),'GitHub-Prüfung')}
+function lastText(){const o=$('out');return o.className==='raw'?o.innerText:(lastRun&&lastRun.lines?lastRun.lines.map(l=>l[1]).join('\n'):o.innerText)}
+async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)show([['OK',r]])}
+async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
+function copyOut(){const t=lastText();const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
+async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
+async function pickInto(id){const p=await pywebview.api.pick_file();if(p)$(id).value=p}
+function viewer(){pywebview.api.open_viewer($('in').value.trim())}
+$('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+/* ---- Programm-Update */
+function upinst(){wrap(pywebview.api.update_install(),'Update')}
+async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('s_update').textContent=u.text}catch(e){}}
+async function upcheck(){$('s_update').textContent='Suche …';try{await pywebview.api.update_refresh()}catch(e){}upload()}
+/* ---- Einstellungen */
+function zugang(z){zug=z;document.querySelectorAll('#seg-zugang button').forEach(b=>b.classList.toggle('on',b.dataset.v===z));
+  document.querySelectorAll('.fs').forEach(f=>f.classList.toggle('on',f.dataset.z===z))}
+function setMsg(id,t,err){const m=$(id);m.textContent=t;m.className='msg'+(err?' err':'');setTimeout(()=>{if(m.textContent===t)m.textContent=''},6000)}
+async function loadSettings(){
+  const s=await pywebview.api.settings_get();
+  zugang(s.zugang||'crafty');
+  $('s_crafty_url').value=s.crafty_url;$('s_crafty_server').value=s.crafty_server;
+  $('s_crafty_token').placeholder=s.crafty_gesetzt?'gespeichert – zum Ändern neu eingeben':'API-Schlüssel';
+  $('s_ftp_url').value=s.log_url;$('s_ftp_user').value=s.log_user;$('s_ftp_pass').placeholder=s.log_pass_gesetzt?'gespeichert – zum Ändern neu eingeben':'Passwort';
+  $('s_rcon').value=s.rcon;$('s_rcon_pass').placeholder=s.rcon_gesetzt?'gespeichert – zum Ändern neu eingeben':'RCON-Passwort';
+  $('s_logpfad').value=s.logpfad;$('s_logpfad_r').value=s.logpfad;
+  $('s_ticks').value=s.ticks_over;$('s_minutes').value=s.profil_minuten;
+  $('s_gh_owners').value=s.owners;$('s_gh_map').value=s.zuordnung;$('s_gh_hours').value=s.interval_h;
+  $('s_gh_token').placeholder=s.token_gesetzt?'gespeichert – zum Ändern neu eingeben':'GitHub-Token (optional)';
+  $('s_version').textContent=s.version;$('s_dir').textContent=s.datenordner;
+  $('srv-tag').textContent=s.server_status;$('srv-tag').className='tag'+(s.server_ok?' ok':'');
+  $('gh-tag').textContent=s.gh_status;$('gh-tag').className='tag'+(s.gh_ok?' ok':'');
+  upload();
+}
+function collect(section){
+  if(section==='github')return{owners:$('s_gh_owners').value,token:$('s_gh_token').value,zuordnung:$('s_gh_map').value,interval_h:$('s_gh_hours').value};
+  return{zugang:zug,crafty_url:$('s_crafty_url').value,crafty_token:$('s_crafty_token').value,crafty_server:$('s_crafty_server').value,
+    log_url:$('s_ftp_url').value,log_user:$('s_ftp_user').value,log_pass:$('s_ftp_pass').value,
+    rcon:$('s_rcon').value,rcon_pass:$('s_rcon_pass').value,logpfad:zug==='rcon'?$('s_logpfad_r').value:$('s_logpfad').value,
+    ticks_over:$('s_ticks').value,profil_minuten:$('s_minutes').value}
+}
+async function saveSection(section){
+  const r=await pywebview.api.settings_save(section,collect(section));
+  setMsg('m-'+section,r.msg,!r.ok);
+  ['s_crafty_token','s_ftp_pass','s_rcon_pass','s_gh_token'].forEach(i=>$(i).value='');
+  if(r.ok){await loadSettings();refreshStatus()}
+}
+async function testConn(){
+  await saveSection('server');
+  const r=$('r-server');r.className='res on';r.textContent='Teste …';
+  const lines=await pywebview.api.settings_test(zug);
+  r.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\n');
+}
+async function refreshStatus(){
+  try{const s=await pywebview.api.settings_get();
+   $('ver').textContent='Version '+s.version;
+   $('d-server').className='dot'+(s.server_ok?' ok':'');$('t-server').textContent='Server: '+s.server_status;
+   $('d-gh').className='dot'+(s.gh_ok?' ok':(s.token_gesetzt||s.gh_stand?' warn':''));$('t-gh').textContent='GitHub: '+s.gh_status;
+   $('live-tag').textContent=s.server_ok?'bereit':'nicht eingerichtet';$('live-tag').className='tag'+(s.server_ok?' ok':'');
+   $('live-sub').textContent=s.live_hint;
+  }catch(e){}
+}
+window.addEventListener('pywebviewready',()=>{refreshStatus();upload();setInterval(refreshStatus,60000);setInterval(upload,300000)});
+document.addEventListener('DOMContentLoaded',()=>nav('auswerten'));
+</script></body></html>"""

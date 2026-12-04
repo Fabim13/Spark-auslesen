@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Windows-App: Auswertung + eingebetteter Spark-Viewer (Edge WebView2 via pywebview)."""
 import html
+import os
 import re
 import sys
 import threading
@@ -13,99 +14,7 @@ import spark_config
 
 VIEWER_URL = "https://spark.lucko.me/"
 
-PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8"><style>
-body{margin:0;font:14px Segoe UI,sans-serif;background:#181e30;color:#e6e9f2;display:flex;flex-direction:column;height:100vh}
-.bar{display:flex;gap:6px;padding:8px 10px;background:#232b45;flex-wrap:wrap;align-items:center}
-.bar+.bar{background:#1d243b;padding-top:4px}
-input[type=text]{flex:1;min-width:240px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff}
-button{padding:7px 12px;border:0;border-radius:6px;background:#f5b324;color:#222;font-weight:600;cursor:pointer}
-button.s{background:#3b4670;color:#fff}button:disabled{opacity:.5}label{font-size:13px;color:#b9c1dc}
-pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;white-space:pre-wrap}
-.KRITISCH{color:#ff6b5b;font-weight:700}.WARNUNG{color:#ffb84d;font-weight:700}.OK{color:#5fd38d}.H{color:#6cb6ff;font-weight:700}.T{color:#9fe0a8}
-</style></head><body>
-<div class="bar" id="upbar" style="display:none;background:#2f5d2f"><span id="upban"></span>
-<button id="upbtn" onclick="upinst()">Update installieren</button></div>
-<div class="bar">
-<input type="text" id="in" placeholder="Spark-Link oder Code einfügen …" autofocus>
-<button id="go" onclick="run()">Auswerten</button>
-<button class="s" onclick="pick('in')">Datei öffnen…</button>
-<button class="s" onclick="viewer()">Spark-Viewer öffnen</button>
-<button class="s" onclick="cur()">Seite aus Viewer auswerten</button>
-</div>
-<div class="bar">
-<input type="text" id="in2" placeholder="Zweites Profil (nachher) zum Vergleichen …">
-<button class="s" onclick="pick('in2')">…</button>
-<button class="s" onclick="cmp()">Vergleichen</button>
-<button class="s" onclick="hist()">Verlauf</button>
-<button class="s" onclick="cfgall()">Alle Konfig-Infos</button>
-<button class="s" onclick="leit()">Optimierungs-Leitfaden</button>
-<button class="s" onclick="doku()">Paper-Config-Doku (Suchwort im 1. Feld)</button>
-<button class="s" id="save" onclick="save()">Bericht speichern (HTML)</button>
-<button class="s" onclick="saveMd()">Als Markdown</button>
-<button class="s" onclick="copyOut()">Text kopieren</button>
-<label><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
-<label><input type="checkbox" id="deo"> Namen entschlüsseln</label>
-</div>
-<div class="bar">
-<span id="ghban" style="color:#b9c1dc;font-size:13px">GitHub: –</span>
-<input type="text" id="ghown" placeholder="GitHub-Konten (z. B. Fabim13, Org)" style="max-width:260px">
-<input type="text" id="ghmap" placeholder="Zuordnung (optional): Plugin=Repo, …" style="max-width:260px">
-<input type="password" id="ghtok" placeholder="Token (nur Lesezugriff, für private Repos)" style="flex:1;min-width:200px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
-<button class="s" onclick="ghsave()">Speichern</button>
-<button class="s" id="ghchk" onclick="ghcheck()">Meine Plugins (GitHub) prüfen</button>
-<label><input type="checkbox" id="ghuse" checked> in Auswertung einbeziehen</label>
-</div>
-<div class="bar">
-<input type="text" id="cru" placeholder="Crafty-Panel: https://host:8443" style="max-width:240px">
-<input type="password" id="crt" placeholder="Crafty-API-Schlüssel" style="flex:1;min-width:150px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
-<input type="text" id="crs" placeholder="Server (nur bei mehreren)" style="max-width:170px">
-<button class="s" onclick="crsave()">Crafty speichern</button>
-<button class="s" onclick="crtest()">Verbindung testen</button>
-</div>
-<div class="bar">
-<input type="text" id="logp" placeholder="Log: Datei oder ftp(s)://host/logs/latest.log" style="max-width:320px">
-<button class="s" onclick="pickLog()">…</button>
-<input type="text" id="ftpu" placeholder="FTP-Benutzer" style="max-width:120px">
-<input type="password" id="ftpw" placeholder="FTP-Passwort" style="max-width:130px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
-<input type="text" id="rcon" placeholder="RCON Host:Port (z. B. 192.168.1.5:25575)" style="max-width:260px">
-<input type="password" id="rpw" placeholder="RCON-Passwort" style="flex:1;min-width:140px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
-<button class="s" onclick="srvsave()">Server speichern</button>
-<button class="s" id="rstart" onclick="rstart()">Lag-Profil starten</button>
-<button class="s" id="rstop" onclick="rstop()">Profil abholen &amp; auswerten</button>
-<label><input type="checkbox" id="loguse" checked> Log einbeziehen</label>
-</div><pre id="out">Link oder Code einfügen und „Auswerten“ klicken – oder im Spark-Viewer
-ein Profil öffnen und „Seite aus Viewer auswerten“ wählen.</pre>
-<script>
-const $=id=>document.getElementById(id),out=$('out'),go=$('go');
-$('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
-const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
-function show(lines){out.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\\n');out.scrollTop=0}
-async function wrap(p){go.disabled=true;out.textContent='Lade und werte aus …';try{show(await p)}finally{go.disabled=false}}
-function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,opts()))}
-function cur(){wrap(pywebview.api.analyze_viewer(opts()))}
-function cmp(){const a=$('in').value.trim(),b=$('in2').value.trim();if(a&&b)wrap(pywebview.api.compare(a,b,opts()));else show([['WARNUNG','Bitte beide Felder (vorher und nachher) füllen.']])}
-function cfgall(){wrap(pywebview.api.config_all())}
-function leit(){wrap(pywebview.api.leitfaden())}
-function doku(){wrap(pywebview.api.config_doku($('in').value.trim()))}
-function hist(){wrap(pywebview.api.history())}
-async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)show([['OK',r]])}
-function copyOut(){const t=out.innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
-async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
-async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
-async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('logp').value=g.logpfad;$('cru').value=g.crafty_url;$('crs').value=g.crafty_server;$('crt').placeholder=g.crafty_gesetzt?'Crafty-API-Schlüssel gespeichert':'Crafty-API-Schlüssel';$('ftpu').value=g.log_user;$('ftpw').placeholder=g.log_pass_gesetzt?'FTP-Passwort gespeichert':'FTP-Passwort';$('rcon').value=g.rcon;$('rpw').placeholder=g.rcon_gesetzt?'RCON-Passwort gespeichert':'RCON-Passwort';$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
-async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value,$('ghmap').value);$('ghtok').value='';show([['OK',r]]);ghload()}
-function ghcheck(){wrap(pywebview.api.gh_check())}
-window.addEventListener('pywebviewready',()=>{ghload();upload();setInterval(ghload,60000);setInterval(upload,300000)});
-async function pickLog(){const p=await pywebview.api.pick_file();if(p)$('logp').value=p}
-async function srvsave(){const r=await pywebview.api.srv_save($('logp').value,$('rcon').value,$('rpw').value,$('ftpu').value,$('ftpw').value);$('rpw').value='';$('ftpw').value='';show([['OK',r]]);ghload()}
-function rstart(){wrap(pywebview.api.rcon_start())}
-function rstop(){wrap(pywebview.api.rcon_stop(opts()))}
-async function crsave(){const r=await pywebview.api.crafty_save($('cru').value,$('crt').value,$('crs').value);$('crt').value='';show([['OK',r]]);ghload()}
-function crtest(){wrap(pywebview.api.crafty_test())}
-function upinst(){wrap(pywebview.api.update_install())}
-async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('upbtn').style.display=u.neu?'':'none'}catch(e){}}
-function viewer(){pywebview.api.open_viewer($('in').value.trim())}
-</script></body></html>"""
+from spark_ui import PAGE  # noqa: E402
 
 
 def classify(text):
@@ -177,6 +86,132 @@ class Api:
             return classify(f"[KRITISCH] Update fehlgeschlagen: {e}")
         threading.Timer(1.5, lambda: self._main and self._main.destroy()).start()
         return classify(f"[OK] Version {info['neueste']} wird installiert - das Programm startet danach neu.")
+
+    # ---- Einstellungsseite
+    def settings_get(self):
+        import spark_crafty
+        import spark_github
+        import spark_update
+        c = spark_github.load_settings()
+        st = spark_github.load_state()
+        z = c.get("zugang", "")
+        if not z:       # automatische Auswahl wie bisher: Crafty > RCON > FTP > Datei
+            z = "crafty" if spark_crafty.use_crafty(c) else "rcon" if c.get("rcon_pass") else "ftp" if c.get("log_url") else "lokal" if c.get("logpfad") else ""
+        conf = {"crafty": spark_crafty.use_crafty(dict(c, zugang="")) , "ftp": bool(c.get("log_url")), "rcon": bool(c.get("rcon_pass")),
+                "lokal": bool(c.get("logpfad"))}.get(z, False)
+        names = {"crafty": "Crafty", "ftp": "FTP/SFTP (nur Log)", "rcon": "RCON", "lokal": "Log-Datei (nur Log)"}
+        if conf:
+            hint = "Profiler starten und abholen über " + names[z] + "." if z in ("crafty", "rcon") else \
+                "Diese Methode liest nur das Log – für Profiler-Steuerung Crafty oder RCON einrichten (Einstellungen)."
+        else:
+            hint = "Noch kein Server-Zugang – unter Einstellungen einrichten, dann geht es hier mit einem Klick."
+        gh_ok = bool(st.get("stand")) and not self._gh_err
+        gh_status = (f"geprüft {st['stand']}" + (f", {st['unread']} neu" if st.get("unread") else "")) if st.get("stand") else "noch nicht geprüft"
+        if self._gh_err:
+            gh_status = "Fehler – siehe Einstellungen"
+        return {"zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
+                "crafty_gesetzt": bool(c.get("crafty_token") or c.get("crafty_user")),
+                "log_url": c.get("log_url", ""), "log_user": c.get("log_user", ""), "log_pass_gesetzt": bool(c.get("log_pass")),
+                "rcon": f"{c['rcon_host']}:{c['rcon_port']}" if c.get("rcon_pass") or c.get("rcon_host") != "127.0.0.1" else "",
+                "rcon_gesetzt": bool(c.get("rcon_pass")), "logpfad": c.get("logpfad", ""),
+                "ticks_over": c.get("ticks_over"), "profil_minuten": c.get("profil_minuten"),
+                "owners": ", ".join(c["owners"]), "zuordnung": c.get("zuordnung", ""), "interval_h": c.get("interval_h"),
+                "token_gesetzt": bool(c.get("token")), "gh_stand": st.get("stand"), "gh_status": gh_status, "gh_ok": gh_ok,
+                "version": spark_update.current_version(), "datenordner": spark_github.data_dir(),
+                "server_status": names.get(z, "nicht eingerichtet") if conf else "nicht eingerichtet",
+                "server_ok": conf and z in ("crafty", "rcon"), "live_hint": hint,
+                "update_text": spark_update.status_text(self._upd) if getattr(self, "_upd", None) else ""}
+
+    def settings_save(self, section, v):
+        import spark_github
+        v = v or {}
+        try:
+            if section == "github":
+                hours = float(v.get("interval_h") or 6)
+                if not 1 <= hours <= 168:
+                    return {"ok": False, "msg": "Prüfintervall: 1 bis 168 Stunden."}
+                owners = [x for x in re.split(r"[,; ]+", v.get("owners") or "") if x]
+                spark_github.save_settings(owners=owners or None, zuordnung=(v.get("zuordnung") or "").strip(), interval_h=hours,
+                                           token=v["token"].strip() if v.get("token", "").strip() else None)
+                return {"ok": True, "msg": "GitHub gespeichert."}
+            # Server-Zugang
+            z = v.get("zugang") or ""
+            if z not in ("crafty", "ftp", "rcon", "lokal"):
+                return {"ok": False, "msg": "Bitte eine Zugangs-Methode wählen."}
+            ticks, mins = int(v.get("ticks_over") or 100), int(v.get("profil_minuten") or 30)
+            if not (0 <= ticks <= 5000 and 1 <= mins <= 720):
+                return {"ok": False, "msg": "Profiler: Ticks 0–5000 ms, Dauer 1–720 min."}
+            old = spark_github.load_settings()
+            kw = {"zugang": z, "ticks_over": ticks, "profil_minuten": mins}
+            if z == "crafty":
+                url = (v.get("crafty_url") or "").strip()
+                if not url:
+                    return {"ok": False, "msg": "Bitte die Crafty-Adresse eintragen."}
+                kw.update(crafty_url=url, crafty_server=(v.get("crafty_server") or "").strip(),
+                          crafty_fp="" if url != old.get("crafty_url") else None)
+                if (v.get("crafty_token") or "").strip():
+                    kw["crafty_token"] = v["crafty_token"].strip()
+                elif not (old.get("crafty_token") or old.get("crafty_user")):
+                    return {"ok": False, "msg": "Bitte den Crafty-API-Schlüssel eintragen."}
+            elif z == "ftp":
+                url = (v.get("log_url") or "").strip()
+                if not re.match(r"(?i)^(ftp|ftps|sftp)://[^/]+/.+", url):
+                    return {"ok": False, "msg": "Adresse muss wie sftp://host/pfad/logs/latest.log aussehen."}
+                kw.update(log_url=url, log_user=(v.get("log_user") or "").strip())
+                if (v.get("log_pass") or "").strip():
+                    kw["log_pass"] = v["log_pass"].strip()
+            elif z == "rcon":
+                host, _, pt = (v.get("rcon") or "").strip().partition(":")
+                if not host:
+                    return {"ok": False, "msg": "Bitte RCON-Adresse eintragen (host:25575)."}
+                kw.update(rcon_host=host, rcon_port=int(pt) if pt.isdigit() else 25575, logpfad=(v.get("logpfad") or "").strip().strip('"'))
+                if (v.get("rcon_pass") or "").strip():
+                    kw["rcon_pass"] = v["rcon_pass"].strip()
+                elif not old.get("rcon_pass"):
+                    return {"ok": False, "msg": "Bitte das RCON-Passwort eintragen."}
+            else:
+                lp = (v.get("logpfad") or "").strip().strip('"')
+                if not lp:
+                    return {"ok": False, "msg": "Bitte den Pfad zur Log-Datei eintragen."}
+                kw["logpfad"] = lp
+            spark_github.save_settings(**kw)
+            return {"ok": True, "msg": "Gespeichert."}
+        except ValueError:
+            return {"ok": False, "msg": "Bitte gültige Zahlen eintragen."}
+
+    def settings_test(self, z):
+        """Verbindung der gewaehlten Methode pruefen -> klassifizierte Zeilen."""
+        import spark_crafty
+        import spark_github
+        import spark_rcon
+        import spark_remote
+        c = spark_github.load_settings()
+        try:
+            if z == "crafty":
+                if not spark_crafty.use_crafty(c):
+                    return classify("[WARNUNG] Crafty ist noch nicht eingerichtet.")
+                cl = spark_crafty.from_settings(c)
+                lines = ["[OK] " + x for x in spark_crafty.test_connection(cl)]
+                return classify("\n".join(lines + (["[WARNUNG] " + cl.warning] if cl.warning else [])))
+            if z == "ftp":
+                rl = spark_remote.RemoteLog(c["log_url"], c.get("log_user", ""), c.get("log_pass", "")) if c.get("log_url") else None
+                if not rl:
+                    return classify("[WARNUNG] Noch keine Log-Adresse gespeichert.")
+                n = rl.size()
+                return classify(f"[OK] Verbunden, Log gefunden ({n:,} Bytes).".replace(",", ".") + ("\n[WARNUNG] " + rl.warning if rl.warning else ""))
+            if z == "rcon":
+                with spark_rcon.Rcon(c["rcon_host"], c["rcon_port"], c["rcon_pass"]) as rc:
+                    rc.command("list")
+                extra = ""
+                if c.get("logpfad"):
+                    extra = "\n[OK] Log-Datei gefunden." if os.path.isfile(c["logpfad"]) else "\n[WARNUNG] Log-Datei nicht gefunden: " + c["logpfad"]
+                return classify("[OK] RCON-Anmeldung erfolgreich." + extra)
+            lp = c.get("logpfad", "")
+            return classify("[OK] Log-Datei gefunden." if lp and os.path.isfile(lp) else "[KRITISCH] Log-Datei nicht gefunden: " + (lp or "(leer)"))
+        except RuntimeError as e:
+            return classify(f"[KRITISCH] {e}")
+        except Exception as e:
+            return classify(f"[KRITISCH] Fehler: {e!r}")
 
     def gh_background(self):
         """Startet die regelmaessige Pruefung (Intervall aus den Einstellungen, Standard 6 h)."""
@@ -309,6 +344,7 @@ class Api:
             return classify(f"[KRITISCH] GitHub-Prüfung fehlgeschlagen: {e!r}")
 
     def _analyze(self, arg, opts=None):
+        self._last = None
         try:
             data, ctype = sa.load(arg)
             res = sa.analyse_data(data, ctype, self._with_log(opts))
@@ -324,6 +360,34 @@ class Api:
             return classify(f"[KRITISCH] {e}")
         except Exception as e:
             return classify(f"[KRITISCH] Fehler beim Auswerten: {e!r}")
+
+    def last_structured(self):
+        """Letztes Ergebnis als Struktur fuer die uebersichtliche Ansicht (Kennzahlen, Abschnitte mit Stufen)."""
+        r = self._last
+        if not r or "report" not in r:
+            return None
+        secs = []
+        for title, items in r["report"].sections:
+            if not items:
+                continue
+            lv = sorted([i for i in items if i[0] in sa.LEVELS], key=lambda x: sa.LEVELS[x[0]])
+            rest = [i for i in items if i[0] not in sa.LEVELS]
+            ordered = rest + lv if title.startswith(("Zeitreihen", "Speicherbereiche", "Weitere Threads")) else lv + rest
+            secs.append({"title": title, "items": [[k, t] for k, t in ordered]})
+        m = r.get("metrics") or {}
+        kp = []
+
+        def add(label, val, fmt, sub, bad, warn, hi=True):
+            if val is None:
+                return
+            lvl = "KRITISCH" if (val >= bad if hi else val <= bad) else "WARNUNG" if (val >= warn if hi else val <= warn) else "OK"
+            kp.append({"label": label, "value": fmt.format(val), "sub": sub, "lvl": lvl})
+        add("TPS", m.get("tps"), "{:.1f}", "Ziel 20", 15, 19, hi=False)
+        add("MSPT (Median)", m.get("mspt_median"), "{:.1f} ms", "Limit 50 ms", 50, 35)
+        add("Tick-Auslastung", m.get("auslastung"), "{:.0f} %", "Hauptthread", 95, 70)
+        add("Heap", m.get("heap_pct"), "{:.0f} %", "Speicher belegt", 90, 80)
+        add("GC-Anteil", m.get("gc_share"), "{:.1f} %", "Zeit in Garbage Collection", 10, 5)
+        return {"head": r.get("head") or [], "sections": secs, "kpis": kp, "typ": r.get("typ")}
 
     def analyze(self, arg, opts=None):
         return self._analyze(arg.strip().strip('"'), opts)
@@ -446,44 +510,71 @@ def selftest(path, report):
             log("loaded-Event: %r" % api._main.events.loaded.wait(90))
             time.sleep(1)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
-            res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
-            res["github_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("ghown", "ghtok", "ghchk", "ghuse", "ghban", "ghmap", "logp", "rcon", "rpw", "rstart", "rstop", "loguse", "cru", "crt", "crs"))
-            gs = api.gh_settings()
-            res["github_einstellungen_ok"] = "Fabim13" in gs["owners"] and "GitHub" in gs["banner"]
+            ids = ("in", "in1", "in2", "go", "out", "upd", "deo", "ghuse", "loguse", "upbar", "upban", "upbtn", "rstart", "rstop", "dq",
+                   "s_crafty_url", "s_crafty_token", "s_crafty_server", "s_ftp_url", "s_ftp_user", "s_ftp_pass", "s_rcon", "s_rcon_pass",
+                   "s_logpfad", "s_ticks", "s_minutes", "s_gh_owners", "s_gh_token", "s_gh_map", "s_gh_hours", "s_version", "s_update")
+            res["bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ids)
+            res["funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in (
+                "run", "cmp", "hist", "nav", "saveSection", "testConn", "loadSettings", "upinst", "rstart", "rstop", "cfgall", "leit", "doku",
+                "copyOut", "saveMd", "save", "ghcheck", "pickInto", "zugang", "upcheck"))
             import spark_github as _g
-            _g.save_settings(token="selftest-token-123", zuordnung="A=B")
-            raw_set = open(os.path.join(_g.data_dir(), "einstellungen.json"), encoding="utf-8").read()
-            res["token_verschluesselt_ok"] = _g.load_settings()["token"] == "selftest-token-123" and \
-                ("selftest-token-123" not in raw_set if os.name == "nt" else True) and api.gh_settings()["zuordnung"] == "A=B"
-            _g.save_settings(token="", zuordnung="")
             import tempfile as _tf
+            # Navigation: jede Seite wird sichtbar, die anderen verschwinden
+            seiten = {}
+            for v in ("auswerten", "vergleichen", "verlauf", "wissen", "einstellungen"):
+                js("nav('%s')" % v)
+                time.sleep(0.4)
+                seiten[v] = js("document.querySelectorAll('.page.on').length") == 1 and js("document.getElementById('p-%s').classList.contains('on')" % v)
+            res["navigation_ok"] = all(seiten.values())
+            res["navigation_details"] = seiten
+            # Einstellungsseite: Felder fuellen, speichern, Werte kommen zurueck, Geheimnisse nie im Klartext in der Datei
+            js("nav('einstellungen')")
+            time.sleep(0.6)
             lgp = os.path.join(_tf.gettempdir(), "selftest_latest.log")
             with open(lgp, "w", encoding="utf-8") as fh:
-                fh.write("[21:14:03] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 3052ms or 61 ticks behind\\n")
-            api.srv_save(lgp, "127.0.0.1:1", "pw")
-            gset = api.gh_settings()
+                fh.write("[21:14:03] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 3052ms or 61 ticks behind\n")
+            js("zugang('lokal');document.getElementById('s_logpfad').value=%s;document.getElementById('s_ticks').value=150;"
+               "document.getElementById('s_minutes').value=20;saveSection('server')" % json.dumps(lgp))
+            time.sleep(1.5)
+            sg = api.settings_get()
+            res["einstellungen_server_ok"] = sg["logpfad"] == lgp and sg["zugang"] == "lokal" and sg["ticks_over"] == 150 and sg["profil_minuten"] == 20 and sg["server_status"].startswith("Log-Datei")
+            js("document.getElementById('s_gh_owners').value='Fabim13, TestOrg';document.getElementById('s_gh_token').value='selftest-token-123';"
+               "document.getElementById('s_gh_map').value='A=B';document.getElementById('s_gh_hours').value=3;saveSection('github')")
+            time.sleep(1.5)
+            sg = api.settings_get()
+            raw_set = open(os.path.join(_g.data_dir(), "einstellungen.json"), encoding="utf-8").read()
+            res["einstellungen_github_ok"] = sg["owners"] == "Fabim13, TestOrg" and sg["token_gesetzt"] and sg["zuordnung"] == "A=B" and sg["interval_h"] == 3 \
+                and js("document.getElementById('s_gh_token').value") == "" and _g.load_settings()["token"] == "selftest-token-123"
+            res["token_verschluesselt_ok"] = "selftest-token-123" not in raw_set if os.name == "nt" else True
+            res["einstellungen_validierung_ok"] = (not api.settings_save("github", {"interval_h": 999})["ok"]) and \
+                (not api.settings_save("server", {"zugang": "ftp", "log_url": "kaputt"})["ok"]) and (not api.settings_save("server", {"zugang": ""})["ok"])
+            res["verbindungstest_ok"] = any(l[0] == "OK" for l in api.settings_test("lokal"))
             out_log = " ".join(l[1] for l in api.analyze(path))
-            res["log_und_rcon_ok"] = "Server-Log" in out_log and "3052" in out_log and gset["logpfad"] == lgp and gset["rcon_gesetzt"] \
-                and "Keine Verbindung" in " ".join(l[1] for l in api.rcon_start())
-            api.srv_save("", "127.0.0.1:25575", "")
-            _g.save_settings(rcon_pass="", logpfad="")
-            res["crafty_gui_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("cru", "crt", "crs")) and \
-                "nicht eingerichtet" in api.crafty_test()[0][1] and "gespeichert" in api.crafty_save("https://x:8443", "tok", "")
-            _g.save_settings(crafty_url="", crafty_token="", crafty_server="", crafty_fp="")
-            res["update_gui_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("upbar", "upban", "upbtn")) and \
-                js("typeof upinst==='function'") and "text" in api.update_status() and isinstance(api.update_refresh(), dict)
-            res["github_funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in ("ghsave", "ghcheck", "ghload", "srvsave", "rstart", "rstop", "pickLog", "crsave", "crtest"))
+            res["log_ok"] = "Server-Log" in out_log and "3052" in out_log
+            api.settings_save("server", {"zugang": "rcon", "rcon": "127.0.0.1:1", "rcon_pass": "pw", "ticks_over": 100, "profil_minuten": 30})
+            res["rcon_fehler_ok"] = "Keine Verbindung" in " ".join(l[1] for l in api.rcon_start()) and api.settings_get()["rcon_gesetzt"]
+            api.settings_save("server", {"zugang": "crafty", "crafty_url": "https://x:8443", "crafty_token": "tok", "ticks_over": 100, "profil_minuten": 30})
+            res["crafty_ok"] = api.settings_get()["server_status"] == "Crafty" and "KRITISCH" == api.settings_test("crafty")[0][0]
+            js("nav('auswerten')")
+            time.sleep(0.5)
+            res["live_status_ok"] = js("document.getElementById('live-tag').textContent") in ("bereit", "nicht eingerichtet")
+            res["update_gui_ok"] = "text" in api.update_status() and isinstance(api.update_refresh(), dict)
+            # Aufraeumen
+            _g.save_settings(token="", zuordnung="", owners=["Fabim13"], interval_h=6, logpfad="", rcon_pass="", crafty_url="", crafty_token="",
+                             crafty_fp="", zugang="", ticks_over=100, profil_minuten=30)
+            js("nav('auswerten')")
+            time.sleep(0.4)
+            res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
             res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "Empfehlungen", "Zeitverlauf"))
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
-            js("document.getElementById('in2').value=%s; cmp()" % json.dumps(path))
+            js("nav('vergleichen');document.getElementById('in1').value=%s;document.getElementById('in2').value=%s; cmp()" % (json.dumps(path), json.dumps(path)))
             res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
             res["konfig_alles_ok"] = any("Alle erkannten" in l[1] for l in api.config_all())
             res["konfig_doku_ok"] = any("disable-move-event" in l[1] for l in api.config_doku("hopper"))
             res["leitfaden_ok"] = any("LEITFADEN" in l[1] for l in api.leitfaden())
-            res["konfig_buttons_ok"] = all(js("typeof %s==='function'" % f) for f in ("cfgall", "doku", "leit"))
-            js("hist()")
+            js("nav('verlauf')")
             res["verlauf_ok"] = "VERLAUF" in wait_out("VERLAUF")
             rp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.html")
             api.save_report(rp)
@@ -491,7 +582,6 @@ def selftest(path, report):
             mp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.md")
             api.save_report(mp, "md")
             res["export_md_ok"] = os.path.exists(mp) and open(mp, encoding="utf-8").read().startswith("# Spark-Profil")
-            res["kopieren_ok"] = all(js("typeof %s==='function'" % f) for f in ("copyOut", "saveMd"))
             res["ohne_viewer_warnung_ok"] = "nicht geöffnet" in api.analyze_viewer()[0][1]
             log("auswertung fertig, oeffne viewer")
             api.open_viewer("")
@@ -536,7 +626,7 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
-    api._main = webview.create_window("Spark Auslesen " + __import__("spark_update").current_version(), html=PAGE, js_api=api, width=1100, height=760)
+    api._main = webview.create_window("Spark Auslesen " + __import__("spark_update").current_version(), html=PAGE, js_api=api, width=1180, height=800, min_size=(760, 520))
     webview.start()
 
 

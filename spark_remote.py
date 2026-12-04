@@ -165,7 +165,7 @@ def _sftp_size(rl):
 
 
 def from_settings(cfg):
-    if not cfg.get("log_url"):
+    if not cfg.get("log_url") or cfg.get("zugang", "") not in ("", "ftp"):
         return None
     return RemoteLog(cfg["log_url"], cfg.get("log_user", ""), cfg.get("log_pass", ""))
 
@@ -201,8 +201,17 @@ def link_from_remote(rl, since_size, wait_s=60, poll=4.0):
 
 
 def log_option(cfg):
-    """Wert fuer opts["log"]: '@crafty' (Panel-API), '@remote' (FTP/SFTP), lokaler Pfad oder None."""
-    if cfg.get("crafty_url") and (cfg.get("crafty_token") or cfg.get("crafty_user")):
+    """Wert fuer opts["log"]: '@crafty' (Panel-API), '@remote' (FTP/SFTP), lokaler Pfad oder None.
+    Mit gewaehlter Methode (cfg["zugang"]) gilt nur diese; ohne Auswahl: Crafty > FTP > lokaler Pfad."""
+    z = cfg.get("zugang", "")
+    crafty = bool(cfg.get("crafty_url") and (cfg.get("crafty_token") or cfg.get("crafty_user")))
+    if z == "crafty":
+        return "@crafty" if crafty else None
+    if z == "ftp":
+        return "@remote" if cfg.get("log_url") else None
+    if z in ("rcon", "lokal"):
+        return cfg.get("logpfad") or None
+    if crafty:
         return "@crafty"
     if cfg.get("log_url"):
         return "@remote"

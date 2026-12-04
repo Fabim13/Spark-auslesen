@@ -158,7 +158,7 @@ class CraftyClient:
 
 
 def from_settings(cfg):
-    if not cfg.get("crafty_url"):
+    if not cfg.get("crafty_url") or cfg.get("zugang", "") not in ("", "crafty"):
         return None
     try:
         import spark_github
@@ -184,7 +184,7 @@ def stop_and_fetch(cl, wait_s=90):
 
 
 def use_crafty(cfg):
-    return bool(cfg.get("crafty_url") and (cfg.get("crafty_token") or cfg.get("crafty_user")))
+    return cfg.get("zugang", "") in ("", "crafty") and bool(cfg.get("crafty_url") and (cfg.get("crafty_token") or cfg.get("crafty_user")))
 
 
 def test_connection(cl):
