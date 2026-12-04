@@ -75,12 +75,14 @@ class Api:
         self._main = None
         self._viewer = None
         self._last = None  # letztes Ergebnis (fuer Export)
+        self._cfg = None   # Konfig-Volltext des letzten Profils
 
     def _analyze(self, arg, opts=None):
         try:
             data, ctype = sa.load(arg)
             res = sa.analyse_data(data, ctype, opts or {})
             self._last = res
+            self._cfg = res.get("config_full")
             try:
                 sa.history_add(arg, res)
             except Exception:
@@ -99,6 +101,7 @@ class Api:
             ra = sa.analyse_data(*sa.load(a.strip().strip('"')), opts or {})
             rb = sa.analyse_data(*sa.load(b.strip().strip('"')), opts or {})
             self._last = sa.compare(ra, rb)
+            self._cfg = rb.get("config_full") or ra.get("config_full")
             return classify(sa.render(self._last))
         except SystemExit as e:
             return classify(f"[KRITISCH] {e}")
@@ -110,7 +113,7 @@ class Api:
 
     def config_all(self):
         """Alle Konfigurationswerte des zuletzt ausgewerteten Profils mit Standard und Beschreibung."""
-        full = (self._last or {}).get("config_full")
+        full = self._cfg
         if not full:
             return classify("[WARNUNG] Erst ein Profil mit Konfigurationsdaten auswerten.")
         return classify(full)
@@ -213,8 +216,7 @@ def selftest(path, report):
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
             js("document.getElementById('in2').value=%s; cmp()" % json.dumps(path))
             res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
-            res["konfig_alles_ok"] = "Alle erkannten Konfigurationswerte" in api.config_all()[0][1] or any(
-                "Alle erkannten" in l[1] for l in api.config_all())
+            res["konfig_alles_ok"] = any("Alle erkannten" in l[1] for l in api.config_all())
             res["konfig_doku_ok"] = any("disable-move-event" in l[1] for l in api.config_doku("hopper"))
             res["konfig_buttons_ok"] = all(js("typeof %s==='function'" % f) for f in ("cfgall", "doku"))
             js("hist()")
