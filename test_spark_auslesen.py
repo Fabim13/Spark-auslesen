@@ -114,6 +114,43 @@ assert abs(m["auslastung"] - 100 * (600 * 3 + 900) / (1000 * 3 + 900)) < 0.5, m[
 assert abs(m["sources"]["LaggyPlugin"] - 100 * 1500 / 2700) < 0.5, m["sources"]
 assert abs(m["gc_share"] - 6.0) < 0.1
 
+# ---------- 2b. JSON-Variante (spark ...?raw=1&full=true) liefert dasselbe Ergebnis ----------
+def to_json(name, obj):
+    out = {}
+    for _, (fname, ft, rep) in sa.S[name].items():
+        if fname not in obj: continue
+        v = obj[fname]
+        key = sa._JSON_ALIAS.get(fname) or sa._camel(fname)
+        if ft.startswith("msg:"):
+            out[key] = [to_json(ft[4:], x) for x in v] if rep else to_json(ft[4:], v)
+        elif ft.startswith("map:"):
+            vt = ft.split(":", 2)[2]
+            out[key] = {str(k): (to_json(vt[4:], x) if vt.startswith("msg:") else x) for k, x in v.items()}
+        else:
+            out[key] = v
+    return out
+jdata = json.dumps(dict(type="sampler", **to_json("SamplerData", d))).encode()
+res_j = sa.analyse_data(jdata, "application/json")
+assert res_j["metrics"] == res["metrics"], (res_j["metrics"], res["metrics"])
+assert sa.render(res_j) == txt
+
+# ---------- 2c. Gesundheitsurteil bei Leerlauf-Profil ----------
+idle = json.loads(json.dumps(profile))
+for n in idle["threads"][0]["children"]:
+    if n["method_name"] == "tickServer": n["times"] = [20.0] * 4
+    if n["method_name"] == "sleep": n["times"] = [980.0, 980.0, 980.0, 880.0]
+    if n["class_name"] == "com.example.LaggyPlugin": n["times"] = [5.0] * 4
+    if n["method_name"] in ("executeQuery",): n["times"] = [1.0] * 4
+    if n["method_name"] in ("tickEntities", "pushItemsTick"): n["times"] = [2.0] * 4
+idle["metadata"]["platform_statistics"]["tps"] = dict(last1m=20.0, last5m=20.0, game_target_tps=20)
+idle["metadata"]["platform_statistics"]["mspt"] = dict(last5m=dict(median=3.0, percentile95=4.0, max=6.0))
+idle["metadata"]["platform_statistics"]["memory"] = dict(heap=dict(used=GB, max=8 * GB))
+idle["metadata"]["platform_statistics"]["player_count"] = 0
+idle["metadata"]["data_aggregator"] = dict(type=0)
+idle["time_window_statistics"] = {}
+it = sa.render(sa.analyse_data(enc("SamplerData", idle)))
+assert "Der Server laeuft gesund" in it and "0 Spieler" in it and "optionale Feineinstellungen" in it, it
+
 # ---------- 3. Export ----------
 html = sa.render(res, "html"); md = sa.render(res, "md")
 assert "<h2>" in html and "LaggyPlugin" in html and "# Spark-Profil" in md and "🔴" in md

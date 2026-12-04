@@ -235,6 +235,41 @@ def decode(name, buf):
     return obj
 
 
+# ---- JSON-Variante (spark ...?raw=1&full=true bzw. spark2json) -> gleiche Struktur wie decode() ----
+_JSON_ALIAS = {"platform_metadata": "platform", "creator": "user", "builtin": "builtIn"}
+
+
+def _camel(name):
+    p = name.split("_")
+    return p[0] + "".join(x.title() for x in p[1:])
+
+
+def from_json(name, obj):
+    """Wandelt spark-JSON (camelCase) schemagesteuert in die dekodierte Struktur um."""
+    out = {}
+    obj = obj or {}
+    for _, (fname, ftype, rep) in S[name].items():
+        key = next((k for k in (_camel(fname), fname, _JSON_ALIAS.get(fname)) if k and k in obj), None)
+        val = obj.get(key) if key else None
+        if ftype.startswith("msg:"):
+            sub = ftype[4:]
+            out[fname] = ([from_json(sub, v) for v in val or []] if rep else (from_json(sub, val) if val else None))
+            if out[fname] is None:
+                out.pop(fname)
+        elif ftype.startswith("map:"):
+            _, kt, vt = ftype.split(":", 2)
+            conv = (lambda v: from_json(vt[4:], v)) if vt.startswith("msg:") else (lambda v: v)
+            out[fname] = {(int(k) if kt == "int" else k): conv(v) for k, v in (val or {}).items()}
+        elif rep:
+            out[fname] = list(val or [])
+        else:
+            out[fname] = val if val is not None else _DEFAULTS.get(ftype)
+    return out
+
+
+JSON_KINDS = {"sampler": "SamplerData", "heap": "HeapData", "health": "HealthData"}
+
+
 # ===========================================================================
 # 2. Laden, Verlauf, Datenverzeichnis
 # ===========================================================================
@@ -266,7 +301,12 @@ def load(arg):
             with urllib.request.urlopen(urllib.request.Request(USERCONTENT + code, headers=UA), timeout=60) as r:
                 data, ctype = r.read(), r.headers.get("Content-Type", "")
         except Exception as e:
-            raise SystemExit(f"Download fehlgeschlagen: {e}")
+            try:  # Ausweichweg: JSON-Endpunkt der Spark-Seite (kann gross sein)
+                with urllib.request.urlopen(urllib.request.Request(
+                        f"https://spark.lucko.me/{code}?raw=1&full=true", headers=UA), timeout=120) as r:
+                    data, ctype = r.read(), "application/json"
+            except Exception:
+                raise SystemExit(f"Download fehlgeschlagen: {e}")
     if data[:2] == b"\x1f\x8b":
         data = gzip.decompress(data)
     return data, ctype
@@ -477,7 +517,8 @@ def key_of(n):
     return f'{n["class_name"]}.{n["method_name"]}'
 
 
-IDLE = re.compile(r"Thread\.sleep|\.park\w*$|Object\.wait\w*$|epollWait")
+IDLE = re.compile(r"Thread\.sleep|\.park\w*$|Object\.wait\w*$|epollWait|Parker::park|PlatformEvent::park|"
+                  r"ObjectMonitor::|pthread_cond|futex|__psynch|SpinPause")
 
 
 # ===========================================================================
@@ -668,10 +709,7 @@ CFG_RULES = [
     (r"paper", r"per-player-mob-spawns$", _is(False), "paper per-player-mob-spawns=false -> true (faireres Spawnen)."),
     (r"paper", r"mob-spawner-tick-rate$", lambda v: _num(v) == 1, "paper mob-spawner-tick-rate=1 -> 2."),
     (r"paper", r"keep-spawn-loaded(-range)?$", lambda v: v is True or (_num(v) or 0) > 0,
-     "Spawn-Chunks bleiben geladen (keep-spawn-loaded) - bei vielen Welten abschalten."),
-    (r"paper", r"entity-per-chunk-save-limit\.", lambda v: _num(v) == -1,
-     "paper entity-per-chunk-save-limit unbegrenzt - Limits (z. B. 20 bis 50) verhindern Entity-Massen."),
-]
+     "Spawn-Chunks bleiben geladen (keep-spawn-loaded) - bei vielen Welten abschalten."),]
 
 
 def check_config(cfg):
@@ -714,11 +752,27 @@ PATTERN_RULES = [
      "Plugins laden Chunks synchron - getChunkAtAsync/PaperLib nutzen."),
     ("Entity-Suche", r"getNearbyEntities|getEntitiesWithinRadius|World\.getEntities|getLivingEntities", 3.0,
      "Haeufige Entity-Umkreissuchen - Suchradius und Frequenz im Plugin verringern."),
+    ("Hopper", r"(?i)hopper", 8.0,
+     "Hopper kosten viel - Anzahl reduzieren, Hopper-Ketten vermeiden; Paper: hopper.disable-move-event, Cooldown erhoehen."),
+    ("Block-Entities", r"Level\.tickBlockEntities|TickingBlockEntity", 25.0,
+     "Viele tickende Block-Entities (Hopper, Oefen, Truhen...) - Anzahl pro Chunk begrenzen."),
+    ("Entity-Ticking", r"EntityTickList|tickNonPassenger|Mob\.(serverAiStep|aiStep)", 40.0,
+     "Entities dominieren den Tick - Mob-Farmen begrenzen, entity-activation-range & spawn-limits senken."),
+    ("Chunk-Laden/Generieren", r"ChunkMap\.|ChunkHolder|ChunkGenerator|generateChunk|[Ww]orldgen|ChunkStatus", 20.0,
+     "Chunks laden/generieren kostet viel - Welt vorgenerieren (Chunky), view-/simulation-distance senken."),
+    ("Licht-Engine", r"LightEngine|LevelLightEngine", 6.0,
+     "Licht-Updates kosten viel - grosse Bau-/Sprengaktionen und Licht-Spam pruefen."),
+    ("Redstone/Pistons", r"(?i)redstone|PistonBaseBlock|ObserverBlock", 10.0,
+     "Redstone/Pistons kosten viel - Clocks und grosse Maschinen pruefen."),
+    ("Mob-Spawning", r"NaturalSpawner|SpawnPlacements", 10.0,
+     "Mob-Spawning kostet viel - spawn-limits, Spawner und Mobfarmen pruefen."),
+    ("Speichern/IO", r"RegionFile|ChunkMap\.save|saveAllChunks|writeNbt", 10.0,
+     "Speichern kostet viel - Autosave-Intervall erhoehen, SSD nutzen, Backups ausserhalb der Spitzenzeit."),
     ("Plugin-Scheduler", r"CraftScheduler\.mainThreadHeartbeat|BukkitScheduler", 10.0,
      "Viele Plugin-Tasks laufen synchron im Tick - Plugin-Tasks mit der Quellen-Liste eingrenzen."),
 ]
 
-# Hinweise fuer die heissesten Methoden (Eigenzeit)
+# Hinweise fuer die heissesten Methoden (Eigenzeit) - nur wenn der Server ueberhaupt belastet ist
 HINTS = [
     (r"(?i)hopper", "Hopper: Anzahl reduzieren, Hopper-Ketten vermeiden; Paper: hopper.disable-move-event, Cooldown erhoehen."),
     (r"(?i)(entity|mob).*(tick|collid|push|move)|pushEntities|EntityCollision",
@@ -780,7 +834,7 @@ def analyse_platform(md, rep, m, tips):
             f.append(("WARNUNG", msg))
         else:
             f.append(("OK", msg))
-    for gname, g in {**(ss.get("gc") or {}), **(ps.get("gc") or {})}.items():
+    for gname, g in (ss.get("gc") or ps.get("gc") or {}).items():
         if not g.get("total"):
             continue
         share = pct(g.get("avg_time", 0), g.get("avg_frequency", 0))
@@ -836,12 +890,22 @@ def analyse_platform(md, rep, m, tips):
         if chunks and max(chunks, key=lambda x: x[0])[0] > 200:
             tips.append("Chunks mit hunderten Entities (siehe Entity-Hotspots) aufraeumen oder Farm dort begrenzen.")
 
+    return plat, ps
+
+
+def config_section(md, rep, tips, healthy):
     cfg_tips = check_config(md.get("server_configurations") or {})
-    if cfg_tips:
+    if not cfg_tips:
+        return
+    if healthy:
+        c = rep.section("Konfiguration (optionale Feineinstellungen - der Server ist gesund)")
+        for t in cfg_tips:
+            c.append(("TEXT", "  " + t))
+    else:
         c = rep.section("Konfiguration (konkrete Werte)")
         for t in cfg_tips:
             c.append(("TIP", t))
-    return plat, ps
+            tips.append(t)
 
 
 def analyse_sampler_settings(md, dur, rep, sd):
@@ -1016,19 +1080,28 @@ def analyse_profile(sd, rep, m, tips):
         src = v["src"].most_common(1)[0][0] if v["src"] else ""
         sec.append(("TEXT", f'  {pct(v["self"], work):5.1f}%  {k}' + (f":{line}" if line > 0 else "")))
         sec.append(("TEXT", f'          <- {caller}' + (f"   [Plugin: {src}]" if src else "")))
+    load = m["auslastung"]
+    relevant = lambda p, thr: p >= thr and (load >= 35 or p * load / 100 >= 2)  # Anteil am Tick-Budget
+    m["belastet"] = load >= 35
     seen = set()
     for k, v in hot[:8]:
         p = pct(v["self"], work)
         for pat, tip in HINTS:
-            if re.search(pat, k) and tip not in seen and p >= 1.5:
+            if re.search(pat, k) and tip not in seen and relevant(p, 1.5):
                 seen.add(tip)
                 tips.append(f"{k} ({p:.1f}%): {tip}")
                 break
     pr = rep.section("Bekannte Problemmuster")
     for name, pat, thr, tip in PATTERN_RULES:
         p = pct(pat_time.get(name, 0), work)
-        if p >= thr:
-            pr.append(("WARNUNG", f"{name}: {p:.1f}% der aktiven Zeit. {tip}"))
+        if relevant(p, thr) and load >= 35:
+            pr.append(("WARNUNG", f"{name}: {p:.1f}% der aktiven Zeit ({p * load / 100:.1f}% des Tick-Budgets). {tip}"))
+            tips.append(f"{name} ({p:.0f}%): {tip}")
+        elif relevant(p, thr):
+            pr.append(("TEXT", f"Groesster Kostenpunkt, bei der aktuellen Last unkritisch: {name} = {p:.1f}% der aktiven Zeit "
+                               f"({p * load / 100:.1f}% des Tick-Budgets). Wird bei mehr Spielern relevant. {tip}"))
+        elif p >= thr:
+            pr.append(("OK", f"{name}: {p:.1f}% der aktiven Zeit, aber der Server ist kaum ausgelastet ({load:.0f}%) - unkritisch."))
     if not pr:
         pr.append(("OK", "Keine der bekannten Problemmuster (Datenbank, Datei-IO, Netzwerk, Reflection ...) auffaellig."))
     th = rep.section("Threads nach Gesamtzeit")
@@ -1065,7 +1138,27 @@ def plugin_section(md, rep, sources_pct):
     s.append(("TEXT", f"{len(names)} Plugins/Mods (ohne eingebaute)"))
     for n, v, a in names[:40]:
         p = (sources_pct or {}).get(n)
-        s.append(("TEXT", f"  {n} {v}" + (f"  - {a}" if a else "") + (f"  [{p:.1f}% Last]" if p else "")))
+        s.append(("TEXT", f"  {n} {v}" + (f"  - {a[:40]}{'...' if len(a) > 40 else ''}" if a else "") + (f"  [{p:.1f}% Last]" if p else "")))
+
+
+def verdict(rep, m, md, dur):
+    lv = rep.levels()
+    crit = [t for k, t in lv if k == "KRITISCH"]
+    warn = [t for k, t in lv if k == "WARNUNG"]
+    v = []
+    if crit:
+        v.append(("KRITISCH", f"{len(crit)} kritische Probleme gefunden - zuerst: {crit[0]}"))
+    elif m.get("belastet") or (m.get("tps") or 20) < 19.5:
+        v.append(("WARNUNG", "Der Server ist belastet - siehe Hotspots und Empfehlungen."))
+    else:
+        v.append(("OK", "Der Server laeuft gesund (TPS, MSPT und Tick-Auslastung unauffaellig)."))
+    players = (md.get("platform_statistics") or {}).get("player_count", 0)
+    if players == 0:
+        v.append(("WARNUNG", "Beim Profil waren 0 Spieler online - es zeigt nur den Leerlauf. "
+                             "Fuer Lag-Suche ein Profil WAEHREND des Lags aufnehmen (/spark profiler start, 2-5 Min)."))
+    if warn and not crit:
+        v.append(("TEXT", f"{len(warn)} Warnungen (Details unten)."))
+    return v
 
 
 def analyse(sd, opts=None):
@@ -1080,6 +1173,7 @@ def analyse(sd, opts=None):
     analyse_sampler_settings(md, dur, rep, sd)
     mt = analyse_profile(sd, rep, m, tips)
     analyse_timeline(sd, md, rep, m, tips, mt)
+    config_section(md, rep, tips, healthy=not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45)
     plugin_section(md, rep, m.get("sources"))
     if opts.get("updates"):
         n2 = []
@@ -1094,6 +1188,7 @@ def analyse(sd, opts=None):
         t.append(("TIP", tip))
     if not tips:
         t.append(("TIP", "Keine auffaelligen Probleme gefunden."))
+    rep.sections.insert(0, ("Gesamturteil", verdict(rep, m, md, dur)))
     plat = md.get("platform_metadata") or {}
     info = {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip(), "dauer_s": dur}
     return {"typ": "sampler", "report": rep, "metrics": m, "info": info, "tips": tips,
@@ -1168,6 +1263,11 @@ def analyse_heap(hd, opts=None):
 
 
 def analyse_data(data, ctype="", opts=None):
+    if data.lstrip()[:1] == b"{":  # spark-JSON
+        j = json.loads(data.decode("utf-8"))
+        kind = j.get("type", "sampler")
+        d = from_json(JSON_KINDS.get(kind, "SamplerData"), j)
+        return {"heap": analyse_heap, "health": analyse_health}.get(kind, analyse)(d, opts)
     kind = detect_kind(data, ctype)
     if kind == "heap":
         return analyse_heap(decode("HeapData", data), opts)
