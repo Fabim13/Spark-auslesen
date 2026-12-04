@@ -116,3 +116,11 @@ Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_proto
 
 **Leistung:** Der Parser arbeitet linear (Zustand statt Vorfahren-Listen); ein Profil mit 150 000 Stack-Knoten wird in wenigen Sekunden ausgewertet. GUI-Export: HTML, Markdown, „Text kopieren“.
 - Die GitHub-Anbindung wurde nur mit simulierten API-Antworten getestet (kein Netz in der Testumgebung).
+
+
+## Oberfläche und Einstellungen
+
+Links die Navigation (Auswerten, Vergleichen, Verlauf, Wissen, Einstellungen). Alle Verbindungen
+(Server-Zugang per Crafty/FTP/RCON/lokal, GitHub-Konten und Token, Update) stehen auf der Seite
+**Einstellungen**, jeweils mit Speichern und Verbindungstest. Ergebnisse erscheinen als Kennzahl-Kacheln,
+Gesamturteil, Top-Maßnahmen und einklappbare Abschnitte; „Rohtext“ zeigt die alte Textansicht.
