@@ -61,7 +61,7 @@ und wertet sie mit dem Profil aus:
 - **Zuordnung Profil ↔ Repo** über Plugin-Name bzw. Klassennamen; heiße Methoden werden mit dem **Quelltext** (Zeile ±2) gezeigt.
 - **Server-Version vs. GitHub-HEAD:** Hinweis, wenn im Repo schon eine neuere Version liegt.
 - **Statische Prüfung** der Java-Quellen (Thread.sleep, JDBC/HTTP ohne Async, 1-Tick-Tasks, schwere Move-Event-Handler, NMS-Imports, mögliche Speicherlecks). Das ist eine Heuristik, kein Beweis.
-- **Private Repos / Rate-Limit:** ohne Token sieht die API nur öffentliche Repos (60 Anfragen/h). Token mit reinem Lesezugriff (fine-grained, „Contents: read“) im Feld der App oder per `--github-token` hinterlegen. Er wird nur an `api.github.com` gesendet und liegt unter `%APPDATA%\SparkAuslesen\einstellungen.json`.
+- **Private Repos / Rate-Limit:** ohne Token sieht die API nur öffentliche Repos (60 Anfragen/h). Token mit reinem Lesezugriff (fine-grained, „Contents: read“) im Feld der App oder per `--github-token` hinterlegen. Er wird nur an `api.github.com` gesendet.
 
 ```bash
 python3 spark_auslesen.py --github                      # Repos jetzt prüfen und Bericht zeigen
@@ -69,7 +69,13 @@ python3 spark_auslesen.py --github-konto Fabim13,MeineOrg --github-token ghp_...
 python3 spark_auslesen.py --github-watch 6              # alle 6 Stunden prüfen (Dauerlauf)
 python3 spark_auslesen.py AbC123 --github               # Profil + GitHub-Auswertung
 ```
-Für Prüfung ohne offene App: Windows-Aufgabenplanung mit `SparkAuslesen`-CLI bzw. `--github-watch` verwenden.
+**Automatisch ohne offene App:** Im Installer die Option „Meine GitHub-Plugins alle 6 Stunden im Hintergrund prüfen“ anhaken
+(legt die Aufgabe `SparkAuslesen GitHub` an, wird beim Deinstallieren entfernt). Sie ruft `SparkAuslesen.exe --github-check` ohne Fenster auf;
+Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_protokoll.txt`.
+
+**Zuordnung:** Plugins werden automatisch zugeordnet (Name, sonst Klassen). Passt das nicht, im Feld „Zuordnung“ `PluginName=Repo` eintragen
+(mehrere mit Komma). Repos mit mehreren `plugin.yml` (Multi-Modul) werden pro Modul ausgewertet.
+**Token** wird unter Windows mit der Benutzer-Verschlüsselung (DPAPI) gespeichert, nicht im Klartext.
 
 ## Grenzen
 - Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.

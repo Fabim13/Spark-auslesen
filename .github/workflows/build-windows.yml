@@ -23,11 +23,20 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\spark_auslesen.iss
       - name: Installieren (silent)
         run: |
-          Start-Process Output\SparkAuslesen-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\SparkTest','/TASKS=desktopicon' -Wait
+          Start-Process Output\SparkAuslesen-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\SparkTest','/TASKS=desktopicon,githubcheck' -Wait
           if (-not (Test-Path C:\SparkTest\SparkAuslesen.exe)) { throw "Installation fehlgeschlagen" }
           $lnk = @("$env:USERPROFILE\Desktop","$env:PUBLIC\Desktop","$env:OneDrive\Desktop") | % { Join-Path $_ "Spark Auslesen.lnk" } | ? { Test-Path $_ }
           if (-not $lnk) { throw "Desktop-Verknuepfung fehlt" } else { "Verknuepfung: $lnk" }
           Get-ChildItem C:\SparkTest
+      - name: Aufgabenplanung und stiller GitHub-Check
+        run: |
+          schtasks /Query /TN "SparkAuslesen GitHub" /V /FO LIST
+          if ($LASTEXITCODE -ne 0) { throw "Geplante Aufgabe fehlt" }
+          $env:SPARK_AUSLESEN_HOME = "$PWD\ghtest"
+          $p = Start-Process C:\SparkTest\SparkAuslesen.exe -ArgumentList '--github-check' -PassThru -Wait
+          "ExitCode $($p.ExitCode)"
+          Get-Content "$PWD\ghtest\github_protokoll.txt"
+          if (-not (Test-Path "$PWD\ghtest\github_protokoll.txt")) { throw "Kein Protokoll vom stillen Check" }
       - name: Installierte App testen (GUI, Auswertung, Viewer)
         run: |
           reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv
@@ -55,6 +64,8 @@ jobs:
           Start-Process (Get-ChildItem C:\SparkTest\unins*.exe | Select -First 1).FullName -ArgumentList '/VERYSILENT' -Wait
           Start-Sleep 3
           if (Test-Path C:\SparkTest\SparkAuslesen.exe) { throw "Deinstallation fehlgeschlagen" }
+          schtasks /Query /TN "SparkAuslesen GitHub" 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Geplante Aufgabe wurde nicht entfernt" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

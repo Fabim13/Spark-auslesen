@@ -7,6 +7,7 @@
 - Statische Pruefung der Java-Quellen auf bekannte Lag-Muster (Heuristik).
 Netzwerk laeuft ueber _get(), in Tests ersetzbar. Der Token wird nur an api.github.com gesendet.
 """
+import base64
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import urllib.request
 
 API = "https://api.github.com/"
 UA = {"User-Agent": "spark-auslesen/3.0", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-DEFAULTS = {"owners": ["Fabim13"], "token": "", "interval_h": 6, "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
+DEFAULTS = {"owners": ["Fabim13"], "token": "", "zuordnung": "", "interval_h": 6, "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
 MAX_JAVA = 60
 MAX_BYTES = 300_000
 
@@ -32,6 +33,63 @@ def data_dir():
 # ---------------------------------------------------------------------------
 # Einstellungen und Zustand
 # ---------------------------------------------------------------------------
+def _protect(text):
+    """Token mit Windows-DPAPI (an das Benutzerkonto gebunden) verschluesseln; sonst Klartext-Markierung."""
+    if os.name == "nt" and text:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class BLOB(ctypes.Structure):
+                _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+            raw = text.encode("utf-8")
+            inb = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char)))
+            outb = BLOB()
+            if ctypes.windll.crypt32.CryptProtectData(ctypes.byref(inb), None, None, None, None, 0, ctypes.byref(outb)):
+                data = ctypes.string_at(outb.pbData, outb.cbData)
+                ctypes.windll.kernel32.LocalFree(outb.pbData)
+                return "dpapi:" + base64.b64encode(data).decode()
+        except Exception:
+            pass
+    return "plain:" + text if text else ""
+
+
+def _unprotect(stored):
+    if not stored:
+        return ""
+    if stored.startswith("dpapi:") and os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class BLOB(ctypes.Structure):
+                _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+            raw = base64.b64decode(stored[6:])
+            inb = BLOB(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char)))
+            outb = BLOB()
+            if ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(inb), None, None, None, None, 0, ctypes.byref(outb)):
+                data = ctypes.string_at(outb.pbData, outb.cbData)
+                ctypes.windll.kernel32.LocalFree(outb.pbData)
+                return data.decode("utf-8")
+        except Exception:
+            pass
+        return ""
+    if stored.startswith("plain:"):
+        return stored[6:]
+    return stored  # aeltere Dateien: Klartext ohne Praefix
+
+
+def parse_zuordnung(text):
+    """'PluginName=Repo, Anderes=Besitzer/Repo' -> {plugin: repo}"""
+    out = {}
+    for part in re.split(r"[,;\n]+", text or ""):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if k.strip() and v.strip():
+                out[k.strip()] = v.strip()
+    return out
+
+
 def load_settings():
     s = dict(DEFAULTS)
     try:
@@ -39,10 +97,13 @@ def load_settings():
             s.update(json.load(f))
     except Exception:
         pass
+    s["token"] = _unprotect(s.get("token", ""))
     if os.environ.get("GITHUB_TOKEN") and not s.get("token"):
         s["token"] = os.environ["GITHUB_TOKEN"]
     if isinstance(s["owners"], str):
         s["owners"] = [x.strip() for x in re.split(r"[,; ]+", s["owners"]) if x.strip()]
+    if isinstance(s.get("zuordnung"), dict):
+        s["zuordnung"] = ", ".join(f"{k}={v}" for k, v in s["zuordnung"].items())
     return s
 
 
@@ -51,9 +112,10 @@ def save_settings(**kw):
     for k, v in kw.items():
         if v is not None:
             s[k] = v
-    s.pop("_", None)
+    out = {k: s.get(k, DEFAULTS[k]) for k in DEFAULTS}
+    out["token"] = _protect(s.get("token", ""))
     with open(os.path.join(data_dir(), "einstellungen.json"), "w", encoding="utf-8") as f:
-        json.dump({k: s[k] for k in DEFAULTS}, f, ensure_ascii=False, indent=1)
+        json.dump(out, f, ensure_ascii=False, indent=1)
     return s
 
 
@@ -129,6 +191,12 @@ def parse_plugin_yml(text):
         if m and m.group(2) and not line.startswith(" "):
             out[m.group(1).lower()] = m.group(2).strip("'\"")
     return out
+
+
+def module_dir(yml_path):
+    """Verzeichnis des Moduls (Teil vor src/...), '' bei Einzelmodul im Wurzelverzeichnis."""
+    m = re.match(r"^(.*?)(?:^|/)?src/", yml_path)
+    return (m.group(1).rstrip("/") + "/") if m and m.group(1).strip("/") else ""
 
 
 def class_from_path(path):
@@ -288,12 +356,18 @@ def check(owners=None, token=None, state=None, get=None, now=None):
             ymls = [t for t in files if re.search(r"(^|/)(paper-)?plugin\.yml$", t["path"]) and "/target/" not in t["path"] and "/build/" not in t["path"]]
             if ymls:
                 entry["plugin"] = True
-                y = sorted(ymls, key=lambda t: ("main" not in t["path"], len(t["path"])))[0]
-                meta = parse_plugin_yml(get(f"repos/{fn}/contents/{urllib.parse.quote(y['path'])}?ref={sha}", token, raw=True))
-                entry.update({"name": meta.get("name") or r["name"], "version": meta.get("version", "?"), "main": meta.get("main", ""),
-                              "api": meta.get("api-version", "")})
-                if prev.get("version") and prev["version"] != entry["version"]:
-                    changes.append(f"{fn}: Version {prev['version']} -> {entry['version']}.")
+                ymls = sorted(ymls, key=lambda t: ("main" not in t["path"], len(t["path"])))[:8]
+                mods = []
+                for y in ymls:
+                    meta = parse_plugin_yml(get(f"repos/{fn}/contents/{urllib.parse.quote(y['path'])}?ref={sha}", token, raw=True))
+                    mods.append({"name": meta.get("name") or r["name"], "version": meta.get("version", "?"), "main": meta.get("main", ""),
+                                 "api": meta.get("api-version", ""), "dir": module_dir(y["path"])})
+                entry["modules"] = mods
+                entry.update({"name": mods[0]["name"], "version": mods[0]["version"], "main": mods[0]["main"], "api": mods[0]["api"]})
+                pv = {m_["name"]: m_["version"] for m_ in prev.get("modules", [])} or ({prev["name"]: prev["version"]} if prev.get("name") else {})
+                for m_ in mods:
+                    if pv.get(m_["name"]) and pv[m_["name"]] != m_["version"]:
+                        changes.append(f"{fn}: {m_['name']} Version {pv[m_['name']]} -> {m_['version']}.")
                 javas = [t for t in files if t["path"].endswith(".java") and t.get("size", 0) <= MAX_BYTES and "/test/" not in t["path"]][:MAX_JAVA]
                 pb, pf = prev.get("blobs", {}), prev.get("ffind", {})
                 entry["blobs"], entry["ffind"] = {}, {}
@@ -338,21 +412,43 @@ def _ver_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
 
 
+def _module_of(entry, path):
+    mods = entry.get("modules") or []
+    best = None
+    for m_ in mods:
+        if path.startswith(m_.get("dir", "")) and (best is None or len(m_.get("dir", "")) > len(best.get("dir", ""))):
+            best = m_
+    return best or (mods[0] if mods else {"name": entry.get("name"), "version": entry.get("version"), "dir": ""})
+
+
 def match_repos(st, sd, md):
-    """Ordnet Profil-Plugins (Quellen) den Repos zu. Rueckgabe: {plugin_name: repo_fullname}."""
+    """Ordnet Profil-Plugins den Repos/Modulen zu. Rueckgabe: {plugin_name: (repo, modul)}.
+    Reihenfolge: manuelle Zuordnung > Name (Modul/Repo) > Klassen."""
     cs = (sd or {}).get("class_sources") or {}
     names = [(v.get("name") or k) for k, v in (md.get("sources") or {}).items() if not v.get("builtin")]
+    repos = {fn: e for fn, e in st.get("repos", {}).items() if e.get("plugin")}
     res = {}
-    for fn, e in st.get("repos", {}).items():
-        if not e.get("plugin"):
+    for plug, want in parse_zuordnung(load_settings().get("zuordnung")).items():
+        for fn, e in repos.items():
+            if norm(want) in (norm(fn), norm(fn.split("/")[-1])):
+                mod = next((m_ for m_ in e.get("modules", []) if norm(m_["name"]) == norm(plug)), _module_of(e, ""))
+                res[plug] = (fn, mod)
+    for plug in names:
+        if plug in res:
             continue
-        for plug in names:
-            if norm(plug) == norm(e.get("name")) or norm(plug) == norm(fn.split("/")[-1]):
-                res[plug] = fn
-        if fn not in res.values():  # ueber Klassen
-            hit = {cs[c] for c in cs if c in e.get("classes", {})}
-            for p in hit:
-                res.setdefault(p, fn)
+        for fn, e in repos.items():
+            mod = next((m_ for m_ in e.get("modules", []) if norm(m_["name"]) == norm(plug)), None)
+            if mod or norm(plug) == norm(fn.split("/")[-1]):
+                res[plug] = (fn, mod or _module_of(e, ""))
+                break
+    for c, plug in cs.items():
+        if plug in res:
+            continue
+        for fn, e in repos.items():
+            path = (e.get("classes") or {}).get(c)
+            if path:
+                res[plug] = (fn, _module_of(e, path))
+                break
     return res
 
 
@@ -380,8 +476,9 @@ def build_section(st, sd, md, m, rep, tips, token="", get=None):
     shares = m.get("sources") or {}
     frames = m.get("plugin_frames") or {}
     sources = (md.get("sources") or {})
-    for plug, fn in sorted(mp.items()):
+    for plug, (fn, mod) in sorted(mp.items()):
         e = st["repos"][fn]
+        e = dict(e, version=mod.get("version") or e.get("version"))
         mine = next((v.get("version") for k, v in sources.items() if (v.get("name") or k) == plug), "")
         status = ""
         if mine and e.get("version") and e["version"] != "?":
@@ -401,7 +498,8 @@ def build_section(st, sd, md, m, rep, tips, token="", get=None):
                 sec.append(("TEXT", f"    Quelle {sn[0]}:"))
                 for ln, tx in sn[1]:
                     sec.append(("TEXT", f"    {ln:5} | {tx.rstrip()[:140]}"))
-        fnd = sorted(e.get("findings", []), key=lambda f: (f["sev"] != "WARNUNG", not f.get("neu")))
+        mdir = mod.get("dir", "") if len(e.get("modules") or []) > 1 else ""
+        fnd = sorted((f for f in e.get("findings", []) if f["datei"].startswith(mdir)), key=lambda f: (f["sev"] != "WARNUNG", not f.get("neu")))
         shown = 0
         for f in fnd:
             if shown >= 8:
@@ -453,3 +551,19 @@ def report_text(st, errors=None, alle=False):
         lines.append("\n--- Aenderungen ---")
         lines += [f"{c['zeit']}  {c['text']}" for c in st["changes"][:20]]
     return "\n".join(lines)
+
+
+def run_headless(get=None):
+    """Fuer Aufgabenplanung/Hintergrund: pruefen, Zustand speichern, Zeile ins Protokoll schreiben."""
+    st, ch, er = check(get=get)
+    save_state(st)
+    line = time.strftime("%Y-%m-%d %H:%M") + f" | {len(st.get('repos', {}))} Repos, {len(ch)} Aenderung(en)"
+    line += "".join("\n    " + c for c in ch) + "".join("\n    FEHLER " + e for e in er)
+    try:
+        log = os.path.join(data_dir(), "github_protokoll.txt")
+        old = open(log, encoding="utf-8").read()[-20000:] if os.path.exists(log) else ""
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(old + line + "\n")
+    except Exception:
+        pass
+    return st, ch, er

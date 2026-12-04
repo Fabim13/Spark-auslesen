@@ -47,6 +47,7 @@ pre{flex:1;margin:0;padding:14px;overflow:auto;font:13px Consolas,monospace;whit
 <div class="bar">
 <span id="ghban" style="color:#b9c1dc;font-size:13px">GitHub: –</span>
 <input type="text" id="ghown" placeholder="GitHub-Konten (z. B. Fabim13, Org)" style="max-width:260px">
+<input type="text" id="ghmap" placeholder="Zuordnung (optional): Plugin=Repo, …" style="max-width:260px">
 <input type="password" id="ghtok" placeholder="Token (nur Lesezugriff, für private Repos)" style="flex:1;min-width:200px;padding:7px;border:1px solid #3b4670;border-radius:6px;background:#12172a;color:#fff">
 <button class="s" onclick="ghsave()">Speichern</button>
 <button class="s" id="ghchk" onclick="ghcheck()">Meine Plugins (GitHub) prüfen</button>
@@ -70,8 +71,8 @@ async function saveMd(){const r=await pywebview.api.save_report(null,'md');if(r)
 function copyOut(){const t=out.innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 async function save(){const r=await pywebview.api.save_report();if(r)show([['OK',r]])}
 async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).value=p;if(id==='in')run()}}
-async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghban').textContent=g.banner}catch(e){}}
-async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value);$('ghtok').value='';show([['OK',r]]);ghload()}
+async function ghload(){try{const g=await pywebview.api.gh_settings();$('ghown').value=g.owners;$('ghmap').value=g.zuordnung;$('ghtok').placeholder=g.token_gesetzt?'Token gespeichert (zum Ändern neu einfügen)':'Token (nur Lesezugriff, für private Repos)';$('ghban').textContent=g.banner}catch(e){}}
+async function ghsave(){const r=await pywebview.api.gh_save($('ghown').value,$('ghtok').value,$('ghmap').value);$('ghtok').value='';show([['OK',r]]);ghload()}
 function ghcheck(){wrap(pywebview.api.gh_check())}
 window.addEventListener('pywebviewready',()=>{ghload();setInterval(ghload,60000)});
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
@@ -131,12 +132,13 @@ class Api:
                      (f", {st['unread']} neue Änderung(en)!" if st.get("unread") else "")
         if self._gh_err:
             banner += " – Fehler: " + self._gh_err[0][:80]
-        return {"owners": ", ".join(s["owners"]), "banner": banner, "token_gesetzt": bool(s.get("token"))}
+        return {"owners": ", ".join(s["owners"]), "banner": banner, "token_gesetzt": bool(s.get("token")), "zuordnung": s.get("zuordnung", "")}
 
-    def gh_save(self, owners, token):
+    def gh_save(self, owners, token, zuordnung=None):
         import spark_github
         spark_github.save_settings(owners=[x.strip() for x in re.split(r"[,; ]+", owners or "") if x.strip()] or None,
-                                   token=token.strip() if token and token.strip() else None)
+                                   token=token.strip() if token and token.strip() else None,
+                                   zuordnung=zuordnung.strip() if zuordnung is not None else None)
         return "GitHub-Einstellungen gespeichert."
 
     def gh_check(self):
@@ -287,9 +289,15 @@ def selftest(path, report):
             time.sleep(1)
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             res["neue_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("in2", "upd", "deo", "save"))
-            res["github_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("ghown", "ghtok", "ghchk", "ghuse", "ghban"))
+            res["github_bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ("ghown", "ghtok", "ghchk", "ghuse", "ghban", "ghmap"))
             gs = api.gh_settings()
             res["github_einstellungen_ok"] = "Fabim13" in gs["owners"] and "GitHub" in gs["banner"]
+            import spark_github as _g
+            _g.save_settings(token="selftest-token-123", zuordnung="A=B")
+            raw_set = open(os.path.join(_g.data_dir(), "einstellungen.json"), encoding="utf-8").read()
+            res["token_verschluesselt_ok"] = _g.load_settings()["token"] == "selftest-token-123" and \
+                ("selftest-token-123" not in raw_set if os.name == "nt" else True) and api.gh_settings()["zuordnung"] == "A=B"
+            _g.save_settings(token="", zuordnung="")
             res["github_funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in ("ghsave", "ghcheck", "ghload"))
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
@@ -347,6 +355,10 @@ def selftest(path, report):
 
 
 def main():
+    if "--github-check" in sys.argv:        # Aufgabenplanung: ohne Fenster pruefen und beenden
+        import spark_github
+        spark_github.run_headless()
+        return
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()

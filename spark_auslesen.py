@@ -1598,13 +1598,20 @@ def main():
     ap.add_argument("--leitfaden", action="store_true", help="Leitfaden: Paper-Server optimieren (ohne Profil)")
     ap.add_argument("--github", action="store_true", help="eigene Plugin-Repos auf GitHub pruefen und ins Profil einbeziehen")
     ap.add_argument("--github-watch", type=float, metavar="STUNDEN", nargs="?", const=-1, help="Endlosschleife: GitHub regelmaessig pruefen")
+    ap.add_argument("--github-check", action="store_true", help="GitHub still pruefen und ins Protokoll schreiben (fuer Aufgabenplanung)")
+    ap.add_argument("--github-zuordnung", metavar="TEXT", help='Plugin-Repo-Zuordnung speichern, z. B. "MeinPlugin=Repo, Anderes=Besitzer/Repo"')
     ap.add_argument("--github-konto", metavar="NAMEN", help="GitHub-Konten (Komma-getrennt) speichern")
     ap.add_argument("--github-token", metavar="TOKEN", help="GitHub-Token (nur Lesezugriff) speichern, fuer private Repos")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
-    if a.github_konto or a.github_token:
+    if a.github_check:
         import spark_github
-        spark_github.save_settings(owners=[x.strip() for x in a.github_konto.split(",") if x.strip()] if a.github_konto else None,
+        st, ch, er = spark_github.run_headless()
+        print(f"{len(st.get('repos', {}))} Repos, {len(ch)} Aenderung(en)", *["\n  FEHLER " + e for e in er])
+        return
+    if a.github_konto or a.github_token or a.github_zuordnung is not None:
+        import spark_github
+        spark_github.save_settings(zuordnung=a.github_zuordnung, owners=[x.strip() for x in a.github_konto.split(",") if x.strip()] if a.github_konto else None,
                                    token=a.github_token)
         print("GitHub-Einstellungen gespeichert.")
         if not (a.github or a.profil):

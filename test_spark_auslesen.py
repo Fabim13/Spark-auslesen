@@ -405,6 +405,44 @@ st2, ch2, er2 = gh.check(owners=["Fabim13"], token="", state={"repos": {}, "chan
 assert er2 and "Rate-Limit" in er2[0]
 assert "GITHUB-PRUEFUNG" in gh.report_text(st, er2)
 
+# Mehrere Module in einem Repo + manuelle Zuordnung + Protokoll
+def fake_multi(path, token="", raw=False):
+    if path.startswith("users/Fabim13/repos"):
+        return [dict(full_name="Fabim13/Mono", name="Mono", owner=dict(login="Fabim13"), default_branch="main", private=True,
+                     pushed_at="x", html_url="u", language="Java")]
+    if path.endswith("/commits/main"):
+        return dict(sha="m1", commit=dict(message="x", committer=dict(date="2026-01-01T00:00:00Z")))
+    if "/git/trees/" in path:
+        return dict(tree=[dict(type="blob", path="core/src/main/resources/plugin.yml", size=5),
+                          dict(type="blob", path="extra/src/main/resources/plugin.yml", size=5),
+                          dict(type="blob", path="core/src/main/java/com/example/LaggyPlugin.java", size=9, sha="c1"),
+                          dict(type="blob", path="extra/src/main/java/com/example/Other.java", size=9, sha="c2")])
+    if "core/src/main/resources/plugin.yml" in path:
+        return "name: Kern\nversion: 3.0\n"
+    if "extra/src/main/resources/plugin.yml" in path:
+        return "name: Extra\nversion: 1.0\n"
+    if "LaggyPlugin.java" in path:
+        return JAVA
+    return "class Other { void a(){ Thread.sleep(5); } }"
+stm, _, erm = gh.check(owners=["Fabim13"], token="", state={"repos": {}, "changes": [], "stand": None}, get=fake_multi)
+mono = stm["repos"]["Fabim13/Mono"]
+assert [m_["name"] for m_ in mono["modules"]] == ["Kern", "Extra"] and mono["modules"][0]["dir"] == "core/"
+mdm = {"sources": {"LaggyPlugin": dict(name="LaggyPlugin", version="1.0")}}
+sdm = {"class_sources": {"com.example.LaggyPlugin": "LaggyPlugin"}}
+mm = gh.match_repos(stm, sdm, mdm)                              # per Klasse -> Modul "Kern"
+assert mm["LaggyPlugin"][0] == "Fabim13/Mono" and mm["LaggyPlugin"][1]["name"] == "Kern", mm
+gh.save_settings(zuordnung="LaggyPlugin=Mono"); assert gh.match_repos(stm, {"class_sources": {}}, mdm)["LaggyPlugin"][0] == "Fabim13/Mono"
+gh.save_settings(zuordnung="")
+assert gh.parse_zuordnung("A=b, C=d/e") == {"A": "b", "C": "d/e"}
+gh.save_settings(token="geheim123"); assert gh.load_settings()["token"] == "geheim123"
+assert "geheim123" in open(os.path.join(tmp, "einstellungen.json")).read() or os.name == "nt"
+gh.save_settings(token="")
+os.environ["SPARK_AUSLESEN_HOME"] = tmp
+_g = gh._get; gh._get = fake_get
+STATE["repos"] = ["LaggyPlugin"]
+gh.run_headless(get=fake_get); gh._get = _g
+assert "Repos" in open(os.path.join(tmp, "github_protokoll.txt"), encoding="utf-8").read()
+
 # ---------- 8c. Kaputte Eingaben -> verstaendliche Meldung statt Absturz ----------
 for bad in (b"", b"\x00\x01garbage", b"<html>404</html>", raw[:len(raw) // 2], b"{abc"):
     try:
