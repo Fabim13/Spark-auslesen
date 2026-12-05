@@ -318,6 +318,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
      <label>Datenordner</label><div id="s_dir" class="sub" style="word-break:break-all">–</div>
      <label>Darstellung</label><div class="row" style="flex-wrap:nowrap"><select id="s_theme" onchange="saveProg()"><option value="dunkel">Dunkel</option><option value="hell">Hell</option></select>
       <select id="s_lang" onchange="saveProg()"><option value="de">Deutsch</option><option value="en">English (Oberfläche)</option></select></div>
+     <label>Ziel-Spielerzahl</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_ziel" min="1" max="500" style="max-width:110px" onchange="saveProg()"><span class="sub">Gleichzeitige Spieler, für die der Server ausgelegt sein soll (Richtwert Paper: 25–30). Die Auswertung rechnet darauf hoch.</span></div>
      <label>Wissensbasis</label><div class="row" style="flex-wrap:nowrap"><span id="s_wissen" style="flex:1">–</span><button class="b sm" onclick="wissenUpdate()">Jetzt aktualisieren</button></div>
     </div>
    </div>
@@ -580,7 +581,7 @@ async function srvDel(){const n=$('srvsel').value;if(!confirm('Server „'+n+'�
 async function diag(){const r=$('r-diag');r.className='res on';r.textContent='Prüfe …';const l=await pywebview.api.diagnose();r.innerHTML=l.map(x=>'<span class="'+x[0]+'">'+x[1]+'</span>').join('\n')}
 async function fehlerbericht(){const t=await pywebview.api.fehlerbericht();copyText(t);toast('Fehlerbericht kopiert – ohne Passwörter, bereit zum Einfügen.')}
 async function wissenUpdate(){$('s_wissen').textContent='Suche …';const r=await pywebview.api.wissen_update();$('s_wissen').textContent=r.ok?'Stand '+r.stand:r.msg;toast(r.msg)}
-async function saveProg(){const r=await pywebview.api.settings_save('programm',{theme:$('s_theme').value,sprache:$('s_lang').value});if(r.ok){applyTheme($('s_theme').value);applyLang($('s_lang').value)}else toast(r.msg)}
+async function saveProg(){const r=await pywebview.api.settings_save('programm',{theme:$('s_theme').value,sprache:$('s_lang').value,ziel_spieler:$('s_ziel').value});if(r.ok){applyTheme($('s_theme').value);applyLang($('s_lang').value)}else toast(r.msg)}
 function applyTheme(t){document.body.classList.toggle('light',t==='hell')}
 /* ---- Englische Oberfläche (nur Bedienelemente; Auswertungstexte bleiben deutsch) */
 const EN={'Auswerten':'Analyze','Vergleichen':'Compare','Verlauf':'History','Wissen':'Knowledge','Server-Configs':'Server configs','Einstellungen':'Settings','Letzte Configs':'Recent configs',
@@ -658,7 +659,7 @@ async function loadSettings(){
   $('s_gh_owners').value=s.owners;$('s_gh_map').value=s.zuordnung;$('s_gh_hours').value=s.interval_h;
   $('s_gh_token').value=s.token||'';$('s_gh_token').placeholder=s.token_gesetzt?'':'GitHub-Token (optional)';
   $('s_w_on').checked=!!s.waechter;$('s_w_min').value=s.waechter_min;$('s_w_tps').value=s.waechter_tps;$('s_w_discord').value=s.discord_url||'';$('w-tag').textContent=s.waechter?'aktiv':'aus';$('w-tag').className='tag'+(s.waechter?' ok':'');
-  $('s_theme').value=s.theme;$('s_lang').value=s.sprache;$('s_wissen').textContent='Stand '+(s.wissen_stand||'–');$('srvdel').style.display=s.server_aktiv==='Standard'?'none':'';
+  $('s_theme').value=s.theme;$('s_ziel').value=s.ziel_spieler||30;$('s_lang').value=s.sprache;$('s_wissen').textContent='Stand '+(s.wissen_stand||'–');$('srvdel').style.display=s.server_aktiv==='Standard'?'none':'';
   $('s_version').textContent=s.version;$('s_dir').textContent=s.datenordner;
   $('srv-tag').textContent=s.server_status;$('srv-tag').className='tag'+(s.server_ok?' ok':'');
   $('gh-tag').textContent=s.gh_status;$('gh-tag').className='tag'+(s.gh_ok?' ok':'');

@@ -152,3 +152,10 @@ Gesamturteil, Top-Maßnahmen und einklappbare Abschnitte; „Rohtext“ zeigt di
 ## Automatische Veröffentlichung
 
 Jeder Push auf einen `claude/**`-Branch löst den Workflow aus: Python-Tests, UI-Tests, Windows-Build, Installer, Installationstest und GUI-Selbsttest. Sind alle grün, wird `main` per Fast-Forward auf diesen Stand gesetzt und automatisch das Release `v1.0.<Anzahl Commits>` mit `SparkAuslesen-Setup.exe` veröffentlicht (Push auf `main` selbst veröffentlicht ebenfalls). Schlägt ein Test fehl, passiert nichts. Enthält `main` Commits, die der Branch nicht hat, bricht der Fast-Forward mit einer Meldung ab – dann `main` in den Branch mergen.
+
+## Ziel: 25 bis 30 Spieler
+
+In den Einstellungen (Programm) gibt es die **Ziel-Spielerzahl** (Standard 30). Die Auswertung enthält dann den Abschnitt *Eignung für N Spieler*:
+Hochrechnung des MSPT auf die Zielzahl (Regression über die Zeitfenster des Profils, sonst grobe Skalierung), Chunk-Budget, Heap-Check und strengere
+Richtwerte (view-distance 8, simulation-distance 5–6, Mob-Cap 30–40, Entity-Tracking-Reichweiten, Kollisionen, Auto-Save). Das komplette Rezept steht
+im Leitfaden (Abschnitt 11, `--leitfaden`).

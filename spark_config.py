@@ -12,6 +12,15 @@ import sys
 FILE_LABEL = {"paper-world-defaults": "paper-world-defaults.yml", "paper-global": "paper-global.yml",
               "spigot": "spigot.yml", "bukkit": "bukkit.yml", "server.properties": "server.properties"}
 WIRKUNG = {"hoch": 0, "mittel": 1, "niedrig": 2}
+ZIEL = 30          # Ziel-Spielerzahl des Servers (Einstellung 'ziel_spieler'; Richtwert 25 bis 30)
+
+
+def set_ziel(n):
+    global ZIEL
+    try:
+        ZIEL = max(1, min(500, int(n)))
+    except (TypeError, ValueError):
+        ZIEL = 30
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +196,7 @@ class Ctx:
         ss = md.get("system_statistics") or {}
         world = ps.get("world") or {}
         self.players = ps.get("player_count", 0)
+        self.ziel = ZIEL
         self.entity_counts = world.get("entity_counts") or {}
         self.cpu_threads = (ss.get("cpu") or {}).get("threads", 0)
         self.proxy = False
@@ -234,10 +244,12 @@ def _unl(v, c):  # unbegrenzt
 
 ADVICE = [
     # --- server.properties ---
-    ("server.properties", "simulation-distance", _gt(8), "5 bis 8 (nicht unter 5)", "hoch", "mittel",
+    ("server.properties", "simulation-distance", lambda v, c: _num(v) is not None and _num(v) > (6 if c.ziel >= 25 else 8),
+     "5 bis 6 bei 25 bis 30 Spielern, sonst 5 bis 8 (nicht unter 5)", "hoch", "mittel",
      "Entities, Redstone und Block-Ticks laufen nur in diesem Radius - der groesste Hebel neben der Mob-Cap. "
      "Farmen auf Vanilla-Basis (Distanz 10) werden kleiner.", None),
-    ("server.properties", "view-distance", _gt(10), "8 bis 10", "mittel", "gering",
+    ("server.properties", "view-distance", lambda v, c: _num(v) is not None and _num(v) > (8 if c.ziel >= 25 else 10),
+     "8 bei 25 bis 30 Spielern, sonst 8 bis 10", "mittel", "gering",
      "Kostet vor allem RAM und Netzwerk; Chunks pro Spieler = ((VD+2)*2+1)^2.", None),
     ("server.properties", "entity-broadcast-range-percentage", _gt(100), "100 oder weniger", "niedrig", "gering",
      "Entities werden weiter gesendet = mehr Netzwerk- und Client-Last.", None),
@@ -246,7 +258,8 @@ ADVICE = [
     ("server.properties", "region-file-compression", _is("deflate"), "lz4 (optional)", "niedrig", "gering",
      "lz4 spart CPU beim Chunk-Speichern/Laden, Dateien werden etwas groesser und sind nicht Vanilla-kompatibel.", None),
     # --- bukkit.yml ---
-    ("bukkit", "spawn-limits.monsters", _gt(45), "20 (kleine/Skyblock-Server) bis 45 (Farm-Server)", "hoch", "gering",
+    ("bukkit", "spawn-limits.monsters", lambda v, c: _num(v) is not None and _num(v) > (40 if c.ziel >= 25 else 45),
+     "30 bis 40 bei 25 bis 30 Spielern (20 bei Skyblock, bis 45 bei Farm-Server)", "hoch", "gering",
      "Mob-Cap ist der staerkste Hebel gegen Mob-Last; eine Senkung um bis ~50 % faellt kaum auf. "
      "mob-spawn-range in spigot.yml mit anpassen (49 -> 6/7, 42 -> 6, 35 -> 5/6).", None),
     ("bukkit", "spawn-limits.animals", _gt(10), "5 bis 10", "mittel", "gering", "Weniger Tiere = weniger Pathfinding/Kollisionen.", None),
@@ -259,6 +272,25 @@ ADVICE = [
     ("spigot", "nerf-spawner-mobs", _is(False), "true (nur wenn Spawner verschiebbar sind)", "niedrig", "mittel",
      "Mobs aus Spawnern ohne KI; dazu spawner-nerfed-mobs-should-jump=true in paper-world-defaults.yml.", None),
 
+    # --- Kapazitaet fuer 25 bis 30 Spieler (Paper-Performance-Leitfaeden) ---
+    ("spigot", "entity-tracking-range.animals", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 48, "48", "mittel", "gering",
+     "Tiere werden nur noch bis 48 Bloecke an Clients gesendet - spart bei vielen Spielern Netzwerk und Server-Zeit (Netty/Tracker).", None),
+    ("spigot", "entity-tracking-range.monsters", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 48, "48", "mittel", "gering",
+     "Monster werden nur bis 48 Bloecke gesendet - der Entity-Tracker ist bei 25+ Spielern einer der groessten Posten.", None),
+    ("spigot", "entity-tracking-range.misc", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 32, "32", "mittel", "gering",
+     "Items, Loren, Rahmen: kurze Sichtweite reicht, spart Pakete pro Spieler.", None),
+    ("spigot", "entity-tracking-range.players", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 64, "64", "niedrig", "gering",
+     "Andere Spieler muessen nicht ueber 64 Bloecke einzeln getrackt werden (Sicht bleibt durch view-distance begrenzt).", None),
+    ("paper-world-defaults", "collisions.max-entity-collisions", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 2, "2", "mittel", "gering",
+     "Begrenzt Kollisions-Berechnungen pro Entity - Mob-Haufen kosten sonst quadratisch viel Zeit. Entity-Cramming wirkt dann etwas anders.", None),
+    ("paper-world-defaults", "chunks.max-auto-save-chunks-per-tick", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 8, "8", "mittel", "kein",
+     "Speichert pro Tick weniger Chunks - verteilt die Auto-Save-Last gleichmaessiger (keine Lag-Spitzen alle paar Minuten).", None),
+    ("paper-world-defaults", "entities.spawning.non-player-arrow-despawn-rate", lambda v, c: c.ziel >= 20 and str(v).lower() == "default", "20", "niedrig", "kein",
+     "Pfeile von Skeletten verschwinden nach 20 Ticks nach dem Aufprall statt nach 1 Minute.", None),
+    ("paper-world-defaults", "entities.spawning.creative-arrow-despawn-rate", lambda v, c: c.ziel >= 20 and str(v).lower() == "default", "20", "niedrig", "kein",
+     "Creative-Pfeile verschwinden schneller - weniger Entities.", None),
+    ("paper-world-defaults", "entities.spawning.alt-item-despawn-rate.enabled", lambda v, c: c.ziel >= 20 and v is False, "true (Muell-Items schneller entfernen)", "niedrig", "gering",
+     "Cobblestone, Dirt, Netherrack u. a. verschwinden nach ca. 5 s statt 5 min (Liste in der Config pruefen).", None),
     # --- weitere Empfehlungen aus dem Paper-Optimierungsleitfaden ---
     ("server.properties", "network-compression-threshold", lambda v, c: c.proxy and _num(v) not in (None, -1.0), "-1 (hinter Proxy auf demselben Rechner)", "niedrig", "kein",
      "Der Proxy komprimiert bereits; doppelte Kompression kostet nur CPU.", None),
@@ -356,6 +388,76 @@ def data_advice(cfg, ctx):
     if ctx.players == 0 and False:
         pass
     return out
+
+
+def _projektion(window_stats, ziel, players_now):
+    """Schaetzt den MSPT-Median bei 'ziel' Spielern. Gibt (mspt, Basis-Text) oder (None, Grund) zurueck."""
+    rows = [(s.get("players", 0), s.get("mspt_median", 0.0)) for s in (window_stats or {}).values() if s.get("mspt_median")]
+    if not rows:
+        return None, "Im Profil sind keine Zeitfenster-Messwerte enthalten."
+    maxp = max(p for p, _ in rows)
+    if maxp < 1:
+        return None, "Waehrend des Profils war kein Spieler online - es zeigt nur den Leerlauf. Profil bei Betrieb mit Spielern aufnehmen."
+    xs, ys = [p for p, _ in rows], [m for _, m in rows]
+    if len(rows) >= 4 and max(xs) - min(xs) >= 3:
+        n = len(rows)
+        mx, my = sum(xs) / n, sum(ys) / n
+        sxx = sum((x - mx) ** 2 for x in xs)
+        b = max(0.0, sum((x - mx) * (y - my) for x, y in rows) / sxx) if sxx else 0.0
+        a = max(0.0, my - b * mx)
+        return a + b * ziel, f"aus dem Verlauf: ca. {a:.1f} ms Grundlast + {b:.2f} ms je Spieler (Spieler {min(xs)} bis {max(xs)} im Profil)"
+    srt = sorted(ys)
+    med = srt[len(srt) // 2]
+    p = max(1, round(sum(xs) / len(xs)))
+    if p >= ziel:
+        return med, f"gemessen bei {p} Spielern - das entspricht schon dem Ziel"
+    return med * (0.25 + 0.75 * ziel / p), (f"Hochrechnung von {p} Spielern (Annahme: 25 % der Tick-Zeit sind spielerunabhaengig) - ungenau, "
+                                             "besser ein Profil bei mehr Spielern aufnehmen")
+
+
+def kapazitaet(cfg, ctx, window_stats, md, rep, tips):
+    """Bewertet, ob der Server fuer die Ziel-Spielerzahl (Richtwert 25 bis 30) ausgelegt ist."""
+    z = ctx.ziel
+    sec = rep.section(f"Eignung fuer {z} Spieler")
+    sec.append(("TEXT", f"Ziel: {z} Spieler gleichzeitig (Einstellung 'Ziel-Spielerzahl'; Richtwert fuer einen Paper-Server: 25 bis 30)."))
+    proj, basis = _projektion(window_stats, z, ctx.players)
+    if proj is None:
+        sec.append(("TEXT", f"MSPT-Hochrechnung nicht moeglich: {basis}"))
+    else:
+        txt = f"Erwarteter MSPT-Median bei {z} Spielern: ca. {proj:.0f} ms (Grenze 50 ms) - {basis}."
+        if proj > 50:
+            sec.append(("KRITISCH", txt + f" Der Server haelt {z} Spieler so NICHT bei 20 TPS."))
+            tips.append(f"Fuer {z} Spieler reicht die Leistung voraussichtlich nicht (erwartet ca. {proj:.0f} ms pro Tick) - Mob-Cap, Distanzen und Plugins optimieren.")
+        elif proj > 35:
+            sec.append(("WARNUNG", txt + " Wenig Reserve fuer Spitzen (Farmen, Chunk-Generierung, Backups)."))
+            tips.append(f"Fuer {z} Spieler wird es eng (erwartet ca. {proj:.0f} ms pro Tick) - Empfehlungen unter 'Optimierungspotenzial' umsetzen.")
+        else:
+            sec.append(("OK", txt + " Genug Reserve."))
+    sd, vd = ctx.sim, ctx.view
+    per_view = ((vd + 2) * 2 + 1) ** 2
+    per_sim = (2 * sd + 1) ** 2
+    sec.append(("TEXT", f"Chunk-Budget bei {z} Spielern (obere Grenze, Ueberlappung senkt es): bis {z * per_view} geladene Chunks "
+                        f"(view-distance {vd}), bis {z * per_sim} tickende Chunks (simulation-distance {sd})."
+                        + (f" Aktuell im Profil: {ctx.chunks} Chunks." if ctx.chunks else "")))
+    if z >= 25 and sd > 6:
+        sec.append(("WARNUNG", f"simulation-distance {sd} bei {z} Spielern = bis zu {z * per_sim} tickende Chunks. Empfohlen: 5 bis 6 "
+                               f"({z * (2 * 6 + 1) ** 2} Chunks) - der groesste Hebel fuer viele Spieler."))
+    if z >= 25 and vd > 8:
+        sec.append(("TEXT", f"view-distance {vd}: 8 reicht fuer {z} Spieler meist aus und spart RAM und Netzwerk."))
+    vm = ((md.get("system_statistics") or {}).get("java") or {}).get("vm_args", "") or ""
+    xmx = _heap_gb(vm, "Xmx")
+    if xmx is not None:
+        if xmx < 6 and z >= 20:
+            sec.append(("WARNUNG", f"Java-Heap nur {xmx:.1f} GB - fuer {z} Spieler (Paper, G1) sind 8 bis 10 GB ein guter Richtwert."))
+            tips.append(f"Heap fuer {z} Spieler auf 8 bis 10 GB erhoehen (aktuell {xmx:.1f} GB).")
+        elif xmx > 16:
+            sec.append(("TEXT", f"Java-Heap {xmx:.1f} GB ist fuer {z} Spieler mehr als noetig - 8 bis 10 GB reichen und halten GC-Pausen kurz."))
+        else:
+            sec.append(("OK", f"Java-Heap {xmx:.1f} GB passt fuer {z} Spieler."))
+    mcap = _num(cfg.get("bukkit", "spawn-limits.monsters"))
+    if mcap is not None and cfg.get("paper-world-defaults", "entities.spawning.per-player-mob-spawns") is False and z >= 20:
+        sec.append(("WARNUNG", "per-player-mob-spawns ist aus: Bei vielen Spielern verteilt sich die Mob-Cap ungleich (einzelne Spieler 'verbrauchen' sie). Auf true stellen."))
+    sec.append(("TEXT", "Komplettes Rezept fuer 25 bis 30 Spieler: 'Leitfaden' (Abschnitt 11) bzw. Befehl --leitfaden."))
 
 
 def check_advice(cfg, ctx):
@@ -540,6 +642,7 @@ def analyse_config(md, rep, tips, healthy, window_stats=None):
     rep.config_flat = {k: dict(v) for k, v in cfg.files.items()}
     cons = check_consistency(cfg, ctx)
     devs = deviations(cfg)
+    kapazitaet(cfg, ctx, window_stats, md, rep, tips)
 
     if cons:
         s = rep.section("Konfiguration: Konsistenz-Pruefung")
@@ -784,6 +887,25 @@ LEITFADEN = """=== LEITFADEN: PAPER-SERVER OPTIMIEREN (Stand Paper 26.x / MC 1.2
    - Regelmaessig neu starten (z. B. taeglich nachts), Backups ausserhalb der Spitzenzeit (komprimierend async).
    - Ungenutzte/alte Welten entladen, gigantische Chunk-Regionen bereinigen (Entity-Hotspots).
    - Logs beobachten: 'Can't keep up!', Watchdog-Meldungen, Fehler-Spam kosten Zeit.
+
+11. Rezept fuer 25 bis 30 gleichzeitige Spieler (Paper, Survival)
+   Richtwert: Pro Spieler ca. 1,0 bis 1,5 ms Tick-Zeit; bei 30 Spielern bleiben so etwa 30 bis 40 ms - das Limit ist 50 ms.
+   Hardware : Hoher Einzelkern-Takt (ab ca. 4 GHz Boost, moderne Architektur), 8 bis 10 GB Heap (Xms = Xmx), NVMe-SSD, kein Swap.
+   Distanzen: view-distance 8, simulation-distance 5 bis 6 (spigot.yml mob-spawn-range auf 5 bis 6, despawn-ranges passend). Das ist der groesste Hebel:
+              30 Spieler x (2*6+1)^2 = 5070 tickende Chunks statt 8670 bei simulation-distance 8.
+   Mobs     : bukkit.yml spawn-limits: monsters 30 bis 40, animals 8, water-animals 3 bis 5, water-ambient 2, ambient 0;
+              paper-world-defaults entities.spawning.per-player-mob-spawns = true; Tier-/Villager-Farmen pro Spieler begrenzen.
+   Tracker  : spigot.yml entity-tracking-range: players 64, animals 48, monsters 48, misc 32, other 64 (weniger Pakete je Spieler).
+   Aktivierung: entity-activation-range wie in Abschnitt 6; tick-inactive-villagers=false, wake-up-inactive nur bei Bedarf.
+   Entities : paper-world-defaults collisions.max-entity-collisions = 2, alt-item-despawn-rate aktivieren, Pfeil-Despawn 20,
+              entity-per-chunk-save-limit (Pfeile/Schneebaelle/Perlen 20, XP-Orbs 50).
+   Speichern: chunks.max-auto-save-chunks-per-tick = 8, auto-save-interval default lassen; Welt vorab generieren (Chunky) + Weltgrenze,
+              prevent-moving-into-unloaded-chunks = true (vermeidet synchrones Chunk-Laden).
+   Hopper / Redstone: hopper.cooldown-when-full, optimize-explosions, ggf. Alternate Current; Hopper-Ketten vermeiden.
+   Netzwerk : network-compression-threshold 256 (ohne Proxy) bzw. -1 hinter lokalem Proxy; packet-limiter belassen; Via*-Plugins nur wenn gebraucht.
+   Plugins  : Anticheat/Claim/Shop/Hologramm-Plugins kosten mit Spielerzahl am meisten - per spark die Top-Plugins pruefen, Datenbankzugriffe async.
+   Pruefen  : Profil bei vollem Betrieb (25 bis 30 Spieler, mind. 10 Minuten) aufnehmen; Ziel: MSPT-Median unter 35 ms, 95 % unter 50 ms.
+              Das Programm rechnet im Abschnitt 'Eignung fuer 30 Spieler' hoch, was bei Ziel-Spielerzahl zu erwarten ist.
 """
 
 

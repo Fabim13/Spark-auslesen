@@ -144,7 +144,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 30), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -178,7 +178,13 @@ class Api:
                 th, sp = v.get("theme", "dunkel"), v.get("sprache", "de")
                 if th not in ("dunkel", "hell") or sp not in ("de", "en"):
                     return {"ok": False, "msg": "Ungültige Auswahl."}
-                spark_github.save_settings(theme=th, sprache=sp)
+                try:
+                    zs = int(v.get("ziel_spieler") or 30)
+                except (TypeError, ValueError):
+                    zs = 0
+                if not 1 <= zs <= 500:
+                    return {"ok": False, "msg": "Ziel-Spielerzahl: 1 bis 500."}
+                spark_github.save_settings(theme=th, sprache=sp, ziel_spieler=zs)
                 return {"ok": True, "msg": "Gespeichert."}
             if section == "waechter":
                 mins, tps = int(v.get("waechter_min") or 30), float(v.get("waechter_tps") or 17)

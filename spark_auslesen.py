@@ -1107,6 +1107,11 @@ def analyse_platform(md, rep, m, tips):
 
 def config_section(md, rep, tips, healthy, window_stats=None):
     """Konfigurations-Analyse (Paper/Spigot/Bukkit/server.properties) - siehe spark_config.py."""
+    try:
+        import spark_github
+        spark_config.set_ziel(spark_github.load_settings().get("ziel_spieler", 30))
+    except Exception:
+        spark_config.set_ziel(30)
     full, _ = spark_config.analyse_config(md, rep, tips, healthy, window_stats)
     return full
 

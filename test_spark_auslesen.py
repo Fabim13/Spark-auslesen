@@ -780,6 +780,17 @@ assert c1 and c2 and c1 != c2 and sa.config_store("c", fake2) == c2 and len(sa.c
 df = sa.config_diff(sa.config_get(c2), sa.config_get(c1))
 assert sorted(d[0] for d in df) == ["geaendert", "neu"], df
 assert sa.config_get("../x") is None
+import spark_config as _sc
+_ws = {i: {"players": p, "mspt_median": 10 + 1.5 * p, "start_time": i} for i, p in enumerate([2, 5, 8, 12, 15, 10])}
+_pj, _ = _sc._projektion(_ws, 30, 10)
+assert abs(_pj - 55.0) < 1.0, _pj          # 10 + 1.5*30
+_pj2, _ = _sc._projektion({0: {"players": 10, "mspt_median": 20, "start_time": 0}}, 30, 10)
+assert abs(_pj2 - 50.0) < 0.1, _pj2        # 20*(0.25+0.75*3)
+assert _sc._projektion({0: {"players": 0, "mspt_median": 20, "start_time": 0}}, 30, 0)[0] is None
+_sc.set_ziel(30)
+_txt = sa.render(sa.analyse_data(gzip.decompress(open("sample_profile.bin", "rb").read()), "application/x-spark-sampler"))
+assert "Eignung fuer 30 Spieler" in _txt and "Ziel: 30 Spieler" in _txt, "Kapazitaetsabschnitt fehlt"
+
 import spark_update as _su
 _cmd = _su.install_befehl(r"C:\Users\Fabi\AppData\Local\Temp\SparkAuslesen-Setup.exe")
 assert _cmd.startswith("ping -n 4") and '"C:\\Users\\Fabi\\AppData\\Local\\Temp\\SparkAuslesen-Setup.exe" /SILENT' in _cmd and "/CLOSEAPPLICATIONS" in _cmd, _cmd
