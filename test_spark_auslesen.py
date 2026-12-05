@@ -819,6 +819,13 @@ try:
     ex.discord_senden("https://evil.example/api/webhooks/1", "x"); raise SystemExit("Discord-Pruefung fehlt")
 except ValueError:
     pass
+_real = """[15:33:33 INFO]: [⚡] TPS from last 5s, 10s, 1m, 5m, 15m:
+[15:33:33 INFO]: [⚡]  20.0, *20.0, 20.0, 20.0, 20.0
+[15:33:33 INFO]: [⚡] 
+[15:33:33 INFO]: [⚡] Tick durations (min/med/95%ile/max ms) from last 10s, 1m:
+[15:33:33 INFO]: [⚡]  3.9/10.0/12.0/19.3;  3.8/10.0/12.0/25.6
+"""   # echte Ausgabe aus dem Crafty-Log (Paper 26.3)
+assert ex.tps_parse(_real) == 20.0 and ex.tps_parse(_real.replace("20.0, *20.0, 20.0", "19.9, *18.5, 12.3")) == 12.3
 print("8l Extras OK")
 
 # ---- 8m: Server-Profile, Wissensbasis, Bericht, Diagnose
