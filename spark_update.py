@@ -84,10 +84,18 @@ def download(asset, dest_dir=None, token="", opener=None):
     return path
 
 
+def install_befehl(path):
+    """Kommandozeile: kurz warten, bis die App beendet ist, dann den Installer still starten."""
+    return f'ping -n 4 127.0.0.1 >nul & "{path}" /SILENT /NORESTART /CLOSEAPPLICATIONS /RESTART=1'
+
+
 def install(path):
-    """Startet den Installer still (schliesst/ersetzt die App, startet sie danach neu)."""
-    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0       # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    subprocess.Popen([path, "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTART=1"], close_fds=True, creationflags=flags)
+    """Startet den Installer entkoppelt und mit kurzer Wartezeit; die App muss sich danach selbst beenden."""
+    if os.name == "nt":
+        flags = 0x00000008 | 0x00000200 | 0x08000000     # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+        subprocess.Popen(install_befehl(path), shell=True, close_fds=True, creationflags=flags)
+    else:
+        subprocess.Popen([path, "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTART=1"], close_fds=True)
 
 
 def status_text(info):

@@ -780,6 +780,9 @@ assert c1 and c2 and c1 != c2 and sa.config_store("c", fake2) == c2 and len(sa.c
 df = sa.config_diff(sa.config_get(c2), sa.config_get(c1))
 assert sorted(d[0] for d in df) == ["geaendert", "neu"], df
 assert sa.config_get("../x") is None
+import spark_update as _su
+_cmd = _su.install_befehl(r"C:\Users\Fabi\AppData\Local\Temp\SparkAuslesen-Setup.exe")
+assert _cmd.startswith("ping -n 4") and '"C:\\Users\\Fabi\\AppData\\Local\\Temp\\SparkAuslesen-Setup.exe" /SILENT' in _cmd and "/CLOSEAPPLICATIONS" in _cmd, _cmd
 print("8k Konfig-Speicher OK")
 
 # ---- 8l: Extras (Snippets, Massnahmen, Kurzbericht, Waechter)

@@ -19,6 +19,9 @@ PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayIcon={app}\SparkAuslesen.exe
 WizardStyle=modern
 SetupIconFile=..\assets\icon.ico
+CloseApplications=yes
+CloseApplicationsFilter=SparkAuslesen.exe
+RestartApplications=no
 
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
@@ -47,4 +50,24 @@ Filename: "schtasks.exe"; Parameters: "/Delete /TN ""SparkAuslesen GitHub"" /F";
 function RestartWanted: Boolean;
 begin
   Result := ExpandConstant('{param:RESTART|0}') = '1';
+end;
+
+procedure AppBeenden;
+var rc: Integer;
+begin
+  { Falls die App noch laeuft (auch der PyInstaller-Elternprozess): beenden, damit die Datei ersetzt/geloescht werden kann }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM SparkAuslesen.exe', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  Sleep(700);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  AppBeenden;
+  Result := '';
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  AppBeenden;
+  Result := True;
 end;

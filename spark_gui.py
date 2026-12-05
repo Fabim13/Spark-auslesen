@@ -111,8 +111,15 @@ class Api:
             spark_update.install(path)
         except Exception as e:
             return classify(f"[KRITISCH] Update fehlgeschlagen: {e}")
-        threading.Timer(1.5, lambda: self._main and self._main.destroy()).start()
-        return classify(f"[OK] Version {info['neueste']} wird installiert - das Programm startet danach neu.")
+        spark_extras.log(f"Update auf {info['neueste']} gestartet - Programm beendet sich")
+        self._beenden(0.6, 3.0)
+        return classify(f"[OK] Version {info['neueste']} wird installiert - das Programm schließt sich jetzt und startet danach neu.")
+
+    def _beenden(self, fenster_s=0.6, hart_s=3.0):
+        """Fenster schliessen; bleibt der Prozess trotzdem haengen, nach hart_s hart beenden (der Installer wartet kurz)."""
+        threading.Timer(fenster_s, lambda: self._main and self._main.destroy()).start()
+        if not self._selftest:
+            threading.Timer(hart_s, lambda: os._exit(0)).start()
 
     # ---- Einstellungsseite
     def settings_get(self):
