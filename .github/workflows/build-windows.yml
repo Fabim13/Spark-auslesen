@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
   release:
     types: [published]
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   ui-tests:
     runs-on: ubuntu-latest
@@ -115,8 +118,17 @@ jobs:
       - if: github.event_name == 'release'
         run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe --clobber
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-      - name: Release veroeffentlichen (bei Push auf main)
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      - name: main nachziehen (nur Fast-Forward, nach gruenen Tests)
+        if: startsWith(github.ref, 'refs/heads/claude/') && github.event_name == 'push'
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor origin/main HEAD
+          if ($LASTEXITCODE -ne 0) { throw "main enthaelt Commits, die dieser Branch nicht hat - kein automatischer Fast-Forward. Bitte main in den Branch mergen." }
+          git push origin "HEAD:refs/heads/main"
+          if ($LASTEXITCODE -ne 0) { throw "Push auf main fehlgeschlagen" }
+          "main auf $env:GITHUB_SHA gesetzt"
+      - name: Release veroeffentlichen (jede neue Version nach gruenen Tests)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude/'))
         run: |
           gh release view "v$env:VERSION" 2>$null
           if ($LASTEXITCODE -eq 0) {

@@ -148,3 +148,7 @@ Gesamturteil, Top-Maßnahmen und einklappbare Abschnitte; „Rohtext“ zeigt di
 ## Tests
 
 `python test_spark_auslesen.py` (Logik) und `node tests/ui/ui_test.js` (Oberfläche mit Playwright: alle Seiten, Modi, Themes, zwei Fensterbreiten, JS-Fehler, Überlauf; benötigt `sample_profile.bin` aus dem ersten Test). Beides läuft in GitHub Actions vor dem Windows-Build, dazu der GUI-Selbsttest der installierten App.
+
+## Automatische Veröffentlichung
+
+Jeder Push auf einen `claude/**`-Branch löst den Workflow aus: Python-Tests, UI-Tests, Windows-Build, Installer, Installationstest und GUI-Selbsttest. Sind alle grün, wird `main` per Fast-Forward auf diesen Stand gesetzt und automatisch das Release `v1.0.<Anzahl Commits>` mit `SparkAuslesen-Setup.exe` veröffentlicht (Push auf `main` selbst veröffentlicht ebenfalls). Schlägt ein Test fehl, passiert nichts. Enthält `main` Commits, die der Branch nicht hat, bricht der Fast-Forward mit einer Meldung ab – dann `main` in den Branch mergen.
