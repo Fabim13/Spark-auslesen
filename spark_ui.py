@@ -194,6 +194,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
     <div class="sub" id="live-sub">Lag-Profil direkt am Server aufzeichnen und danach auswerten.</div></div>
     <button class="b" id="rstart" onclick="rstart()">Lag-Profil starten</button>
     <button class="b" id="rstop" onclick="rstop()">Abholen &amp; auswerten</button>
+    <button class="b" onclick="serieDlg()" title="Mehrere kurze Profile nacheinander aufnehmen und den Durchschnitt auswerten">Messreihe …</button>
     <button class="b" onclick="viewer()">Spark-Viewer</button>
     <button class="b" onclick="cur()">Aus Viewer auswerten</button>
     <button class="b p" onclick="lagWizard()" title="Schritt für Schritt: Profiler starten, Lag abwarten, auswerten">Mein Server lagt …</button></div>
@@ -551,6 +552,21 @@ async function lagWizard(){
   const s=await pywebview.api.settings_get();
   if(!s.server_ok){dlg('<h2>Mein Server lagt</h2><div class="step">Dafür brauche ich einen Server-Zugang (Crafty oder RCON).</div><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="dlgClose();nav(\'einstellungen\')">Zugang einrichten</button></div>');return}
   dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 1 von 3 · Aufnahme starten</div><div>Ich starte den Profiler auf dem Server. Danach lässt du den Lag auftreten oder wartest, bis er wieder kommt.</div><label>Wie lange aufnehmen?</label><select id="lagmin"><option value="2">2 Minuten</option><option value="3" selected>3 Minuten</option><option value="5">5 Minuten</option><option value="10">10 Minuten</option></select><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="lagStart()">Aufnahme starten</button></div>')}
+let serieT=null;
+async function serieDlg(){
+  const s=await pywebview.api.settings_get();
+  if(!s.server_ok){dlg('<h2>Messreihe</h2><div class="step">Dafür brauche ich einen Server-Zugang (Crafty oder RCON).</div><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="dlgClose();nav(\'einstellungen\')">Zugang einrichten</button></div>');return}
+  dlg('<h2>Messreihe</h2><div class="step">Durchschnitt aus mehreren Profilen</div><div>Ich nehme mehrere kurze Profile nacheinander auf und werte den Durchschnitt aus – zuverlässiger als eine Einzelmessung. Der Server sollte dabei normal genutzt werden.</div><label>Anzahl Profile</label><input type="number" id="sn" min="2" max="10" value="5"><label>Minuten je Profil</label><input type="number" id="sm" min="1" max="30" value="3"><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="serieStart()">Messreihe starten</button></div>')}
+async function serieStart(){
+  const r=await pywebview.api.serie_start(parseInt($('sn').value),parseFloat($('sm').value));
+  if(!r.ok){toast(r.msg);return}
+  serieT=setInterval(serieDraw,1500);serieDraw()}
+async function serieDraw(){
+  const s=await pywebview.api.serie_status();
+  if(s.fertig&&!s.aktiv){clearInterval(serieT);dlgClose();nav('auswerten');wrap(pywebview.api.serie_ergebnis(),'Messreihe – Durchschnitt',true);return}
+  const ph=s.phase==='holen'?'Hole und werte Profil aus …':s.phase==='start'?'Starte Profiler …':'Aufnahme läuft – noch '+String(Math.floor(s.rest/60)).padStart(2,'0')+':'+String(s.rest%60).padStart(2,'0');
+  dlg('<h2>Messreihe läuft</h2><div class="step">Profil '+s.i+' von '+s.n+' · '+s.ok+' fertig</div><div class="big">'+ph+'</div><div class="sub">Bitte den Server normal weiter nutzen. Du kannst das Programm geöffnet lassen.</div>'+(s.fehler&&s.fehler.length?'<div class="sub">'+s.fehler.join('<br>')+'</div>':'')+'<div class="row"><button class="b" onclick="serieStop()">Abbrechen und mit bisherigen auswerten</button></div>')}
+async function serieStop(){await pywebview.api.serie_abbrechen()}
 async function lagStart(){
   const mins=parseInt($('lagmin').value);dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 1 von 3 · Starte …</div><div>Verbinde mit dem Server …</div>');
   const r=await pywebview.api.rcon_start();

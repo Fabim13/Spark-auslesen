@@ -159,3 +159,11 @@ In den Einstellungen (Programm) gibt es die optionale **Ziel-Spielerzahl** (Stan
 Hochrechnung des MSPT auf die Zielzahl (Regression über die Zeitfenster des Profils, sonst grobe Skalierung), Chunk-Budget, Heap-Check und strengere
 Richtwerte (view-distance 8, simulation-distance 5–6, Mob-Cap 30–40, Entity-Tracking-Reichweiten, Kollisionen, Auto-Save). Das komplette Rezept steht
 im Leitfaden (Abschnitt 11, `--leitfaden`).
+
+## Messreihe (Durchschnitt aus mehreren Profilen)
+
+Zuverlässiger als eine Einzelmessung: das Programm nimmt nacheinander mehrere kurze Profile am Server auf (über Crafty oder RCON) und wertet den Durchschnitt aus.
+
+- **Oberfläche:** Auswerten → *Messreihe …* (Standard 5 Profile à 3 Minuten, bis 10 × 30 min).
+- **Kommandozeile:** `SparkAuslesen.exe --serie` (= `--serie 5 3`) oder `--serie ANZAHL MINUTEN`.
+- Ergebnis: Tabelle je Profil mit Schnitt/Min/Max, Plugin- und Methodenanteile im Durchschnitt, Hinweis zur Streuung. Die Einzelprofile landen im Verlauf.

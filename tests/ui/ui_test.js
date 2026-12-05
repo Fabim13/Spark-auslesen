@@ -41,6 +41,11 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
       if (v === 'konfigs') check(await pg.locator('.kitem').count() >= 1, `${tag}: Config-Liste`);
       if (v !== 'auswerten') await pg.screenshot({ path: path.join(OUT, `${tag}-${v}.png`) });
     }
+    await pg.evaluate(() => nav('auswerten')); await pg.evaluate(() => serieDlg()); await pg.waitForTimeout(300);
+    check(await pg.locator('#sn').count() === 1 && await pg.locator('#sm').count() === 1, `${tag}: Messreihe-Dialog`);
+    await pg.evaluate(() => serieStart()); await pg.waitForTimeout(500);
+    check((await pg.locator('#dlg').innerText()).includes('Profil 2 von 5'), `${tag}: Messreihe-Fortschritt`);
+    await pg.evaluate(() => { clearInterval(serieT); dlgClose(); });
     check(errs.length === 0, `${tag}: keine JS-Fehler ${errs.join(' | ')}`);
     await pg.close();
   }

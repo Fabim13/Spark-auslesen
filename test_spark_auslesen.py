@@ -797,6 +797,31 @@ _txt = sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
 _sg.save_settings(ziel_spieler=0)
 assert "Eignung fuer 30 Spieler" in _txt and "Ziel: 30 Spieler" in _txt, "Kapazitaetsabschnitt fehlt"
 
+import spark_serie as _se
+class _FakeSt:
+    def __init__(self): self.n = 0; self.gestartet = []
+    def start(self, m): self.gestartet.append(m)
+    def stop_fetch(self):
+        self.n += 1
+        return f"code{self.n}" if self.n != 3 else None          # Profil 3 liefert keinen Link
+def _ana(c):
+    k = int(c[4:])
+    return {"metrics": {"tps": 18.0 + k, "mspt_median": 30.0 + k, "mspt_p95": 50.0, "auslastung": 60.0, "heap_pct": 70.0, "gc_share": 2.0,
+                        "sources": {"Lag": 10.0 * k}, "hot": {"a.b": 5.0}}, "info": {}}
+_fs = _FakeSt(); _zeit = []
+_runs, _err = _se.lauf(5, 3, _fs, _ana, schlafen=lambda x: _zeit.append(x))
+assert len(_runs) == 4 and len(_err) == 1 and "Profil 3" in _err[0], (_runs, _err)
+assert sum(_zeit) == 5 * 180 + 4 * 5 and _fs.gestartet == [3] * 5, sum(_zeit)
+_er = _se.ergebnis(_runs, 3, _err)
+assert abs(_er["metrics"]["tps"] - (19 + 20 + 22 + 23) / 4) < 1e-9 and "Messreihe: Durchschnitt aus 4 Profilen" in sa.render(_er)
+assert "Profil 3" in sa.render(_er)
+assert _se.lauf(3, 1, _FakeSt(), _ana, schlafen=lambda x: None, abbruch=lambda: True)[0] == []
+for _bad in ((1, 3), (11, 3), (5, 0), (5, 31)):
+    try:
+        _se.pruefen(*_bad); raise AssertionError(_bad)
+    except ValueError:
+        pass
+assert _se.pruefen(5, 3) == (5, 3.0)
 import spark_update as _su
 _cmd = _su.install_befehl(r"C:\Users\Fabi\AppData\Local\Temp\SparkAuslesen-Setup.exe")
 assert _cmd.startswith("ping -n 4") and '"C:\\Users\\Fabi\\AppData\\Local\\Temp\\SparkAuslesen-Setup.exe" /SILENT' in _cmd and "/CLOSEAPPLICATIONS" in _cmd, _cmd

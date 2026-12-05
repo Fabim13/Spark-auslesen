@@ -20,7 +20,7 @@ window.pywebview={api:{analyze:async()=>LINES,set_modus:async()=>true,server_wec
  config_all:async()=>LINES,leitfaden:async()=>LINES.slice(0,40),config_doku:async()=>LINES.slice(0,20),pick_file:async()=>'',settings_get:async()=>S,
  settings_save:async()=>({ok:true,msg:'Gespeichert.'}),settings_test:async()=>[['OK','[OK] Verbindung OK. Server in Crafty: Survival'],['OK','[OK] Log lesbar (1.204 Zeilen).']],
  update_status:async()=>({neu:%s,text:'Neue Version v1.0.40 verfügbar (installiert: 1.0.31).'}),update_refresh:async()=>({}),gh_check:async()=>LINES.slice(0,10),
- rcon_start:async()=>[['OK','[OK] Profiler gestartet']],rcon_stop:async()=>LINES,save_report:async()=>'',open_viewer:async()=>{},analyze_viewer:async()=>LINES}};
+ rcon_start:async()=>[['OK','[OK] Profiler gestartet']],serie_start:async()=>({ok:true}),serie_status:async()=>({aktiv:true,fertig:false,i:2,n:5,phase:'aufnahme',rest:95,ok:1,fehler:[]}),serie_abbrechen:async()=>true,serie_ergebnis:async()=>LINES.slice(0,20),rcon_stop:async()=>LINES,save_report:async()=>'',open_viewer:async()=>{},analyze_viewer:async()=>LINES}};
 setTimeout(()=>window.dispatchEvent(new Event('pywebviewready')),50);
 </script>"""
 import sys

@@ -373,6 +373,63 @@ class Api:
         except RuntimeError as e:   # RconError, CraftyError
             return classify(f"[KRITISCH] {e}")
 
+    # ---- Messreihe (z. B. 5 Profile a 3 Minuten, Durchschnitt)
+    def serie_start(self, n=5, minuten=3):
+        import spark_github
+        import spark_serie
+        if getattr(self, "_serie", None) and self._serie.get("laeuft"):
+            return {"ok": False, "msg": "Es läuft schon eine Messreihe."}
+        try:
+            n, minuten = spark_serie.pruefen(n, minuten)
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "msg": str(e)}
+        cfg = spark_github.load_settings()
+        self._serie = {"laeuft": True, "abbruch": False, "i": 0, "n": n, "phase": "start", "rest": 0, "minuten": minuten, "fertig": False, "fehler": [], "runs": []}
+        z = self._serie
+
+        def ana(code):
+            data, ctype = sa.load(code)
+            res = sa.analyse_data(data, ctype, self._with_log({"log": False}))
+            try:
+                sa.history_add(code, res)
+            except Exception:
+                pass
+            return res
+
+        def st(i, total, phase, rest):
+            z.update(i=i, phase=phase, rest=rest)
+
+        def job():
+            try:
+                z["runs"], z["fehler"] = spark_serie.lauf(n, minuten, spark_serie.Steuerung(cfg), ana, st, lambda: z["abbruch"])
+            except Exception as e:
+                z["fehler"].append(f"Fehler: {e!r}")
+            z["laeuft"], z["fertig"] = False, True
+
+        threading.Thread(target=job, daemon=True).start()
+        return {"ok": True, "msg": "gestartet"}
+
+    def serie_status(self):
+        z = getattr(self, "_serie", None)
+        if not z:
+            return {"aktiv": False}
+        return {"aktiv": z["laeuft"], "fertig": z["fertig"], "i": z["i"], "n": z["n"], "phase": z["phase"], "rest": z["rest"],
+                "ok": len(z["runs"]), "fehler": z["fehler"]}
+
+    def serie_abbrechen(self):
+        z = getattr(self, "_serie", None)
+        if z:
+            z["abbruch"] = True
+        return True
+
+    def serie_ergebnis(self):
+        import spark_serie
+        z = getattr(self, "_serie", None)
+        if not z or not z["runs"]:
+            return classify("[KRITISCH] Keine Profile erhalten. " + " ".join((z or {}).get("fehler", [])))
+        self._last = spark_serie.ergebnis(z["runs"], z["minuten"], z["fehler"])
+        return classify(sa.render(self._last))
+
     def rcon_stop(self, opts=None):
         import spark_crafty
         import spark_github
@@ -806,7 +863,7 @@ def selftest(path, report):
                 "run", "cmp", "hist", "nav", "saveSection", "testConn", "loadSettings", "upinst", "rstart", "rstop", "cfgall", "leit", "doku",
                 "copyOut", "saveMd", "save", "ghcheck", "pickInto", "zugang", "upcheck", "lagWizard", "setupWizard", "kurz", "empf",
                 "drawCharts", "toast", "copyText", "wtest", "ktab", "openConfig", "srvChange", "srvNew", "diag", "fehlerbericht",
-                "applyTheme", "applyLang", "showWhatsNew"))
+                "applyTheme", "applyLang", "showWhatsNew", "serieDlg", "serieStart"))
             import spark_github as _g
             import tempfile as _tf
             # Navigation: jede Seite wird sichtbar, die anderen verschwinden

@@ -1874,6 +1874,8 @@ def main():
     ap.add_argument("--rcon", metavar="HOST[:PORT]", help="RCON-Adresse des Servers speichern")
     ap.add_argument("--rcon-passwort", metavar="PW", help="RCON-Passwort speichern (verschluesselt unter Windows)")
     ap.add_argument("--rcon-start", nargs="?", const=-1, type=float, metavar="MINUTEN", help="Spark-Profiler per RCON starten (nur Ticks ueber Schwelle)")
+    ap.add_argument("--serie", nargs="*", type=float, metavar=("ANZAHL", "MINUTEN"),
+                    help="Messreihe: ANZAHL Profile a MINUTEN nacheinander aufnehmen, Durchschnitt auswerten (Standard 5 3)")
     ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
@@ -1927,6 +1929,40 @@ def main():
         print("Server-Einstellungen gespeichert.")
         if not (a.profil or a.rcon_start is not None or a.rcon_stop or a.github or a.github_check):
             return
+    if a.serie is not None:
+        import spark_github
+        import spark_serie
+        zahlen = a.serie + [None] * 2
+        try:
+            n, mins = spark_serie.pruefen(zahlen[0] if zahlen[0] else 5, zahlen[1] if zahlen[1] else 3)
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"Messreihe: {n} Profile a {mins:g} min ({n * mins:g} min gesamt) - bitte waehrenddessen normal spielen lassen. Abbruch mit Strg+C.")
+
+        def _ana(code):
+            d, ct = load(code)
+            r = analyse_data(d, ct, {})
+            try:
+                history_add(code, r)
+            except Exception:
+                pass
+            return r
+
+        def _st(i, total, phase, rest):
+            if phase == "start":
+                print(f"[{i}/{total}] Profiler gestartet ...", flush=True)
+            elif phase == "holen":
+                print(f"[{i}/{total}] Hole Profil und werte aus ...", flush=True)
+            elif rest and rest % 60 == 0:
+                print(f"[{i}/{total}] noch {rest // 60} min ...", flush=True)
+        try:
+            runs, fehler = spark_serie.lauf(n, mins, spark_serie.Steuerung(spark_github.load_settings()), _ana, _st)
+        except KeyboardInterrupt:
+            sys.exit("Abgebrochen. Ein laufender Profiler kann mit --rcon-stop beendet werden.")
+        if not runs:
+            sys.exit("Keine Profile erhalten. " + " ".join(fehler))
+        print(render(spark_serie.ergebnis(runs, mins, fehler)))
+        return
     if a.rcon_start is not None or a.rcon_stop:
         code = remote_control(start=a.rcon_start, stop=a.rcon_stop)
         if code is None:
