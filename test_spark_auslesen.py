@@ -805,6 +805,19 @@ _hw_txt = sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
 for _must in ("Deine Hardware-Angaben: Ryzen 9, 2 Kerne/Threads, 2.8 GHz, 8 GB RAM, HDD, virtuelle Maschine", "Festplatte (HDD)", "Einzelkern-Takt 2.8 GHz ist niedrig",
               "Nur 2 Kerne/Threads", "Bei 8 GB RAM sind etwa 6 GB Java-Heap", "schwacher Hardware"):
     assert _must in _hw_txt, _must
+_md = {"system_statistics": {"cpu": {"model_name": "QEMU Virtual CPU version 2.5+", "threads": 8}, "java": {"vm_args": ""}}, "platform_statistics": {}, "platform_metadata": {}}
+def _setup(fest):
+    _sg.save_settings(hw_betrieb="vm", hw_cpu_fest=fest)
+    _r = sa.Report()
+    _tips = []
+    _sc.analyse_setup(_md, _r, _tips, False)
+    return "\n".join(f"{k} {t}" for _, its in _r.sections for k, t in its), _tips
+_a, _ta = _setup(False)
+_b, _tb = _setup(True)
+assert any("host" in t for t in _ta) and "WARNUNG CPU-Modell" in _a, _a
+assert "WARNUNG CPU-Modell" not in _b and "nicht auf 'host' umstellen" in _b and not any("'host'" in t for t in _tb), _b
+assert "WARNUNG Virtuelle Maschine" not in _b and "TEXT Virtuelle Maschine mit emulierter CPU" in _b
+_sg.save_settings(hw_cpu_fest=False, hw_betrieb="")
 _sg.save_settings(hw_cpu="", hw_kerne=0, hw_takt=0, hw_ram=0, hw_speicher="", hw_betrieb="")
 assert "Deine Hardware-Angaben" not in sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
 _sc.einstellungen_laden(); assert _sc.HW == {}

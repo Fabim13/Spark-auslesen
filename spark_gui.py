@@ -144,7 +144,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "ziel_spieler": int(c.get("ziel_spieler") or 0), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 0), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -198,7 +198,7 @@ class Api:
                 sp, bt = v.get("hw_speicher", ""), v.get("hw_betrieb", "")
                 if sp not in ("", "nvme", "ssd", "hdd") or bt not in ("", "physisch", "vm", "shared"):
                     return {"ok": False, "msg": "Ungültige Auswahl."}
-                spark_github.save_settings(hw_cpu=(v.get("hw_cpu") or "").strip()[:80], hw_kerne=kerne, hw_takt=takt, hw_ram=ram, hw_speicher=sp, hw_betrieb=bt)
+                spark_github.save_settings(hw_cpu=(v.get("hw_cpu") or "").strip()[:80], hw_kerne=kerne, hw_takt=takt, hw_ram=ram, hw_speicher=sp, hw_betrieb=bt, hw_cpu_fest=bool(v.get("hw_cpu_fest")))
                 return {"ok": True, "msg": "Hardware gespeichert – fließt in die nächste Auswertung ein."}
             if section == "waechter":
                 mins, tps = int(v.get("waechter_min") or 30), float(v.get("waechter_tps") or 17)

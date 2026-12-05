@@ -172,4 +172,4 @@ Zuverlässiger als eine Einzelmessung: das Programm nimmt nacheinander mehrere k
 
 Unter *Einstellungen → Hardware* kannst du Prozessor, Kerne, Einzelkern-Takt, RAM, Datenträger (NVMe/SSD/HDD) und Betrieb (eigener Server, VM, geteilter Host) angeben – alles optional.
 Die Auswertung bezieht das ein: eigener Hardware-Abschnitt im Server-Setup, passende Heap-Empfehlung zum RAM, Hinweise zu CPU-Typ, HDD und wenigen Kernen
-sowie strengere Richtwerte (Distanzen, Mob-Cap, Chunk-Worker, Auto-Save) bei schwacher Hardware.
+sowie strengere Richtwerte (Distanzen, Mob-Cap, Chunk-Worker, Auto-Save) bei schwacher Hardware. Lässt sich der CPU-Typ beim Hoster nicht auf „host“ umstellen, kann das angehakt werden: dann wird es nicht mehr als Problem gemeldet und stattdessen mit strengeren Richtwerten ausgeglichen.

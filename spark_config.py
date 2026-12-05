@@ -30,8 +30,17 @@ def set_hw(d):
         return v if lo <= v <= hi else 0
     HW = {"cpu": str(d.get("cpu") or "").strip()[:80], "kerne": int(num("kerne", 1, 512)), "takt": num("takt", 0.5, 7.0), "ram_gb": num("ram_gb", 0.5, 4096),
           "speicher": d.get("speicher") if d.get("speicher") in ("nvme", "ssd", "hdd") else "",
-          "betrieb": d.get("betrieb") if d.get("betrieb") in ("physisch", "vm", "shared") else ""}
+          "betrieb": d.get("betrieb") if d.get("betrieb") in ("physisch", "vm", "shared") else "",
+          "cpu_fest": bool(d.get("cpu_fest"))}
     HW = {k: v for k, v in HW.items() if v}
+
+
+EMULIERT_RX = r"qemu virtual cpu|kvm64|common kvm|virtual cpu"
+
+
+def cpu_fest_emuliert(model):
+    """True, wenn die CPU emuliert ist und der Nutzer angegeben hat, dass der CPU-Typ nicht umstellbar ist."""
+    return bool(HW.get("cpu_fest")) and bool(re.search(EMULIERT_RX, model or "", re.I))
 
 
 def hw_schwach():
@@ -46,7 +55,7 @@ def einstellungen_laden():
         s = spark_github.load_settings()
         set_ziel(s.get("ziel_spieler", 0))
         set_hw({"cpu": s.get("hw_cpu"), "kerne": s.get("hw_kerne"), "takt": s.get("hw_takt"), "ram_gb": s.get("hw_ram"),
-                "speicher": s.get("hw_speicher"), "betrieb": s.get("hw_betrieb")})
+                "speicher": s.get("hw_speicher"), "betrieb": s.get("hw_betrieb"), "cpu_fest": s.get("hw_cpu_fest")})
     except Exception:
         set_ziel(0)
         set_hw({})
@@ -234,7 +243,7 @@ class Ctx:
         world = ps.get("world") or {}
         self.players = ps.get("player_count", 0)
         self.ziel = ZIEL
-        self.schwach = hw_schwach()
+        self.schwach = hw_schwach() or cpu_fest_emuliert(((ss.get("cpu") or {}).get("model_name")))
         self.entity_counts = world.get("entity_counts") or {}
         self.cpu_threads = (ss.get("cpu") or {}).get("threads", 0) or HW.get("kerne", 0)
         self.proxy = False
@@ -816,7 +825,10 @@ def hardware_check(md, ss, java, xmx, ram_gb, heap, healthy):
     bt = HW.get("betrieb")
     cpu_model = (ss.get("cpu") or {}).get("model_name") or ""
     if bt == "vm":
-        if re.search(r"qemu virtual cpu|kvm64|common kvm|virtual cpu", cpu_model, re.I):
+        if cpu_fest_emuliert(cpu_model):
+            out.append(("TEXT", "Virtuelle Maschine mit emulierter CPU: Umstellung auf 'host' ist beim Hoster laut deiner Angabe nicht moeglich - die Auswertung gleicht das "
+                                "mit strengeren Richtwerten aus.", False))
+        elif re.search(EMULIERT_RX, cpu_model, re.I):
             out.append(("WARNUNG", "Virtuelle Maschine mit generischer Emulations-CPU: im Hypervisor den CPU-Typ auf 'host' (Host-Passthrough) stellen - bringt meist "
                                    "sofort spuerbar mehr Einzelkern-Leistung. Beim Hoster (z. B. Proxmox/KVM) erfragen, wenn du keinen Zugriff hast.", True))
         else:
@@ -907,7 +919,11 @@ def analyse_setup(md, rep, tips, healthy):
     # CPU / VM
     cpu = ss.get("cpu") or {}
     model = cpu.get("model_name") or ""
-    if re.search(r"qemu virtual cpu|kvm64|common kvm|virtual cpu", model, re.I):
+    if cpu_fest_emuliert(model):
+        items.append(("TEXT", f"CPU-Modell '{model}' ist emuliert; laut deiner Angabe laesst sich der CPU-Typ nicht auf 'host' umstellen - das wird nicht mehr als Problem gemeldet. "
+                              "Ausgleich: Der Hauptthread ist dadurch langsamer, deshalb gelten strengere Richtwerte (view-/simulation-distance, Mob-Cap, Aktivierungsreichweiten), "
+                              "Plugins mit hohem Anteil zuerst pruefen und Redstone/Hopper/Entities begrenzen. Einen Vergleich der Tick-Zeiten ueber die Messreihe nutzen.", False))
+    elif re.search(EMULIERT_RX, model, re.I):
         items.append(("WARNUNG", f"CPU-Modell '{model}' ist eine generisch emulierte CPU (VM ohne Host-Passthrough): Java verliert dadurch Erweiterungen (AVX2/AES/SHA) "
                                  "und der Hauptthread laeuft spuerbar langsamer. Im Hypervisor (Proxmox: CPU-Typ 'host') umstellen.", True))
     if cpu.get("threads") and cpu["threads"] < 4:

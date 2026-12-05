@@ -308,6 +308,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
      <label>Arbeitsspeicher</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_hw_ram" min="1" max="4096" style="max-width:110px"><span class="sub">GB insgesamt für den Server</span></div>
      <label>Datenträger</label><select id="s_hw_speicher"><option value="">unbekannt</option><option value="nvme">NVMe-SSD</option><option value="ssd">SSD</option><option value="hdd">Festplatte (HDD)</option></select>
      <label>Betrieb</label><select id="s_hw_betrieb"><option value="">unbekannt</option><option value="physisch">Eigener/dedizierter Server</option><option value="vm">Virtuelle Maschine (VPS/KVM)</option><option value="shared">Geteilter Host / Game-Hosting</option></select>
+     <label>CPU-Typ</label><label class="chip" style="width:max-content" title="Dann wird die Umstellung nicht mehr als Problem gemeldet; stattdessen gelten strengere Richtwerte."><input type="checkbox" id="s_hw_fest"> vom Hoster festgelegt, Umstellung auf „host“ nicht möglich</label>
     </div>
     <div class="actions"><button class="b p" onclick="saveSection('hardware')">Speichern</button><span class="msg" id="m-hardware"></span></div>
    </div>
@@ -689,7 +690,7 @@ async function loadSettings(){
   $('s_gh_owners').value=s.owners;$('s_gh_map').value=s.zuordnung;$('s_gh_hours').value=s.interval_h;
   $('s_gh_token').value=s.token||'';$('s_gh_token').placeholder=s.token_gesetzt?'':'GitHub-Token (optional)';
   $('s_w_on').checked=!!s.waechter;$('s_w_min').value=s.waechter_min;$('s_w_tps').value=s.waechter_tps;$('s_w_discord').value=s.discord_url||'';$('w-tag').textContent=s.waechter?'aktiv':'aus';$('w-tag').className='tag'+(s.waechter?' ok':'');
-  $('s_hw_cpu').value=s.hw_cpu||'';$('s_hw_kerne').value=s.hw_kerne||'';$('s_hw_takt').value=s.hw_takt||'';$('s_hw_ram').value=s.hw_ram||'';$('s_hw_speicher').value=s.hw_speicher||'';$('s_hw_betrieb').value=s.hw_betrieb||'';
+  $('s_hw_cpu').value=s.hw_cpu||'';$('s_hw_kerne').value=s.hw_kerne||'';$('s_hw_takt').value=s.hw_takt||'';$('s_hw_ram').value=s.hw_ram||'';$('s_hw_speicher').value=s.hw_speicher||'';$('s_hw_betrieb').value=s.hw_betrieb||'';$('s_hw_fest').checked=!!s.hw_cpu_fest;
   $('hw-tag').textContent=(s.hw_cpu||s.hw_kerne||s.hw_takt||s.hw_ram||s.hw_speicher||s.hw_betrieb)?'gesetzt':'leer';
   $('s_theme').value=s.theme;$('s_ziel').value=s.ziel_spieler||'';$('s_lang').value=s.sprache;$('s_wissen').textContent='Stand '+(s.wissen_stand||'–');$('srvdel').style.display=s.server_aktiv==='Standard'?'none':'';
   $('s_version').textContent=s.version;$('s_dir').textContent=s.datenordner;
@@ -698,7 +699,7 @@ async function loadSettings(){
   upload();
 }
 function collect(section){
-  if(section==='hardware')return{hw_cpu:$('s_hw_cpu').value,hw_kerne:$('s_hw_kerne').value,hw_takt:$('s_hw_takt').value,hw_ram:$('s_hw_ram').value,hw_speicher:$('s_hw_speicher').value,hw_betrieb:$('s_hw_betrieb').value};
+  if(section==='hardware')return{hw_cpu:$('s_hw_cpu').value,hw_kerne:$('s_hw_kerne').value,hw_takt:$('s_hw_takt').value,hw_ram:$('s_hw_ram').value,hw_speicher:$('s_hw_speicher').value,hw_betrieb:$('s_hw_betrieb').value,hw_cpu_fest:$('s_hw_fest').checked};
   if(section==='waechter')return{waechter:$('s_w_on').checked,waechter_min:$('s_w_min').value,waechter_tps:$('s_w_tps').value,discord_url:$('s_w_discord').value};
   if(section==='github')return{owners:$('s_gh_owners').value,token:$('s_gh_token').value,zuordnung:$('s_gh_map').value,interval_h:$('s_gh_hours').value};
   return{zugang:zug,crafty_url:$('s_crafty_url').value,crafty_token:$('s_crafty_token').value,crafty_server:$('s_crafty_server').value,
