@@ -102,6 +102,49 @@ def start_profiler(rc, ticks_over=100, minutes=30):
     return rc.command(cmd)
 
 
+ALREADY_RX = re.compile(r"already running|bereits", re.I)
+STARTED_RX = re.compile(r"profiler is now running|now running|started", re.I)
+
+
+def _antwort(rc, cmd, wait_s=8.0, poll=1.5, sleep=time.sleep):
+    """Befehl senden und die Server-Antwort lesen: bei RCON direkt, bei Crafty aus den neuen Log-Zeilen."""
+    if not hasattr(rc, "log_lines"):
+        return rc.command(cmd) or ""
+    vor = rc.log_lines(False)
+    marker, n0 = (vor[-1] if vor else None), len(vor)
+    rc.command(cmd)
+    end, text = time.time() + wait_s, ""
+    while True:
+        sleep(poll)
+        zeilen = rc.log_lines(False)
+        if marker is not None and marker in zeilen:
+            idx = len(zeilen) - 1 - zeilen[::-1].index(marker)
+            neu = zeilen[idx + 1:]
+        else:
+            neu = zeilen[n0:] if len(zeilen) > n0 else zeilen[-12:]
+        text = "\n".join(neu)
+        if ALREADY_RX.search(text) or STARTED_RX.search(text) or re.search(r"error|unknown|permission|fehler", text, re.I) or time.time() >= end:
+            return text
+
+
+def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep):
+    """Startet den Profiler und prueft die Server-Antwort. Laeuft schon einer, wird er beendet (Ergebnis wird hochgeladen) und neu gestartet.
+    Rueckgabe: (gestartet True/False/None=unklar, Antwort, Hinweis)."""
+    ans = _antwort(rc, f"spark profiler start --timeout {int(minutes * 60)}" + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else ""), sleep=sleep)
+    hinweis = ""
+    if ALREADY_RX.search(ans) and not STARTED_RX.search(ans):
+        alt = _antwort(rc, "spark profiler stop", wait_s=25.0, sleep=sleep)
+        link = find_link(alt)
+        hinweis = "Es lief noch ein anderer Profiler - er wurde beendet" + (f" (sein Ergebnis: https://spark.lucko.me/{link})." if link else ".")
+        sleep(2)
+        ans = _antwort(rc, f"spark profiler start --timeout {int(minutes * 60)}" + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else ""), sleep=sleep)
+    if STARTED_RX.search(ans):
+        return True, ans, hinweis
+    if ALREADY_RX.search(ans):
+        return False, ans, hinweis
+    return (None if not ans.strip() else False), ans, hinweis
+
+
 def stop_profiler(rc):
     return rc.command("spark profiler stop")
 

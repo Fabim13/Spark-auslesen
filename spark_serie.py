@@ -27,10 +27,12 @@ class Steuerung:
         cfg = self.cfg
         mins = minuten + 2        # Sicherheitsreserve; beendet wird explizit nach 'minuten'
         if spark_crafty.use_crafty(cfg):
-            spark_rcon.start_profiler(spark_crafty.from_settings(cfg), 0, mins)
+            ok, ans, _ = spark_rcon.start_geprueft(spark_crafty.from_settings(cfg), 0, mins)
         else:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                spark_rcon.start_profiler(rc, 0, mins)
+                ok, ans, _ = spark_rcon.start_geprueft(rc, 0, mins)
+        if ok is False:
+            raise RuntimeError("Profiler konnte nicht gestartet werden: " + (ans or "-")[:200])
 
     def stop_fetch(self):
         import spark_crafty

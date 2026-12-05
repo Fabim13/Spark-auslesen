@@ -1808,7 +1808,11 @@ def remote_control(start=None, stop=False):
         if spark_crafty.use_crafty(cfg):
             cl = spark_crafty.from_settings(cfg)
             if start is not None:
-                spark_rcon.start_profiler(cl, cfg["ticks_over"], mins)
+                ok, ans, hint = spark_rcon.start_geprueft(cl, cfg["ticks_over"], mins)
+                if hint:
+                    print(hint)
+                if ok is False:
+                    sys.exit("Profiler konnte nicht gestartet werden: " + (ans or "-")[:300])
                 print(f"Profiler ueber Crafty gestartet: nur Ticks ueber {cfg['ticks_over']} ms (max. {mins:g} min). Spaeter: --rcon-stop")
                 return None
             code, hint = spark_crafty.stop_and_fetch(cl)
@@ -1818,7 +1822,12 @@ def remote_control(start=None, stop=False):
         else:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
                 if start is not None:
-                    print(spark_rcon.start_profiler(rc, cfg["ticks_over"], mins) or "Profiler gestartet.")
+                    ok, ans, hint = spark_rcon.start_geprueft(rc, cfg["ticks_over"], mins)
+                    if hint:
+                        print(hint)
+                    if ok is False:
+                        sys.exit("Profiler konnte nicht gestartet werden: " + (ans or "-")[:300])
+                    print(ans or "Profiler gestartet.")
                     print(f"Es werden nur Ticks ueber {cfg['ticks_over']} ms aufgezeichnet (max. {mins:g} min). Spaeter: --rcon-stop")
                     return None
                 code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), remote=spark_remote.from_settings(cfg))

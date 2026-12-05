@@ -821,6 +821,40 @@ _sg.save_settings(hw_cpu_fest=False, hw_betrieb="")
 _sg.save_settings(hw_cpu="", hw_kerne=0, hw_takt=0, hw_ram=0, hw_speicher="", hw_betrieb="")
 assert "Deine Hardware-Angaben" not in sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
 _sc.einstellungen_laden(); assert _sc.HW == {}
+import spark_rcon as _rc
+class _FakeRc:                       # RCON-artig: command() liefert die Antwort direkt
+    def __init__(self, laeuft): self.laeuft = laeuft; self.cmds = []
+    def command(self, c):
+        self.cmds.append(c)
+        if "profiler start" in c:
+            if self.laeuft: return "Profiler is already running!"
+            self.laeuft = True; return "Profiler is now running! (async)"
+        if "profiler stop" in c:
+            self.laeuft = False; return "Profiler stopped & upload complete!\nhttps://spark.lucko.me/AbCdEf1234"
+        return ""
+_f = _FakeRc(True)
+_ok, _ans, _h = _rc.start_geprueft(_f, 100, 30, sleep=lambda x: None)
+assert _ok is True and "AbCdEf1234" in _h and [c.split()[2] for c in _f.cmds] == ["start", "stop", "start"], (_ok, _h, _f.cmds)
+_f = _FakeRc(False); assert _rc.start_geprueft(_f, 0, 3, sleep=lambda x: None)[0] is True and len(_f.cmds) == 1
+class _Stuck(_FakeRc):
+    def command(self, c): return "Profiler is already running!" if "start" in c else ""
+assert _rc.start_geprueft(_Stuck(True), 0, 3, sleep=lambda x: None)[0] is False
+class _Mute(_FakeRc):
+    def command(self, c): return ""
+assert _rc.start_geprueft(_Mute(False), 0, 3, sleep=lambda x: None)[0] is None
+class _FakeCrafty:                   # Crafty-artig: Antworten nur ueber das Log
+    def __init__(self, laeuft): self.laeuft = laeuft; self.log = ["[10:00:00 INFO]: alt"]
+    def log_lines(self, file=True): return list(self.log)
+    def command(self, c):
+        if "profiler start" in c:
+            self.log.append("[10:00:01 INFO]: [x] Profiler is already running!" if self.laeuft else "[10:00:01 INFO]: [x] Profiler is now running! (async)")
+            self.laeuft = True
+        elif "profiler stop" in c:
+            self.laeuft = False; self.log += ["[10:00:02 INFO]: Profiler stopped", "[10:00:02 INFO]: https://spark.lucko.me/ZzZzZz9999"]
+        return ""
+_c = _FakeCrafty(True)
+_ok, _a, _h = _rc.start_geprueft(_c, 100, 30, sleep=lambda x: None)
+assert _ok is True and "ZzZzZz9999" in _h, (_ok, _a, _h)
 import spark_serie as _se
 class _FakeSt:
     def __init__(self): self.n = 0; self.gestartet = []

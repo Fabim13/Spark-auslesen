@@ -375,15 +375,21 @@ class Api:
         cfg = spark_github.load_settings()
         try:
             if spark_crafty.use_crafty(cfg):
-                ans = spark_rcon.start_profiler(spark_crafty.from_settings(cfg), cfg["ticks_over"], cfg["profil_minuten"])
+                ok, ans, hint = spark_rcon.start_geprueft(spark_crafty.from_settings(cfg), cfg["ticks_over"], cfg["profil_minuten"])
                 via = "Crafty"
             else:
                 with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                    ans = spark_rcon.start_profiler(rc, cfg["ticks_over"], cfg["profil_minuten"])
+                    ok, ans, hint = spark_rcon.start_geprueft(rc, cfg["ticks_over"], cfg["profil_minuten"])
                 via = "RCON"
-            return classify(f"[OK] Profiler über {via} gestartet: nur Ticks über {cfg['ticks_over']} ms werden aufgezeichnet "
-                            f"(höchstens {cfg['profil_minuten']} min).\nServer-Antwort: {ans or '-'}\n"
-                            "Nach dem Lag-Moment „Profil abholen & auswerten“ klicken.")
+            kopf = classify("[WARNUNG] " + hint) if hint else []
+            if ok is False:
+                return kopf + classify("[KRITISCH] Der Profiler konnte nicht gestartet werden. Server-Antwort: " + (ans or "-")[:300] +
+                                       "\nTipp: Im Server mit /spark profiler cancel einen hängenden Profiler beenden und es erneut versuchen.")
+            if ok is None:
+                return kopf + classify("[WARNUNG] Befehl gesendet, aber keine Antwort von Spark gelesen (Log nicht erreichbar?). Prüfe in der Server-Konsole, ob der Profiler läuft.")
+            return kopf + classify(f"[OK] Profiler über {via} gestartet: nur Ticks über {cfg['ticks_over']} ms werden aufgezeichnet "
+                                   f"(höchstens {cfg['profil_minuten']} min).\n"
+                                   "Nach dem Lag-Moment „Profil abholen & auswerten“ klicken.")
         except RuntimeError as e:   # RconError, CraftyError
             return classify(f"[KRITISCH] {e}")
 
