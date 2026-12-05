@@ -60,6 +60,8 @@ body.einfach .xp{display:none!important}
 .pcard{border:1px solid var(--line);background:#121a31;border-radius:10px;padding:10px 14px;margin-bottom:10px}
 .pcard .it{padding:2px 0}.pcard .fix{margin-left:0}
 .more{margin:6px 0 2px;color:var(--muted);font-size:12.5px}
+.chip2{display:inline-block;font-size:11px;font-weight:700;padding:0 7px;border-radius:99px;margin-right:5px;background:#26304f;color:#c7cfe8}
+.chip2.w-hoch{background:#1d3b29;color:var(--ok)}.chip2.w-mittel{background:#4a3a1a;color:var(--warn)}.chip2.r-mittel,.chip2.r-hoch{background:#4a2224;color:var(--bad)}
 .pane{display:none}.pane.on{display:block}
 .out-wrap{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .out-bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#131a30}
@@ -297,15 +299,23 @@ function applyModus(m){modus=m;document.body.classList.toggle('einfach',m!=='exp
 async function setModus(m){applyModus(m);try{await pywebview.api.set_modus(m)}catch(e){}
   if(view!=='auswerten'&&m!=='experte'&&['vergleichen','wissen'].includes(view))nav('auswerten');
   else if(lastRun&&view==='auswerten')showResult(lastRun.lines,lastRun.d,lastRun.title)}
+function rich(text){
+  const f=document.createDocumentFragment();text=String(text);
+  const m=text.match(/^(?:\d+\.\s*)?\[Wirkung (hoch|mittel|niedrig)(?: \| Risiko (\w+))?\]\s*/);
+  if(m){const pre=text.match(/^\d+\.\s*/);if(pre)f.appendChild(document.createTextNode(pre[0]));
+    f.appendChild(el('span','chip2 w-'+m[1],'Wirkung '+m[1]));if(m[2])f.appendChild(el('span','chip2 r-'+m[2],'Risiko '+m[2]));
+    f.appendChild(document.createTextNode(' '+text.slice(m[0].length)))}
+  else f.appendChild(document.createTextNode(text));
+  return f}
 function fixEl(fx){
   if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,'💡 So behebst du es'));
-  fx.forEach(f=>{const r=el('div');r.appendChild(el('div',null,f.was));if(f.ort)r.appendChild(el('div','o','📍 Wo: '+f.ort));b.appendChild(r)});return b}
+  fx.forEach(f=>{const r=el('div');const w=el('div');w.appendChild(rich(f.was));r.appendChild(w);if(f.ort)r.appendChild(el('div','o','📍 Wo: '+f.ort));b.appendChild(r)});return b}
 function setAll(open){document.querySelectorAll('#out details.sec').forEach(x=>x.open=open)}
 function renderStruct(d,lines,title){
   const o=$('out');o.className='rep';o.innerHTML='';
   const pg=$('p-'+view);if(pg)pg.classList.add('done');
   const cnt=(items,k)=>items.filter(i=>i[0]===k).length;
-  let nk=0,nw=0,no=0;d.sections.forEach(s=>{nk+=cnt(s.items,'KRITISCH');nw+=cnt(s.items,'WARNUNG');no+=cnt(s.items,'OK')});
+  let nk=0,nw=0,no=0;d.sections.forEach(s=>{if(s.title==='Gesamturteil')return;nk+=cnt(s.items,'KRITISCH');nw+=cnt(s.items,'WARNUNG');no+=cnt(s.items,'OK')});
   const einfach=modus!=='experte';
   const tabs=el('div','tabs'),panes={};
   const mkTab=(id,t)=>{const b=el('button',null,t);b.onclick=()=>pickTab(id);b.dataset.t=id;tabs.appendChild(b);panes[id]=el('div','pane');return b};
@@ -332,10 +342,10 @@ function renderStruct(d,lines,title){
   if(d.kpis&&d.kpis.length){const g=el('div','kpis');d.kpis.forEach(k=>{const t=el('div','k '+k.lvl);t.appendChild(el('small',null,k.label));t.appendChild(el('b',null,k.value));if(k.sub)t.appendChild(el('i',null,k.sub));g.appendChild(t)});U.appendChild(g)}
   const vs=d.sections.find(s=>s.title==='Gesamturteil');
   if(vs){const first=vs.items[0]||['TEXT',''];const v=el('div','verdict '+(first[0]==='TEXT'?'':first[0]));
-    v.appendChild(document.createTextNode((first[0]==='TEXT'?'':'['+first[0]+'] ')+first[1]));
+    v.appendChild(document.createTextNode(first[1]));
     v.appendChild(el('span','cnt',nk+' kritisch · '+nw+' Warnungen · '+no+' in Ordnung'));U.appendChild(v)}
   const ts=d.sections.find(s=>s.title.startsWith('Top-Massnahmen'));
-  if(ts){const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));ts.items.forEach(i=>c.appendChild(el('div',null,i[1])));U.appendChild(c)}
+  if(ts){const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));ts.items.forEach(i=>{const x=el('div');x.appendChild(rich(i[1]));c.appendChild(x)});U.appendChild(c)}
   const emp=d.sections.find(s=>s.title.startsWith('Empfehlungen'));
   if(emp)U.appendChild(secEl(emp,true,false));
   // --- Probleme: nur Warnungen/Kritisches
@@ -361,7 +371,7 @@ function secEl(sec,open,onlyBad){
   items.forEach(i=>{
     const k=i[0];
     if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r);const fx=fixEl(i[2]);if(fx)body.appendChild(fx)}
-    else if(k==='TIP'){const r=el('div','it tip');r.appendChild(el('span','m',i[1]));body.appendChild(r)}
+    else if(k==='TIP'){const r=el('div','it tip');const mm=el('span','m');mm.appendChild(rich(i[1]));r.appendChild(mm);body.appendChild(r)}
     else body.appendChild(el('div','it txt',i[1]));
   });
   dt.appendChild(body);return dt;

@@ -15,6 +15,7 @@ import spark_config
 VIEWER_URL = "https://spark.lucko.me/"
 
 from spark_ui import PAGE  # noqa: E402
+from spark_text import schoener  # noqa: E402
 
 
 ORT_DATEI = {"paper-world-defaults": "config/paper-world-defaults.yml", "paper-global": "config/paper-global.yml",
@@ -37,6 +38,7 @@ THEMA = [
 
 
 def classify(text):
+    text = schoener(text)
     """Text -> [(css-klasse, html-escaped zeile)]"""
     rows = []
     for line in text.splitlines():
@@ -390,12 +392,12 @@ class Api:
         out = []
         for tip in getattr(rep, "fixes", {}).get(text, [])[:3]:
             ort = next((o for rx, o in ORT_TEXT if re.search(rx, tip)), "")
-            out.append({"was": tip, "ort": ort})
+            out.append({"was": schoener(tip), "ort": schoener(ort)})
         for tr, pr in THEMA:
             if re.search(tr, text):
                 for it in getattr(rep, "config_items", []):
                     if re.search(pr, it["pfad"]) and it["wirkung"] in ("hoch", "mittel") and len(out) < 5:
-                        out.append({"was": f'{it["pfad"]}: {it["jetzt"]!r} → {it["ziel"]}. {it["warum"]}',
+                        out.append({"was": schoener(f'{it["pfad"]}: {it["jetzt"]!r} → {it["ziel"]}. {it["warum"]}'),
                                     "ort": f'{ORT_DATEI.get(it["fid"], it["fid"])} → {it["pfad"]} (danach Server neu starten)'})
                 break
         return out
@@ -417,7 +419,7 @@ class Api:
             lv = sorted([i for i in items if i[0] in sa.LEVELS], key=lambda x: sa.LEVELS[x[0]])
             rest = [i for i in items if i[0] not in sa.LEVELS]
             ordered = rest + lv if title.startswith(("Zeitreihen", "Speicherbereiche", "Weitere Threads")) else lv + rest
-            secs.append({"title": title, "items": [[k, t, self._fixes(r["report"], k, t)] for k, t in ordered]})
+            secs.append({"title": schoener(title), "items": [[k, schoener(t), self._fixes(r["report"], k, t)] for k, t in ordered]})
         m = r.get("metrics") or {}
         kp = []
 
@@ -431,7 +433,7 @@ class Api:
         add("Tick-Auslastung", m.get("auslastung"), "{:.0f} %", "Hauptthread", 95, 70)
         add("Heap", m.get("heap_pct"), "{:.0f} %", "Speicher belegt", 90, 80)
         add("GC-Anteil", m.get("gc_share"), "{:.1f} %", "Zeit in Garbage Collection", 10, 5)
-        return {"head": r.get("head") or [], "sections": secs, "kpis": kp, "typ": r.get("typ")}
+        return {"head": [schoener(re.sub(r"\s+:", ":", h)) for h in (r.get("head") or [])], "sections": secs, "kpis": kp, "typ": r.get("typ")}
 
     def analyze(self, arg, opts=None):
         return self._analyze(arg.strip().strip('"'), opts)
@@ -474,7 +476,7 @@ class Api:
         if not path:
             return None
         with open(path, "w", encoding="utf-8") as f:
-            f.write(sa.render(self._last, "md" if fmt == "md" else "html"))
+            f.write(schoener(sa.render(self._last, "md" if fmt == "md" else "html")))
         return (f"Bericht gespeichert: {path}" + ("" if fmt == "md" else "  (im Browser öffnen, dort „Drucken → Als PDF speichern“)"))
 
     def analyze_viewer(self, opts=None):
