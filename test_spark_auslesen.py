@@ -821,5 +821,59 @@ except ValueError:
     pass
 print("8l Extras OK")
 
+# ---- 8m: Server-Profile, Wissensbasis, Bericht, Diagnose
+import spark_github as _sg, spark_wissen as sw, spark_bericht as sb
+os.environ["SPARK_AUSLESEN_HOME"] = tempfile.mkdtemp()
+base = _sg.server_dir()
+_sg.save_settings(zugang="crafty", crafty_url="https://a:8443", crafty_token="TOK-A", rcon_pass="PW-A")
+assert _sg.server_aktiv() == "Standard" and _sg.server_liste() == ["Standard"]
+_sg.server_neu("Lobby")
+c = _sg.load_settings()
+assert _sg.server_aktiv() == "Lobby" and c["zugang"] == "" and c["crafty_token"] == "" and c["rcon_pass"] == ""
+assert _sg.server_dir() != base and os.path.isdir(_sg.server_dir())
+_sg.save_settings(zugang="rcon", rcon_host="10.0.0.5", rcon_pass="PW-L")
+sa.history_add("x", {"metrics": {"tps": 19.0}, "info": {}})
+assert os.path.exists(os.path.join(_sg.server_dir(), "verlauf.json")) and not os.path.exists(os.path.join(base, "verlauf.json"))
+_sg.server_wechseln("Standard")
+c = _sg.load_settings()
+assert c["zugang"] == "crafty" and c["crafty_token"] == "TOK-A" and c["rcon_pass"] == "PW-A"
+rawset = open(os.path.join(base, "einstellungen.json"), encoding="utf-8").read()
+assert "Lobby" in rawset and _sg.server_liste() == ["Standard", "Lobby"]
+for bad in ("", "x" * 41, "a/b", "Lobby"):
+    try:
+        _sg.server_neu(bad); raise SystemExit("Name nicht abgelehnt: " + bad)
+    except ValueError:
+        pass
+_sg.server_wechseln("Lobby"); assert _sg.load_settings()["rcon_host"] == "10.0.0.5"
+_sg.server_loeschen("Lobby"); assert _sg.server_aktiv() == "Standard" and _sg.server_liste() == ["Standard"]
+try:
+    _sg.server_loeschen("Standard"); raise SystemExit("Standard geloescht")
+except ValueError:
+    pass
+# Wissensbasis
+assert sw.laden()["plugin_hinweise"]
+hs = sw.hinweise({"a": {"name": "ClearLag"}, "b": {"name": "Essentials"}, "c": {"name": "Dynmap", "builtin": True}})
+assert len(hs) == 1 and hs[0][0] == "WARNUNG" and "ClearLag" in hs[0][1], hs
+neu = {"stand": "2999-01-01", "plugin_hinweise": [{"plugin": "^Foo$", "stufe": "TIP", "text": "Test"}]}
+ok, msg = sw.aktualisieren("", lambda *a, **k: json.dumps(neu))
+assert ok and "aktualisiert" in msg and sw.laden()["stand"] == "2999-01-01"
+ok, msg = sw.aktualisieren("", lambda *a, **k: json.dumps({"stand": "1", "plugin_hinweise": [{"plugin": "(", "text": "x"}]}))
+assert not ok and sw.laden()["stand"] == "2999-01-01"
+ok, msg = sw.aktualisieren("", lambda *a, **k: "x" * 300000); assert not ok
+# Bericht
+st = {"head": ["Plattform: Paper"], "kpis": [{"label": "TPS", "value": "15.0", "lvl": "KRITISCH", "sub": "Ziel 20"}],
+      "sections": [{"title": "Gesamturteil", "items": [["KRITISCH", "Zu langsam <b>", [], ""]]},
+                   {"title": "Befunde", "items": [["KRITISCH", "TPS nur 15", [{"was": "view-distance senken", "ort": "server.properties", "kopie": "view-distance=8"}], ""]]}]}
+hp = [{"zeit": f"2026-12-0{i} 10:00", "tps": 20 - i, "mspt": 30 + i, "heap": 60 + i} for i in range(1, 5)]
+h = sb.bericht(st, hp, server="Standard", version="1.0.1")
+assert "<svg" in h and "view-distance=8" in h and "&lt;b&gt;" in h and "<b>" not in h.split("verdict")[1].split("</div>")[0], "Bericht"
+# Diagnose / Fehlerbericht
+dg = ex.diagnose({"token": "SECRET-TOKEN", "server_aktiv": "Standard"}, "1.2.3", lambda c: [("OK", "Server ok")], lambda u, token="": (True, "erreichbar"))
+assert any("Server ok" in t for _, t in dg) and not any(k == "KRITISCH" for k, _ in dg)
+ex.log("Test-Eintrag")
+fb = ex.fehlerbericht({"token": "SECRET-TOKEN", "crafty_token": "SECRET-C", "rcon_pass": "SECRET-R", "discord_url": "https://discord.com/api/webhooks/1/SECRET-D", "zugang": "crafty"}, "1.2.3", dg)
+assert "SECRET" not in fb and "Test-Eintrag" in fb and "Server ok" in fb
+print("8m Profile, Wissen, Bericht, Diagnose OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

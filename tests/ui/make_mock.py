@@ -1,0 +1,33 @@
+"""Erzeugt eine HTML-Seite der Oberflaeche mit simulierter pywebview-API (fuer die automatischen UI-Tests).
+Aufruf: python make_mock.py [einfach|experte] [dunkel|hell] [de|en] [ausgabe.html]
+Benoetigt sample_profile.bin (wird von test_spark_auslesen.py erzeugt)."""
+import sys, json, os, tempfile
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+import types
+sys.modules['webview'] = types.ModuleType('webview')
+import spark_ui, spark_gui, spark_auslesen as sa, gzip
+os.environ["SPARK_AUSLESEN_HOME"] = tempfile.mkdtemp()
+raw = gzip.decompress(open(os.path.join(ROOT, "sample_profile.bin"), "rb").read())
+res = sa.analyse_data(raw, "application/x-spark-sampler")
+lines = spark_gui.classify(sa.render(res))
+api=spark_gui.Api(); api._last=res; STRUCT=json.dumps(api.last_structured())
+html = spark_ui.PAGE
+mock = """<script>
+const LINES=%s;const STRUCT=%s;const MODUS='%s';const THEME='%s';const LANG='%s';
+const S={theme:THEME,sprache:LANG,server_aktiv:'Standard',server_liste:['Standard','Lobby','Survival'],wissen_stand:'2026-12-05',modus:MODUS,zugang:'crafty',crafty_url:'https://panel.example:8443',crafty_server:'Survival',crafty_gesetzt:true,log_url:'',log_user:'',log_pass_gesetzt:false,rcon:'',rcon_gesetzt:false,logpfad:'',ticks_over:100,profil_minuten:30,owners:'Fabim13',zuordnung:'',interval_h:6,token_gesetzt:false,gh_stand:'2026-12-04 12:00',gh_status:'geprüft 2026-12-04 12:00',gh_ok:true,version:'1.0.31',datenordner:'C:\\\\Users\\\\Fabi\\\\AppData\\\\Roaming\\\\SparkAuslesen',server_status:'Crafty',server_ok:true,live_hint:'Profiler starten und abholen über Crafty.'};
+window.pywebview={api:{analyze:async()=>LINES,set_modus:async()=>true,server_wechseln:async()=>({ok:true,msg:'Aktiver Server'}),server_neu:async()=>({ok:true,msg:'ok'}),diagnose:async()=>[['OK','[OK] Datenordner schreibbar'],['WARNUNG','[WARNUNG] Kein GitHub-Token'],['OK','[OK] Crafty: verbunden']],fehlerbericht:async()=>'x',wissen_update:async()=>({ok:true,msg:'aktuell',stand:'2026-12-05'}),whats_new:async()=>null,js_error:async()=>true,massnahme_toggle:async()=>true,massnahmen_liste:async()=>[{key:'a',titel:'simulation-distance',datei:'server.properties',status:'umgesetzt',markiert:'2026-12-04 10:00',wirkung:'TPS 15.0 → 19.2',text:'Soll 6, vorher 12, jetzt 6'},{key:'b',titel:'view-distance',datei:'server.properties',status:'offen',markiert:'2026-12-05 09:00',text:'Soll 10, vorher 16'}],kurzbericht:async()=>'x',save_empfehlungen:async()=>'ok',waechter_status:async()=>({alarm:'TPS nur 14.2 (Grenze 17) – Lag-Profil aufnehmen!'}),waechter_test:async()=>[['OK','[OK] TPS 19.9']],wizard_ende:async()=>true,history_data:async()=>({punkte:[1,2,3,4,5,6].map(i=>({zeit:'2026-12-0'+i+' 12:00',tps:[19.8,19.5,15,16,19.2,19.9][i-1],mspt:[30,33,62,58,35,28][i-1],heap:[60,65,94,90,70,62][i-1]})),configs:[{zeit:'2026-12-03 09:00',id:'x'},{zeit:'2026-12-05 09:00',id:'y'}]}),configs_list:async()=>[{id:'20261205-101500',zeit:'2026-12-05 10:15',plattform:'Paper 26.3',tps:15,anzahl:240},{id:'20261204-120000',zeit:'2026-12-04 12:00',plattform:'Paper 26.3',tps:19.5,anzahl:238}],configs_view:async()=>({titel:'2026-12-05 10:15 · Paper 26.3',werte:[['H','--- server.properties ---'],['','  view-distance = 16']],diff:[['H','--- 2 Änderungen ---'],['WARNUNG','[WARNUNG] geändert: server.properties view-distance: 10 → 16'],['OK','[OK] neu: bukkit.yml spawn-limits.monsters = 70']]}),last_structured:async()=>STRUCT,compare:async()=>LINES.slice(0,30),history:async()=>[['H','--- VERLAUF ---'],['','2026-12-04 12:00   18.2   31.0   55   62  LaggyPlugin   x']],
+ config_all:async()=>LINES,leitfaden:async()=>LINES.slice(0,40),config_doku:async()=>LINES.slice(0,20),pick_file:async()=>'',settings_get:async()=>S,
+ settings_save:async()=>({ok:true,msg:'Gespeichert.'}),settings_test:async()=>[['OK','[OK] Verbindung OK. Server in Crafty: Survival'],['OK','[OK] Log lesbar (1.204 Zeilen).']],
+ update_status:async()=>({neu:%s,text:'Neue Version v1.0.40 verfügbar (installiert: 1.0.31).'}),update_refresh:async()=>({}),gh_check:async()=>LINES.slice(0,10),
+ rcon_start:async()=>[['OK','[OK] Profiler gestartet']],rcon_stop:async()=>LINES,save_report:async()=>'',open_viewer:async()=>{},analyze_viewer:async()=>LINES}};
+setTimeout(()=>window.dispatchEvent(new Event('pywebviewready')),50);
+</script>"""
+import sys
+MODUSV=sys.argv[1] if len(sys.argv)>1 else 'einfach'
+THEMEV=sys.argv[2] if len(sys.argv)>2 else 'dunkel'
+LANGV=sys.argv[3] if len(sys.argv)>3 else 'de'
+def page(upd): return html.replace("</head>", (mock % (json.dumps([[a,b] for a,b in lines]), STRUCT, MODUSV, THEMEV, LANGV, "true" if upd else "false")) + "</head>")
+OUT = sys.argv[4] if len(sys.argv) > 4 else os.path.join(tempfile.gettempdir(), "ui_mock.html")
+open(OUT, "w", encoding="utf-8").write(page(True))
+print(OUT)

@@ -62,7 +62,7 @@ def empfehlungen_datei(items):
 # Massnahmen verfolgen (erledigt markieren, Wirkung messen)
 # ---------------------------------------------------------------------------
 def _mpath():
-    return os.path.join(spark_github.data_dir(), "massnahmen.json")
+    return os.path.join(spark_github.server_dir(), "massnahmen.json")
 
 
 def massnahmen_laden():
@@ -244,3 +244,94 @@ class Waechter:
             self._niedrig = 0
             self.alarm = ""
         return True
+
+
+# ---------------------------------------------------------------------------
+# Programm-Protokoll, Diagnose, Fehlerbericht
+# ---------------------------------------------------------------------------
+def _logpfad():
+    return os.path.join(spark_github.data_dir(), "programm.log")
+
+
+def log(msg):
+    """Kurzes Programmprotokoll (rotiert bei 200 KB). Enthaelt nie Passwoerter."""
+    try:
+        p = _logpfad()
+        if os.path.exists(p) and os.path.getsize(p) > 200_000:
+            os.replace(p, p + ".1")
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(msg).replace("\n", " | ")[:600] + "\n")
+    except OSError:
+        pass
+
+
+def log_ende(n=40):
+    try:
+        with open(_logpfad(), encoding="utf-8") as f:
+            return f.read().splitlines()[-n:]
+    except OSError:
+        return []
+
+
+def netz_pruefen(url, token=""):
+    """(ok, text) fuer eine HTTPS-Adresse."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "SparkAuslesen"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return True, f"erreichbar (HTTP {r.status})"
+    except Exception as e:
+        return False, f"nicht erreichbar: {e}"
+
+
+def diagnose(cfg, version, server_test=None, netz=netz_pruefen):
+    """Fuehrt alle Pruefungen aus. Rueckgabe: [(stufe, text)]. server_test(cfg) -> [(stufe, text)] (optional)."""
+    out = []
+    try:
+        p = os.path.join(spark_github.data_dir(), ".schreibtest")
+        with open(p, "w") as f:
+            f.write("x")
+        os.remove(p)
+        out.append(("OK", f"Datenordner schreibbar: {spark_github.data_dir()}"))
+    except OSError as e:
+        out.append(("KRITISCH", f"Datenordner nicht schreibbar: {e}"))
+    out.append(("OK", f"Version {version}, aktiver Server: {cfg.get('server_aktiv') or 'Standard'}"))
+    if server_test:
+        try:
+            out += server_test(cfg)
+        except Exception as e:
+            out.append(("KRITISCH", f"Server-Zugang: {e}"))
+    else:
+        out.append(("WARNUNG", "Kein Server-Zugang eingerichtet."))
+    for name, url in (("GitHub-API", "https://api.github.com/rate_limit"), ("spark.lucko.me", "https://spark.lucko.me/")):
+        ok, t = netz(url)
+        out.append(("OK" if ok else "WARNUNG", f"{name}: {t}"))
+    if cfg.get("token"):
+        out.append(("OK", "GitHub-Token hinterlegt (Gültigkeit zeigt „GitHub prüfen“)."))
+    else:
+        out.append(("WARNUNG", "Kein GitHub-Token: private Plugin-Repos werden nicht gelesen."))
+    try:
+        import spark_wissen
+        out.append(("OK", f"Wissensbasis Stand {spark_wissen.laden()['stand'] or 'unbekannt'}."))
+    except Exception as e:
+        out.append(("WARNUNG", f"Wissensbasis: {e}"))
+    return out
+
+
+def fehlerbericht(cfg, version, diag=None):
+    """Text zum Weitergeben - ohne Passwoerter und Schluessel."""
+    import platform
+    def gesetzt(k):
+        return "ja" if cfg.get(k) else "nein"
+    z = [f"Spark Auslesen {version}", f"System: {platform.platform()}, Python {platform.python_version()}",
+         f"Server: {cfg.get('server_aktiv') or 'Standard'} (Profile: {len(cfg.get('server_profile') or {})})",
+         f"Zugang: {cfg.get('zugang') or 'automatisch'}; Crafty-URL gesetzt: {gesetzt('crafty_url')}; Crafty-Schlüssel: {gesetzt('crafty_token')}; "
+         f"FTP-URL: {gesetzt('log_url')}; RCON-Passwort: {gesetzt('rcon_pass')}; GitHub-Token: {gesetzt('token')}; Discord: {gesetzt('discord_url')}",
+         f"Modus: {cfg.get('modus')}, Wächter: {'an' if cfg.get('waechter') else 'aus'}", ""]
+    if diag:
+        z.append("--- Diagnose ---")
+        z += [f"[{k}] {t}" for k, t in diag]
+        z.append("")
+    z.append("--- Programmprotokoll (letzte Einträge) ---")
+    z += log_ende() or ["(leer)"]
+    return "\n".join(z)
+

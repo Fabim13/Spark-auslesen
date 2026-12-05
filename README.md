@@ -135,3 +135,16 @@ Gesamturteil, Top-Maßnahmen und einklappbare Abschnitte; „Rohtext“ zeigt di
 - **Einrichtungsassistent** beim ersten Start (Crafty).
 - **Kurzbericht** (fünf Zeilen) zum Einfügen in Discord; bei Entity-Hotspots ein kopierbarer `/tp`-Befehl.
 - **Lag-Wächter** (Einstellungen): fragt regelmäßig `/spark tps` per Crafty oder RCON ab und meldet in der App (optional per Discord-Webhook), wenn die TPS zweimal hintereinander unter der Grenze liegen. Läuft nur, solange die App geöffnet ist.
+
+## Mehrere Server, Diagnose, Berichte
+
+- **Mehrere Server:** Oben in der Seitenleiste den Server wählen oder mit ＋ einen neuen anlegen. Jeder Server hat eigenen Zugang, Verlauf, gespeicherte Configs und Maßnahmen. Der Lag-Wächter prüft den jeweils aktiven Server.
+- **Diagnose** (Einstellungen): prüft Datenordner, Server-Zugang, GitHub, spark.lucko.me und Wissensbasis auf einmal. „Fehlerbericht kopieren“ erzeugt einen Text ohne Passwörter, den man bei Problemen weitergeben kann. Das Programmprotokoll liegt im Datenordner (`programm.log`).
+- **Wissensbasis** (`wissen.json`): bekannte Plugin-Hinweise. Sie wird mitgeliefert und täglich (oder per „Jetzt aktualisieren“) aus dem Repository nachgeladen – ohne neues Programm-Release. Das Format wird streng geprüft.
+- **Bericht:** „HTML speichern“ erzeugt einen druckfertigen Bericht mit Kennzahlen, Diagrammen, Problemen samt Lösungen und allen Details; im Browser „Drucken → Als PDF speichern“.
+- **Darstellung:** Dunkel/Hell und Deutsch/English (nur Bedienelemente, die Auswertungstexte bleiben deutsch) unter Einstellungen → Programm. Tastenkürzel: Strg+Enter auswerten, Strg+1…6 Seiten wechseln, Esc Fenster schließen.
+- **„Neu in dieser Version“** erscheint einmalig nach einem Update.
+
+## Tests
+
+`python test_spark_auslesen.py` (Logik) und `node tests/ui/ui_test.js` (Oberfläche mit Playwright: alle Seiten, Modi, Themes, zwei Fensterbreiten, JS-Fehler, Überlauf; benötigt `sample_profile.bin` aus dem ersten Test). Beides läuft in GitHub Actions vor dem Windows-Build, dazu der GUI-Selbsttest der installierten App.

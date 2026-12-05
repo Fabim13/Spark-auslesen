@@ -16,7 +16,10 @@ VIEWER_URL = "https://spark.lucko.me/"
 
 from spark_ui import PAGE  # noqa: E402
 from spark_text import schoener, einfach_text  # noqa: E402
+import spark_bericht  # noqa: E402
+import spark_update  # noqa: E402
 import spark_extras  # noqa: E402
+import spark_wissen  # noqa: E402
 
 
 ORT_DATEI = {"paper-world-defaults": "config/paper-world-defaults.yml", "paper-global": "config/paper-global.yml",
@@ -133,7 +136,9 @@ class Api:
         gh_status = (f"geprüft {st['stand']}" + (f", {st['unread']} neu" if st.get("unread") else "")) if st.get("stand") else "noch nicht geprüft"
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
-        return {"modus": c.get("modus", "einfach"), "wizard": bool(c.get("wizard")) or self._selftest,
+        return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
+                "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
                 "crafty_gesetzt": bool(c.get("crafty_token") or c.get("crafty_user")),
@@ -162,6 +167,12 @@ class Api:
                 spark_github.save_settings(owners=owners or None, zuordnung=(v.get("zuordnung") or "").strip(), interval_h=hours,
                                            token=v["token"].strip() if v.get("token", "").strip() else None)
                 return {"ok": True, "msg": "GitHub gespeichert."}
+            if section == "programm":
+                th, sp = v.get("theme", "dunkel"), v.get("sprache", "de")
+                if th not in ("dunkel", "hell") or sp not in ("de", "en"):
+                    return {"ok": False, "msg": "Ungültige Auswahl."}
+                spark_github.save_settings(theme=th, sprache=sp)
+                return {"ok": True, "msg": "Gespeichert."}
             if section == "waechter":
                 mins, tps = int(v.get("waechter_min") or 30), float(v.get("waechter_tps") or 17)
                 if not (5 <= mins <= 240 and 1 <= tps <= 20):
@@ -393,12 +404,13 @@ class Api:
                 sa.history_add(arg, res)
                 sa.config_store(arg, res)
                 spark_extras.massnahmen_pruefen(res)
-            except Exception:
-                pass
+            except Exception as e:
+                spark_extras.log(f"Nachbearbeitung fehlgeschlagen: {e!r}")
             return classify(sa.render(res))
         except SystemExit as e:
             return classify(f"[KRITISCH] {e}")
         except Exception as e:
+            spark_extras.log(f"Auswertung fehlgeschlagen: {e!r}")
             return classify(f"[KRITISCH] Fehler beim Auswerten: {e!r}")
 
     @staticmethod
@@ -578,6 +590,90 @@ class Api:
                 time.sleep(30)
         threading.Thread(target=loop, daemon=True).start()
 
+    # ---- Server-Profile
+    def _srv_reset(self):
+        self._last = None
+        self._cfg = None
+        self._waechter = spark_extras.Waechter()
+
+    def server_wechseln(self, name):
+        import spark_github
+        try:
+            spark_github.server_wechseln(name)
+        except KeyError:
+            return {"ok": False, "msg": "Server nicht gefunden."}
+        self._srv_reset()
+        spark_extras.log(f"Server gewechselt: {name}")
+        return {"ok": True, "msg": f"Aktiver Server: {name}"}
+
+    def server_neu(self, name):
+        import spark_github
+        try:
+            spark_github.server_neu(name)
+        except ValueError as e:
+            return {"ok": False, "msg": str(e)}
+        self._srv_reset()
+        return {"ok": True, "msg": f"Server „{name.strip()}“ angelegt – jetzt unter Einstellungen den Zugang eintragen."}
+
+    def server_loeschen(self, name):
+        import spark_github
+        try:
+            spark_github.server_loeschen(name)
+        except ValueError as e:
+            return {"ok": False, "msg": str(e)}
+        self._srv_reset()
+        return {"ok": True, "msg": f"Server „{name}“ entfernt."}
+
+    # ---- Diagnose, Fehlerbericht, Wissensbasis, Neuerungen
+    def _server_test_raw(self, cfg):
+        import spark_crafty
+        z = cfg.get("zugang") or ("crafty" if spark_crafty.use_crafty(cfg) else "ftp" if cfg.get("log_url") else "rcon" if cfg.get("rcon_pass")
+                                  else "lokal" if cfg.get("logpfad") else "")
+        if not z:
+            return [("WARNUNG", "Kein Server-Zugang eingerichtet (Einstellungen).")]
+        out = []
+        for _cls, line in self.settings_test(z):
+            t = html.unescape(line)
+            m = re.match(r"^\[(KRITISCH|WARNUNG|OK)\]\s*(.*)$", t, re.S)
+            out.append((m.group(1), m.group(2)) if m else ("OK", t))
+        return out
+
+    def diagnose(self):
+        import spark_github
+        res = spark_extras.diagnose(spark_github.load_settings(), spark_update.current_version(), self._server_test_raw)
+        self._diag = res
+        spark_extras.log("Diagnose: " + "; ".join(f"{k}:{t[:60]}" for k, t in res if k != "OK"))
+        return classify("\n".join(f"[{k}] {t}" for k, t in res))
+
+    def fehlerbericht(self):
+        import spark_github
+        return spark_extras.fehlerbericht(spark_github.load_settings(), spark_update.current_version(), getattr(self, "_diag", None))
+
+    def js_error(self, msg):
+        spark_extras.log("Oberfläche: " + str(msg)[:400])
+        return True
+
+    def wissen_update(self):
+        import spark_github
+        ok, t = spark_wissen.aktualisieren(spark_github.load_settings().get("token", ""))
+        return {"ok": ok, "msg": t, "stand": spark_wissen.laden()["stand"]}
+
+    def whats_new(self):
+        """Neuerungen der installierten Version (einmalig nach einem Update) - aus den GitHub-Release-Notizen."""
+        import spark_github
+        ver = spark_update.current_version()
+        c = spark_github.load_settings()
+        if ver in ("", "dev") or c.get("letzte_version") == ver:
+            return None
+        spark_github.save_settings(letzte_version=ver)
+        if not c.get("letzte_version"):      # erster Start nach Installation: nichts anzeigen
+            return None
+        try:
+            r = spark_github._get(f"repos/{spark_update.REPO}/releases/tags/v{ver}", c.get("token", ""))
+            return {"version": ver, "text": schoener(re.sub(r"\*\*|`|^#+\s*", "", r.get("body") or "", flags=re.M))[:2500]}
+        except Exception:
+            return None
+
     def wizard_ende(self):
         import spark_github
         spark_github.save_settings(wizard=True)
@@ -599,7 +695,13 @@ class Api:
         if not path:
             return None
         with open(path, "w", encoding="utf-8") as f:
-            f.write(schoener(sa.render(self._last, "md" if fmt == "md" else "html")))
+            if fmt == "md":
+                f.write(schoener(sa.render(self._last, "md")))
+            else:
+                import spark_github
+                st = self.last_structured()
+                f.write(spark_bericht.bericht(st, self.history_data()["punkte"], server=spark_github.server_aktiv(),
+                                              version=spark_update.current_version()) if st else schoener(sa.render(self._last, "html")))
         return (f"Bericht gespeichert: {path}" + ("" if fmt == "md" else "  (im Browser öffnen, dort „Drucken → Als PDF speichern“)"))
 
     def analyze_viewer(self, opts=None):
@@ -653,6 +755,7 @@ def selftest(path, report):
     api.gh_background()
     api.update_background()
     api.waechter_background()
+    threading.Thread(target=lambda: spark_wissen.auto_aktualisieren(__import__('spark_github').load_settings().get('token', '')), daemon=True).start()
     api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
 
@@ -683,13 +786,14 @@ def selftest(path, report):
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             ids = ("in", "in1", "in2", "go", "out", "upd", "deo", "ghuse", "loguse", "upbar", "upban", "upbtn", "rstart", "rstop", "dq",
                    "s_crafty_url", "s_crafty_token", "s_crafty_server", "s_ftp_url", "s_ftp_user", "s_ftp_pass", "s_rcon", "s_rcon_pass",
-                   "charts", "ov", "dlg", "alarm", "toast", "kt-m", "s_w_on", "s_w_min", "s_w_tps", "s_w_discord",
+                   "charts", "ov", "dlg", "srvsel", "s_theme", "s_lang", "r-diag", "s_wissen", "alarm", "toast", "kt-m", "s_w_on", "s_w_min", "s_w_tps", "s_w_discord",
                    "s_logpfad", "s_ticks", "s_minutes", "s_gh_owners", "s_gh_token", "s_gh_map", "s_gh_hours", "s_version", "s_update")
             res["bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ids)
             res["funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in (
                 "run", "cmp", "hist", "nav", "saveSection", "testConn", "loadSettings", "upinst", "rstart", "rstop", "cfgall", "leit", "doku",
                 "copyOut", "saveMd", "save", "ghcheck", "pickInto", "zugang", "upcheck", "lagWizard", "setupWizard", "kurz", "empf",
-                "drawCharts", "toast", "copyText", "wtest", "ktab", "openConfig"))
+                "drawCharts", "toast", "copyText", "wtest", "ktab", "openConfig", "srvChange", "srvNew", "diag", "fehlerbericht",
+                "applyTheme", "applyLang", "showWhatsNew"))
             import spark_github as _g
             import tempfile as _tf
             # Navigation: jede Seite wird sichtbar, die anderen verschwinden
@@ -761,6 +865,13 @@ def selftest(path, report):
             rp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.html")
             api.save_report(rp)
             res["export_ok"] = os.path.exists(rp) and os.path.getsize(rp) > 200
+            res["bericht_ok"] = "Drucken" in open(rp, encoding="utf-8").read()
+            dgl = api.diagnose()
+            res["diagnose_ok"] = any("Datenordner" in l[1] for l in dgl) and "Spark Auslesen" in api.fehlerbericht()
+            sv = api.server_neu("Selftest")
+            res["server_profile_ok"] = sv["ok"] and "Selftest" in api.settings_get()["server_liste"] and api.server_loeschen("Selftest")["ok"] \
+                and api.settings_get()["server_aktiv"] == "Standard"
+            res["wissen_ok"] = bool(spark_wissen.laden()["plugin_hinweise"])
             mp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.md")
             api.save_report(mp, "md")
             res["export_md_ok"] = os.path.exists(mp) and open(mp, encoding="utf-8").read().startswith("# Spark-Profil")

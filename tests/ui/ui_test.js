@@ -1,0 +1,56 @@
+// Automatischer Oberflaechen-Test (Playwright): python make_mock.py ... && node ui_test.js
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+const path = require('path'), fs = require('fs'), os = require('os');
+const OUT = process.env.UI_SHOTS || path.join(os.tmpdir(), 'ui-shots');
+fs.mkdirSync(OUT, { recursive: true });
+let fails = [];
+const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } else console.log('ok:', m); };
+
+(async () => {
+  const b = await chromium.launch();
+  for (const modus of ['einfach', 'experte']) for (const theme of ['dunkel', 'hell']) for (const width of [1180, 760]) {
+    const tag = `${modus}-${theme}-${width}`;
+    const file = path.join(os.tmpdir(), `mock-${tag}.html`);
+    execFileSync('python', [path.join(__dirname, 'make_mock.py'), modus, theme, 'de', file], { stdio: 'pipe' });
+    const pg = await b.newPage({ viewport: { width, height: 900 } });
+    const errs = [];
+    pg.on('pageerror', e => errs.push(String(e)));
+    pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+    await pg.goto('file://' + file); await pg.waitForTimeout(500);
+    await pg.evaluate(() => dlgClose());
+    check(await pg.evaluate(() => document.body.classList.contains('light')) === (theme === 'hell'), `${tag}: Theme`);
+    check(await pg.evaluate(() => document.body.classList.contains('einfach')) === (modus === 'einfach'), `${tag}: Modus`);
+    await pg.fill('#in', 'https://spark.lucko.me/abc'); await pg.click('#go'); await pg.waitForTimeout(700);
+    check(await pg.locator('#out .verdict').count() >= 1, `${tag}: Urteil sichtbar`);
+    check(await pg.locator('#out .k').count() >= 3, `${tag}: Kennzahlen`);
+    check(await pg.locator('#out .fix').count() >= 1, `${tag}: Loesungen unter Befunden`);
+    check(await pg.locator('#out .g').count() >= 3, `${tag}: Begriffserklaerungen`);
+    if (modus === 'experte') {
+      for (const t of ['prob', 'det', 'ueb']) { await pg.click(`.tabs button[data-t=${t}]`); check(await pg.locator(`.pane.on`).count() === 1, `${tag}: Tab ${t}`); }
+    } else {
+      check(await pg.locator('#out .pcard').count() >= 1, `${tag}: Einfach-Karten`);
+    }
+    await pg.screenshot({ path: path.join(OUT, `${tag}-ergebnis.png`) });
+    for (const v of ['verlauf', 'konfigs', 'einstellungen', 'auswerten']) {
+      await pg.evaluate(v => nav(v), v); await pg.waitForTimeout(500);
+      check(await pg.locator(`#p-${v}.on`).count() === 1, `${tag}: Seite ${v}`);
+      const over = await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(over <= 1, `${tag}: ${v} ohne horizontalen Ueberlauf (${over}px)`);
+      if (v === 'verlauf') check(await pg.locator('#charts svg').count() >= 3, `${tag}: Diagramme`);
+      if (v === 'konfigs') check(await pg.locator('.kitem').count() >= 1, `${tag}: Config-Liste`);
+      if (v !== 'auswerten') await pg.screenshot({ path: path.join(OUT, `${tag}-${v}.png`) });
+    }
+    check(errs.length === 0, `${tag}: keine JS-Fehler ${errs.join(' | ')}`);
+    await pg.close();
+  }
+  // Englisch
+  const file = path.join(os.tmpdir(), 'mock-en.html');
+  execFileSync('python', [path.join(__dirname, 'make_mock.py'), 'experte', 'dunkel', 'en', file], { stdio: 'pipe' });
+  const pg = await b.newPage({ viewport: { width: 1180, height: 900 } });
+  await pg.goto('file://' + file); await pg.waitForTimeout(600); await pg.evaluate(() => dlgClose());
+  check((await pg.locator('#n-auswerten').innerText()).includes('Analyze'), 'Englische Oberflaeche');
+  await b.close();
+  if (fails.length) { console.log(`\n${fails.length} Fehler`); process.exit(1); }
+  console.log('\nUI-TEST OK');
+})();

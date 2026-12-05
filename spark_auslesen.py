@@ -362,7 +362,8 @@ def detect_kind(data, ctype):
 
 
 def history_path():
-    return os.path.join(data_dir(), "verlauf.json")
+    import spark_github
+    return os.path.join(spark_github.server_dir(), "verlauf.json")
 
 
 def history_load():
@@ -391,7 +392,8 @@ def history_add(quelle, res):
 # Gespeicherte Server-Konfigurationen (letzte ausgelesene Profile)
 # ---------------------------------------------------------------------------
 def config_dir():
-    d = os.path.join(data_dir(), "konfigs")
+    import spark_github
+    d = os.path.join(spark_github.server_dir(), "konfigs")
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -1585,7 +1587,7 @@ def analyse(sd, opts=None):
                 import spark_crafty
                 import spark_github
                 cl = spark_crafty.from_settings(spark_github.load_settings())
-                cache = os.path.join(spark_github.data_dir(), "server_latest.log")
+                cache = os.path.join(spark_github.server_dir(), "server_latest.log")
                 with open(cache, "w", encoding="utf-8") as fh:
                     fh.write("\n".join(cl.log_lines()) + "\n")
                 lpath = cache
@@ -1595,7 +1597,7 @@ def analyse(sd, opts=None):
                 import spark_github
                 import spark_remote
                 rl = spark_remote.from_settings(spark_github.load_settings())
-                lpath = spark_remote.download_to_cache(rl, spark_github.data_dir())
+                lpath = spark_remote.download_to_cache(rl, spark_github.server_dir())
                 if rl.warning:
                     notes.append(("WARNUNG", rl.warning))
             lg = spark_log.analyse_file(lpath)
@@ -1618,6 +1620,15 @@ def analyse(sd, opts=None):
         n2 = []
         check_updates(md.get("sources") or {}, n2)
         notes += n2
+    try:
+        import spark_wissen
+        wh = spark_wissen.hinweise(md.get("sources"))
+    except Exception:
+        wh = []
+    if wh:
+        s = rep.section("Bekannte Plugin-Hinweise (Wissensbasis)")
+        for k, t in wh:
+            s.append((k, t))
     if notes:
         s = rep.section("Hinweise")
         for k, t in notes:

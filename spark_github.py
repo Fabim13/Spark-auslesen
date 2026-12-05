@@ -19,7 +19,7 @@ import urllib.request
 API = "https://api.github.com/"
 UA = {"User-Agent": "spark-auslesen/3.0", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 DEFAULTS = {"owners": ["Fabim13"], "token": "", "zuordnung": "", "interval_h": 6,
-            "zugang": "", "logpfad": "", "crafty_url": "", "crafty_token": "", "crafty_user": "", "crafty_pass": "", "crafty_server": "", "crafty_fp": "", "log_url": "", "log_user": "", "log_pass": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "modus": "einfach", "wizard": False, "waechter": False, "waechter_min": 30, "waechter_tps": 17.0, "discord_url": "", "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
+            "zugang": "", "logpfad": "", "crafty_url": "", "crafty_token": "", "crafty_user": "", "crafty_pass": "", "crafty_server": "", "crafty_fp": "", "log_url": "", "log_user": "", "log_pass": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "modus": "einfach", "theme": "dunkel", "sprache": "de", "letzte_version": "", "server_aktiv": "Standard", "server_profile": {}, "wizard": False, "waechter": False, "waechter_min": 30, "waechter_tps": 17.0, "discord_url": "", "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
 MAX_JAVA = 60
 MAX_BYTES = 300_000
 
@@ -128,6 +128,76 @@ def save_settings(**kw):
     with open(os.path.join(data_dir(), "einstellungen.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     return s
+
+
+# ---------------------------------------------------------------------------
+# Mehrere Server (Profile): die aktiven Werte liegen weiter flach in den Einstellungen
+# ---------------------------------------------------------------------------
+SERVER_KEYS = ("zugang", "logpfad", "crafty_url", "crafty_token", "crafty_user", "crafty_pass", "crafty_server", "crafty_fp",
+               "log_url", "log_user", "log_pass", "rcon_host", "rcon_port", "rcon_pass", "ticks_over", "profil_minuten")
+SERVER_SECRETS = ("crafty_token", "crafty_pass", "log_pass", "rcon_pass")
+
+
+def server_aktiv():
+    try:
+        with open(os.path.join(data_dir(), "einstellungen.json"), encoding="utf-8") as f:
+            return json.load(f).get("server_aktiv") or "Standard"
+    except Exception:
+        return "Standard"
+
+
+def server_dir():
+    """Datenordner des aktiven Servers (Verlauf, Configs, Massnahmen). 'Standard' nutzt den Hauptordner."""
+    name = server_aktiv()
+    if name == "Standard":
+        return data_dir()
+    d = os.path.join(data_dir(), "servers", re.sub(r"[^\w-]+", "_", name)[:40])
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def server_liste():
+    s = load_settings()
+    names = ["Standard"] + [n for n in (s.get("server_profile") or {}) if n != "Standard"]
+    if s.get("server_aktiv") and s["server_aktiv"] not in names:
+        names.append(s["server_aktiv"])
+    return names
+
+
+def server_wechseln(name, neu=False):
+    s = load_settings()
+    prof = dict(s.get("server_profile") or {})
+    cur = s.get("server_aktiv") or "Standard"
+    if name == cur:
+        return s
+    prof[cur] = {k: (_protect(s.get(k, "")) if k in SERVER_SECRETS else s.get(k, DEFAULTS.get(k))) for k in SERVER_KEYS}
+    ziel = prof.get(name)
+    if ziel is None:
+        if not neu:
+            raise KeyError(name)
+        ziel = {k: DEFAULTS[k] for k in SERVER_KEYS}
+    vals = {k: (_unprotect(ziel.get(k, "")) if k in SERVER_SECRETS else ziel.get(k, DEFAULTS.get(k))) for k in SERVER_KEYS}
+    return save_settings(server_profile=prof, server_aktiv=name, **vals)
+
+
+def server_neu(name):
+    name = (name or "").strip()
+    if not 1 <= len(name) <= 40 or not re.fullmatch(r"[\w .()+-]+", name, re.U):
+        raise ValueError("Name: 1–40 Zeichen (Buchstaben, Ziffern, Leerzeichen, . - + ( ))")
+    if name in server_liste():
+        raise ValueError("Diesen Namen gibt es schon.")
+    return server_wechseln(name, neu=True)
+
+
+def server_loeschen(name):
+    if name == "Standard":
+        raise ValueError("Der Standard-Server kann nicht gelöscht werden.")
+    s = load_settings()
+    if (s.get("server_aktiv") or "Standard") == name:
+        s = server_wechseln("Standard")
+    prof = dict(s.get("server_profile") or {})
+    prof.pop(name, None)
+    return save_settings(server_profile=prof)
 
 
 def state_path():

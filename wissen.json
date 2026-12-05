@@ -1,0 +1,15 @@
+{
+  "stand": "2026-12-05",
+  "plugin_hinweise": [
+    {"plugin": "^(ClearLag|ClearLagg|LagFixer|NoLagg|ClearLagPlus)$", "stufe": "WARNUNG",
+     "text": "„Lag-Killer“-Plugins räumen Entities periodisch ab und erzeugen selbst Lastspitzen. Besser die Ursache beheben: spawn-limits, Entity-Limits und Farmen begrenzen (Paper-Einstellungen)."},
+    {"plugin": "^(Dynmap)$", "stufe": "TIP",
+     "text": "Dynmap rendert Karten-Kacheln auf dem Server (CPU und Festplatte). Bei Lag Rendering pausieren (/dynmap pause) oder auf BlueMap/Pl3xMap wechseln und Render-Limits senken."},
+    {"plugin": "^(Citizens)$", "stufe": "TIP",
+     "text": "Viele NPCs kosten Tick-Zeit (Pathfinding, Skin-Updates). NPC-Anzahl begrenzen und unnötige Bewegungs-/Look-Close-Funktionen abschalten."},
+    {"plugin": "^(ProtocolLib)$", "stufe": "TIP",
+     "text": "ProtocolLib muss zur Minecraft-/Paper-Version passen. Nach Server-Updates die passende Version einspielen, sonst drohen Fehler und Paket-Last."},
+    {"plugin": "^(PlugMan|PlugManX|ServerUtils)$", "stufe": "TIP",
+     "text": "Plugins zur Laufzeit neu zu laden (PlugMan o. ä.) verursacht Speicherlecks und Fehler. Für Updates den Server neu starten."}
+  ]
+}
