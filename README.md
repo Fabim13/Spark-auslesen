@@ -124,3 +124,14 @@ Links die Navigation (Auswerten, Vergleichen, Verlauf, Wissen, Einstellungen). A
 (Server-Zugang per Crafty/FTP/RCON/lokal, GitHub-Konten und Token, Update) stehen auf der Seite
 **Einstellungen**, jeweils mit Speichern und Verbindungstest. Ergebnisse erscheinen als Kennzahl-Kacheln,
 Gesamturteil, Top-Maßnahmen und einklappbare Abschnitte; „Rohtext“ zeigt die alte Textansicht.
+
+## Weitere Funktionen
+
+- **Einfach- und Experten-Modus** (Schalter in der Seitenleiste): Einfach zeigt Urteil, Kennzahlen und die wichtigsten Probleme in Alltagssprache mit Lösung und Fundort; Experte zeigt alle Tabs, Vergleichen und Wissen. Fachbegriffe sind per Mauszeiger erklärt.
+- **Lösungen direkt unter dem Befund** mit Datei und Eintrag („📍 Wo“), „Zeile kopieren“ und „Als erledigt markieren“. Beim nächsten Profil wird geprüft, ob die Änderung umgesetzt wurde und was sie gebracht hat (Server-Configs → Maßnahmen). „Empfehlungen als Datei“ speichert alle Werte zum Einfügen.
+- **Server-Configs**: Jede Auswertung speichert die Konfiguration (die letzten 30, nur bei Änderung). Die Seite zeigt Werte, Änderungen zur vorigen Config und die Wirkung auf TPS/MSPT.
+- **Verlauf mit Diagrammen** (TPS, MSPT, Heap); violette Linien markieren Config-Änderungen.
+- **„Mein Server lagt …“**: geführter Ablauf (Profiler starten → warten → auswerten) für Crafty/RCON.
+- **Einrichtungsassistent** beim ersten Start (Crafty).
+- **Kurzbericht** (fünf Zeilen) zum Einfügen in Discord; bei Entity-Hotspots ein kopierbarer `/tp`-Befehl.
+- **Lag-Wächter** (Einstellungen): fragt regelmäßig `/spark tps` per Crafty oder RCON ab und meldet in der App (optional per Discord-Webhook), wenn die TPS zweimal hintereinander unter der Grenze liegen. Läuft nur, solange die App geöffnet ist.

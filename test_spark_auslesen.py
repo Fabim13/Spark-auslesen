@@ -782,5 +782,44 @@ assert sorted(d[0] for d in df) == ["geaendert", "neu"], df
 assert sa.config_get("../x") is None
 print("8k Konfig-Speicher OK")
 
+# ---- 8l: Extras (Snippets, Massnahmen, Kurzbericht, Waechter)
+import spark_extras as ex
+assert ex.konkreter_wert("5 bis 8 (nicht unter 5)") == "5" and ex.konkreter_wert("true (Linux)") == "true" and ex.konkreter_wert("VillagerLobotomizer") is None
+assert ex.snippet("server.properties", "simulation-distance", "6") == "simulation-distance=6"
+assert ex.snippet("bukkit", "spawn-limits.monsters", "20") == "spawn-limits:\n  monsters: 20"
+assert ex.snippet("spigot", "entity-activation-range.animals", "16").startswith("world-settings:\n  default:\n    entity-activation-range:")
+assert ex.snippet("spigot", "settings.debug", "true") == "settings:\n  debug: true"
+item = {"fid": "server.properties", "pfad": "simulation-distance", "jetzt": 12, "ziel": "5 bis 8", "wirkung": "hoch", "risiko": "gering", "warum": "x"}
+assert "simulation-distance=5" in ex.empfehlungen_datei([item])
+os.environ["SPARK_AUSLESEN_HOME"] = tempfile.mkdtemp()
+fx = ex.config_fix(item)
+ex.massnahme_markieren(fx, 15.0)
+class _R: config_items = [item]
+d = ex.massnahmen_pruefen({"report": _R, "config_flat": {"server.properties": {"simulation-distance": 6}}, "metrics": {"tps": 19.0}})
+assert d[fx["key"]]["status"] == "offen"
+class _R2: config_items = []
+d = ex.massnahmen_pruefen({"report": _R2, "config_flat": {"server.properties": {"simulation-distance": 6}}, "metrics": {"tps": 19.0}})
+assert d[fx["key"]]["status"] == "umgesetzt" and ex.massnahmen_liste()[0]["wirkung"] == "TPS 15.0 → 19.0"
+ex.massnahme_entfernen(fx["key"]); assert not ex.massnahmen_laden()
+st = {"sections": [{"title": "Gesamturteil", "items": [["KRITISCH", "x", [], "Der Server ist zu langsam."]]},
+                   {"title": "Befunde", "items": [["KRITISCH", "TPS nur 15", [{"was": "view-distance senken", "ort": "server.properties"}], "Zu langsam"], ["OK", "CPU", [], ""]]}],
+      "kpis": [{"label": "TPS", "value": "15.0"}]}
+kb = ex.kurzbericht(st)
+assert "Der Server ist zu langsam." in kb and "1. Zu langsam" in kb and "view-distance senken" in kb, kb
+assert ex.tps_parse("[Server] TPS from last 5s, 10s, 1m, 5m, 15m:\n [Server]  20.0, 19.8, *18.2, 17.5, 17.0\n") == 18.2
+w = ex.Waechter(); sent = []
+cfg = {"waechter": True, "waechter_min": 5, "waechter_tps": 17, "discord_url": "https://discord.com/api/webhooks/1/x"}
+assert w.schritt(cfg, 1000, lambda c: 12.0, lambda u, t: sent.append(t)) and not w.alarm and not sent
+assert not w.schritt(cfg, 1100, lambda c: 12.0, lambda u, t: sent.append(t))          # noch nicht faellig
+assert w.schritt(cfg, 1400, lambda c: 12.0, lambda u, t: sent.append(t)) and "12.0" in w.alarm and len(sent) == 1
+assert w.schritt(cfg, 1800, lambda c: 12.0, lambda u, t: sent.append(t)) and len(sent) == 1   # kein zweiter Alarm
+assert w.schritt(cfg, 2200, lambda c: 20.0, lambda u, t: sent.append(t)) and not w.alarm
+assert w.schritt(cfg, 3000, lambda c: (_ for _ in ()).throw(RuntimeError("weg"))) and "weg" in w.fehler
+try:
+    ex.discord_senden("https://evil.example/api/webhooks/1", "x"); raise SystemExit("Discord-Pruefung fehlt")
+except ValueError:
+    pass
+print("8l Extras OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

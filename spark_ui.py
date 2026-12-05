@@ -75,6 +75,16 @@ body.einfach .xp{display:none!important}
 .g{border-bottom:1px dotted var(--muted);cursor:help;position:relative}
 .g.r:hover::after{left:auto;right:0}
 .g:hover::after{content:attr(data-tip);position:absolute;left:0;top:125%;z-index:20;width:max-content;max-width:300px;white-space:normal;background:#0b1020;border:1px solid #41518a;color:var(--text);padding:7px 10px;border-radius:8px;font:12.5px/1.45 "Segoe UI",system-ui,sans-serif;font-weight:400;box-shadow:0 6px 20px #000a}
+.ov{display:none;position:fixed;inset:0;background:#000b;z-index:50;align-items:center;justify-content:center}.ov.on{display:flex}
+.dlg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 26px;width:min(540px,92vw);max-height:90vh;overflow:auto}
+.dlg h2{margin:0 0 4px}.dlg .step{color:var(--muted);font-size:12.5px;margin-bottom:12px}.dlg .big{font-size:38px;font-weight:700;text-align:center;margin:14px 0}
+.dlg .row{margin-top:14px;justify-content:flex-end}.dlg label{display:block;margin:10px 0 4px;color:var(--muted);font-size:12.5px}
+#alarm{display:none;background:#5a1d20;border-bottom:1px solid #a33;padding:9px 22px;font-weight:600}#alarm.on{display:block}
+#toast{position:fixed;right:22px;bottom:22px;background:#1d3b29;border:1px solid #2c6a43;color:var(--text);padding:9px 14px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:60}#toast.on{opacity:1}
+.cp{margin:5px 6px 0 0;font-size:12px;padding:3px 9px}
+.tpbtn{margin-left:8px}
+#charts{display:none;gap:14px;flex-wrap:wrap}#charts svg{background:#101730;border-radius:10px}
+.chart h4{margin:0 0 4px;font-size:12.5px;color:var(--muted)}
 .pane{display:none}.pane.on{display:block}
 .out-wrap{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .out-bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#131a30}
@@ -154,7 +164,10 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 </aside>
 <main>
  <div id="upbar"><span id="upban"></span><button class="b p sm" id="upbtn" onclick="upinst()">Update installieren</button></div>
+ <div id="alarm"></div>
  <div class="busy" id="busy"></div>
+ <div class="ov" id="ov"><div class="dlg" id="dlg"></div></div>
+ <div id="toast"></div>
 
  <!-- Auswerten -->
  <section class="page on" id="p-auswerten">
@@ -178,7 +191,8 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
     <button class="b" id="rstart" onclick="rstart()">Lag-Profil starten</button>
     <button class="b" id="rstop" onclick="rstop()">Abholen &amp; auswerten</button>
     <button class="b" onclick="viewer()">Spark-Viewer</button>
-    <button class="b" onclick="cur()">Aus Viewer auswerten</button></div>
+    <button class="b" onclick="cur()">Aus Viewer auswerten</button>
+    <button class="b p" onclick="lagWizard()" title="Schritt für Schritt: Profiler starten, Lag abwarten, auswerten">Mein Server lagt …</button></div>
   </div>
   <div class="out-wrap" id="ow-auswerten"></div>
  </section>
@@ -196,6 +210,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
  <!-- Verlauf -->
  <section class="page" id="p-verlauf">
   <div><h1>Verlauf</h1><div class="sub">Alle bisher ausgewerteten Profile mit TPS, MSPT, Heap und größtem Verbraucher.</div></div>
+  <div class="card" id="charts" style="display:none"></div>
   <div class="out-wrap" id="ow-verlauf"></div>
  </section>
 
@@ -204,7 +219,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
   <div><h1>Server-Configs</h1><div class="sub">Bei jeder Auswertung wird die Konfiguration des Profils gespeichert (die letzten 30, nur wenn sie sich geändert hat).</div></div>
   <div class="kgrid">
    <div class="card klist" id="klist"></div>
-   <div class="out-wrap"><div class="out-bar"><b id="ktitle">Config wählen</b><button class="b sm" id="kt-w" onclick="ktab('w')">Werte</button><button class="b sm" id="kt-d" onclick="ktab('d')">Änderungen</button></div><pre id="kout" class="raw"></pre></div>
+   <div class="out-wrap"><div class="out-bar"><b id="ktitle">Config wählen</b><button class="b sm" id="kt-w" onclick="ktab('w')">Werte</button><button class="b sm" id="kt-d" onclick="ktab('d')">Änderungen</button><button class="b sm" id="kt-m" onclick="ktab('m')">Maßnahmen</button></div><pre id="kout" class="raw"></pre></div>
   </div>
  </section>
 
@@ -279,6 +294,19 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    </div>
 
    <div class="card">
+    <h2>Lag-Wächter <span class="tag" id="w-tag">aus</span></h2>
+    <div class="sub">Fragt regelmäßig die TPS ab (solange die App läuft) und meldet Alarm, wenn sie zweimal hintereinander unter der Grenze liegen. Braucht Crafty oder RCON.</div>
+    <div class="grid">
+     <label>Wächter</label><label class="chip" style="width:max-content"><input type="checkbox" id="s_w_on"> einschalten</label>
+     <label>Prüfabstand</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_w_min" min="5" max="240" style="max-width:110px"><span class="sub">Minuten</span></div>
+     <label>TPS-Grenze</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_w_tps" min="1" max="20" step="0.5" style="max-width:110px"><span class="sub">Alarm darunter</span></div>
+     <label>Discord-Webhook</label><input type="text" id="s_w_discord" autocomplete="off" spellcheck="false" placeholder="optional: https://discord.com/api/webhooks/…">
+    </div>
+    <div class="actions"><button class="b p" onclick="saveSection('waechter')">Speichern</button><button class="b" onclick="wtest()">TPS jetzt abfragen</button><span class="msg" id="m-waechter"></span></div>
+    <div class="res" id="r-waechter"></div>
+   </div>
+
+   <div class="card">
     <h2>Programm</h2>
     <div class="grid">
      <label>Version</label><div id="s_version">–</div>
@@ -294,7 +322,8 @@ const $=id=>document.getElementById(id);
 let view='auswerten',zug='';
 const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
 const EMPTY='<span class="empty">Noch keine Auswertung. Oben einen Spark-Link einfügen und auf „Auswerten“ klicken.<br>Tipp: Im Spark-Viewer ein Profil öffnen und „Aus Viewer auswerten“ wählen.</span>';
-const BAR='<div class="out-bar"><b id="outtitle">Ergebnis</b><button class="b sm" onclick="save()">HTML speichern</button><button class="b sm" onclick="saveMd()">Markdown</button><button class="b sm" onclick="copyOut()">Kopieren</button></div><div id="out" class="raw"></div>';
+const BAR_X='<button class="b sm" onclick="kurz(this)" title="Fünf Zeilen für Discord oder Teammitglieder">Kurzbericht</button><button class="b sm" onclick="empf()" title="Alle empfohlenen Werte als Datei zum Einfügen">Empfehlungen als Datei</button>';
+const BAR='<div class="out-bar"><b id="outtitle">Ergebnis</b><button class="b sm" onclick="save()">HTML speichern</button><button class="b sm" onclick="saveMd()">Markdown</button><button class="b sm" onclick="copyOut()">Kopieren</button>@X@</div><div id="out" class="raw"></div>';
 let lastRun=null,rawMode=false,curTab='ueb',modus='einfach';
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function nav(v){
@@ -303,9 +332,9 @@ function nav(v){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));
   if(v==='einstellungen'){loadSettings();return}
   if(v==='konfigs'){loadConfigs();return}
-  $('ow-'+v).innerHTML=BAR;
+  $('ow-'+v).innerHTML=BAR.replace('@X@',v==='auswerten'?BAR_X:'');
   if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
-  if(v==='verlauf')hist();
+  if(v==='verlauf'){hist();drawCharts()}
 }
 function emptyOut(){const pg=$('p-'+view);if(pg)pg.classList.remove('done');const o=$('out');o.className='raw';o.innerHTML=EMPTY}
 function showRaw(lines,title){
@@ -367,7 +396,11 @@ function rich(text){
   return f}
 function fixEl(fx){
   if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,'💡 So behebst du es'));
-  fx.forEach(f=>{const r=el('div');const w=el('div');w.appendChild(rich(f.was));r.appendChild(w);if(f.ort)r.appendChild(el('div','o','📍 Wo: '+f.ort));b.appendChild(r)});return b}
+  fx.forEach(f=>{const r=el('div');const w=el('div');w.appendChild(rich(f.was));r.appendChild(w);if(f.ort)r.appendChild(el('div','o','📍 Wo: '+f.ort));
+    if(f.kopie){const bt=el('button','b sm cp','Zeile kopieren');bt.onclick=()=>{copyText(f.kopie);toast('Kopiert: '+f.kopie.split('\n').pop().trim())};r.appendChild(bt)}
+    if(f.cfg){const lab=on=>on?'✓ Erledigt (zurücknehmen)':'Als erledigt markieren';const b2=el('button','b sm cp',lab(f.erledigt));
+      b2.onclick=async()=>{const on=await pywebview.api.massnahme_toggle(f.cfg);f.erledigt=on;b2.textContent=lab(on);toast(on?'Markiert – beim nächsten Profil prüfe ich, ob es umgesetzt wurde.':'Markierung entfernt.')};r.appendChild(b2)}
+    b.appendChild(r)});return b}
 function setAll(open){document.querySelectorAll('#out details.sec').forEach(x=>x.open=open)}
 function renderStruct(d,lines,title){
   const o=$('out');o.className='rep';o.innerHTML='';
@@ -431,7 +464,11 @@ function secEl(sec,open,onlyBad){
     const k=i[0];
     if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r);const fx=fixEl(i[2]);if(fx)body.appendChild(fx)}
     else if(k==='TIP'){const r=el('div','it tip');const mm=el('span','m');mm.appendChild(rich(i[1]));r.appendChild(mm);body.appendChild(r)}
-    else body.appendChild(el('div','it txt',i[1]));
+    else{const t=el('div','it txt',i[1]);const hm=i[1].match(/Welt (\S+)\s+Chunk \((-?\d+), (-?\d+)\)/);
+      if(hm){const dim=/nether/i.test(hm[1])?'minecraft:the_nether':/end/i.test(hm[1])?'minecraft:the_end':'minecraft:overworld';
+        const x=hm[2]*16+8,z=hm[3]*16+8;const bt=el('button','b sm tpbtn','/tp kopieren');
+        bt.onclick=()=>{copyText('/execute in '+dim+' run tp @s '+x+' 100 '+z);toast('Befehl kopiert – in der Spiel-Konsole als OP einfügen (Höhe 100, ggf. anpassen).')};t.appendChild(bt)}
+      body.appendChild(t)}
   });
   dt.appendChild(body);return dt;
 }
@@ -468,10 +505,64 @@ $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
 function upinst(){wrap(pywebview.api.update_install(),'Update')}
 async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('s_update').textContent=u.text}catch(e){}}
 async function upcheck(){$('s_update').textContent='Suche …';try{await pywebview.api.update_refresh()}catch(e){}upload()}
+function copyText(t){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
+let toastT=null;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),3500)}
+async function kurz(){const t=await pywebview.api.kurzbericht();if(!t){toast('Erst ein Profil auswerten.');return}copyText(t);toast('Kurzbericht kopiert – jetzt in Discord einfügen.')}
+async function empf(){const r=await pywebview.api.save_empfehlungen();if(r)toast(r)}
+/* ---- Verlauf-Diagramme */
+function chart(P,k,label,color,fixedMax,cfgs){
+  const W=290,H=120,L=34,R=8,T=8,B=18,n=P.length;const nums=P.map(p=>p[k]).filter(v=>v!=null);if(!nums.length)return null;
+  let mn=Math.min(...nums),mx=Math.max(...nums);if(fixedMax!=null)mx=Math.max(mx,fixedMax);if(k==='tps')mn=Math.min(mn,15);else mn=Math.min(mn,0);
+  if(mx===mn)mx=mn+1;const X=i=>L+(n>1?i*(W-L-R)/(n-1):0),Y=v=>T+(H-T-B)*(1-(v-mn)/(mx-mn));
+  let pts=[];P.forEach((p,i)=>{if(p[k]!=null)pts.push(X(i).toFixed(1)+','+Y(p[k]).toFixed(1))});
+  let g='<text x="2" y="'+(T+8)+'" fill="#8b95b8" font-size="10">'+mx.toFixed(k==='mspt'?0:1)+'</text><text x="2" y="'+(H-B)+'" fill="#8b95b8" font-size="10">'+mn.toFixed(k==='mspt'?0:1)+'</text>';
+  g+='<line x1="'+L+'" y1="'+(H-B)+'" x2="'+(W-R)+'" y2="'+(H-B)+'" stroke="#2a3558"/>';
+  (cfgs||[]).forEach(c=>{const i=P.findIndex(p=>p.zeit>=c.zeit);if(i>0){const x=X(i-0.5);g+='<line x1="'+x+'" y1="'+T+'" x2="'+x+'" y2="'+(H-B)+'" stroke="#a78bfa" stroke-dasharray="3,3"><title>Config geändert '+String(c.zeit).replace(/[<>&"]/g,'')+'</title></line>'}});
+  g+='<polyline fill="none" stroke="'+color+'" stroke-width="2" points="'+pts.join(' ')+'"/>';
+  P.forEach((p,i)=>{if(p[k]!=null)g+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(p[k]).toFixed(1)+'" r="2.6" fill="'+color+'"><title>'+String(p.zeit).replace(/[<>&"]/g,'')+': '+p[k].toFixed(1)+'</title></circle>'});
+  g+='<text x="'+L+'" y="'+(H-4)+'" fill="#8b95b8" font-size="10">'+String(P[0].zeit).slice(5,10)+'</text><text x="'+(W-R)+'" y="'+(H-4)+'" text-anchor="end" fill="#8b95b8" font-size="10">'+String(P[n-1].zeit).slice(5,10)+'</text>';
+  const d=el('div','chart');d.appendChild(el('h4',null,label));const wrap_=document.createElement('div');wrap_.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>';d.appendChild(wrap_);return d}
+async function drawCharts(){
+  const box=$('charts');if(!box)return;let d;try{d=await pywebview.api.history_data()}catch(e){return}
+  const P=d.punkte||[];box.innerHTML='';if(P.length<2){box.style.display='none';return}
+  box.style.display='flex';
+  [['tps','TPS (Ziel 20)','#4ade80',20],['mspt','MSPT in ms (Limit 50)','#fbbf24',null],['heap','Heap in %','#60a5fa',null]].forEach(c=>{const x=chart(P,c[0],c[1],c[2],c[3],d.configs);if(x)box.appendChild(x)});
+  box.appendChild(el('div','sub','Gestrichelte violette Linien = Server-Config wurde geändert (Details unter „Server-Configs“).'))}
+/* ---- Assistenten */
+function dlg(html){$('dlg').innerHTML=html;$('ov').classList.add('on')}
+function dlgClose(){clearInterval(lagT);$('ov').classList.remove('on')}
+let lagT=null;
+async function lagWizard(){
+  const s=await pywebview.api.settings_get();
+  if(!s.server_ok){dlg('<h2>Mein Server lagt</h2><div class="step">Dafür brauche ich einen Server-Zugang (Crafty oder RCON).</div><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="dlgClose();nav(\'einstellungen\')">Zugang einrichten</button></div>');return}
+  dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 1 von 3 · Aufnahme starten</div><div>Ich starte den Profiler auf dem Server. Danach lässt du den Lag auftreten oder wartest, bis er wieder kommt.</div><label>Wie lange aufnehmen?</label><select id="lagmin"><option value="2">2 Minuten</option><option value="3" selected>3 Minuten</option><option value="5">5 Minuten</option><option value="10">10 Minuten</option></select><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="lagStart()">Aufnahme starten</button></div>')}
+async function lagStart(){
+  const mins=parseInt($('lagmin').value);dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 1 von 3 · Starte …</div><div>Verbinde mit dem Server …</div>');
+  const r=await pywebview.api.rcon_start();
+  if(r.some(l=>l[0]==='KRITISCH')){dlg('<h2>Das hat nicht geklappt</h2><div class="step">Aufnahme konnte nicht gestartet werden</div><div>'+r.map(l=>l[1]).join('<br>')+'</div><div class="row"><button class="b" onclick="dlgClose()">Schließen</button><button class="b p" onclick="nav(\'einstellungen\');dlgClose()">Einstellungen prüfen</button></div>');return}
+  let left=mins*60;
+  const draw=()=>dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 2 von 3 · Aufnahme läuft</div><div>Der Profiler zeichnet jetzt auf. Spiel normal weiter oder löse den Lag aus – je mehr Lag in dieser Zeit passiert, desto besser die Analyse.</div><div class="big">'+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0')+'</div><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="lagFinish()">Jetzt auswerten</button></div>');
+  draw();lagT=setInterval(()=>{left--;if(left<=0){lagFinish();return}draw()},1000)}
+function lagFinish(){clearInterval(lagT);dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 3 von 3 · Auswertung</div><div>Hole das Profil vom Server und werte es aus – das kann bis zu einer Minute dauern …</div>');
+  const p=pywebview.api.rcon_stop(opts());nav('auswerten');wrap(p,'Lag-Profil – Auswertung',true).then(dlgClose)}
+function setupWizard(){
+  dlg('<h2>Willkommen 👋</h2><div class="step">Einrichtung · 1 Minute</div><div>Damit ich Logs lesen und den Profiler starten kann, verbinde ich mich mit deinem Server über <b>Crafty</b>. (Andere Wege wie FTP oder RCON gibt es später unter „Einstellungen“.)</div><label>Crafty-Adresse</label><input type="text" id="w_url" placeholder="https://dein-server:8443"><label>API-Schlüssel</label><input type="text" id="w_key" autocomplete="off" spellcheck="false"><label>Servername (nur bei mehreren Servern)</label><input type="text" id="w_srv"><div id="w_res" class="res" style="margin-top:12px"></div><div class="row"><button class="b" onclick="pywebview.api.wizard_ende();dlgClose()">Später</button><button class="b p" onclick="setupGo()">Verbinden &amp; testen</button></div>')}
+async function setupGo(){
+  const r=$('w_res');r.className='res on';r.textContent='Teste …';
+  const v={zugang:'crafty',crafty_url:$('w_url').value,crafty_token:$('w_key').value,crafty_server:$('w_srv').value,ticks_over:100,profil_minuten:30};
+  const sv=await pywebview.api.settings_save('server',v);if(!sv.ok){r.innerHTML='<span class="KRITISCH">'+sv.msg+'</span>';return}
+  const l=await pywebview.api.settings_test('crafty');r.innerHTML=l.map(x=>'<span class="'+x[0]+'">'+x[1]+'</span>').join('\n');
+  if(!l.some(x=>x[0]==='KRITISCH')){await pywebview.api.wizard_ende();toast('Verbunden – fertig!');dlgClose();refreshStatus()}}
+async function wtest(){const r=$('r-waechter');r.className='res on';r.textContent='Frage TPS ab …';await saveSection('waechter');const l=await pywebview.api.waechter_test();r.innerHTML=l.map(x=>'<span class="'+x[0]+'">'+x[1]+'</span>').join('\n')}
 /* ---- Server-Configs */
 let kcur=null,kdata=null,ktabv='w';
-function ktab(t){ktabv=t;$('kt-w').classList.toggle('p',t==='w');$('kt-d').classList.toggle('p',t==='d');
-  const o=$('kout');if(!kdata){o.innerHTML='';return}
+async function ktab(t){ktabv=t;['w','d','m'].forEach(x=>$('kt-'+x).classList.toggle('p',t===x));
+  const o=$('kout');
+  if(t==='m'){const m=await pywebview.api.massnahmen_liste();const L=[];
+    if(!m.length)L.push(['','Noch keine Maßnahme markiert. In der Auswertung bei einer Lösung „Als erledigt markieren“ klicken – beim nächsten Profil prüfe ich automatisch, ob die Änderung umgesetzt wurde und was sie gebracht hat.']);
+    m.forEach(x=>{if(x.status==='umgesetzt')L.push(['OK','[OK] ✓ umgesetzt: '+x.titel+' ('+x.datei+') – '+x.text+(x.wirkung?'  →  Wirkung: '+x.wirkung:'')]);else L.push(['WARNUNG','[WARNUNG] ○ offen seit '+x.markiert+': '+x.titel+' ('+x.datei+') – '+x.text])});
+    o.innerHTML=L.map(x=>'<span class="'+x[0]+'">'+x[1]+'</span>').join('\n');return}
+  if(!kdata){o.innerHTML='';return}
   const l=t==='w'?kdata.werte:kdata.diff;o.innerHTML=l.map(x=>'<span class="'+x[0]+'">'+x[1]+'</span>').join('\n');o.scrollTop=0}
 async function openConfig(id){
   kcur=id;kdata=await pywebview.api.configs_view(id);$('ktitle').textContent=kdata.titel;ktab(ktabv);
@@ -480,7 +571,8 @@ async function loadConfigs(){
   const l=await pywebview.api.configs_list();const box=$('klist');box.innerHTML='';
   if(!l.length){box.appendChild(el('div','empty','Noch keine Konfiguration gespeichert. Erst ein Profil auswerten, das Konfigurationsdaten enthält.'));$('kout').innerHTML='';return}
   l.forEach(e=>{const d=el('div','kitem'+(e.id===kcur?' on':''));d.dataset.id=e.id;d.appendChild(el('b',null,e.zeit));
-    d.appendChild(el('small',null,(e.plattform||'Server')+' · '+e.anzahl+' Werte'+(e.tps!=null?' · TPS '+Number(e.tps).toFixed(1):'')));
+    const nx=l[l.indexOf(e)+1];const dl=(nx&&nx.tps!=null&&e.tps!=null)?' ('+(e.tps-nx.tps>=0?'+':'')+(e.tps-nx.tps).toFixed(1)+')':'';
+    d.appendChild(el('small',null,(e.plattform||'Server')+' · '+e.anzahl+' Werte'+(e.tps!=null?' · TPS '+Number(e.tps).toFixed(1)+dl:'')));
     d.onclick=()=>openConfig(e.id);box.appendChild(d)});
   openConfig(kcur&&l.some(e=>e.id===kcur)?kcur:l[0].id)}
 async function loadRecent(){
@@ -502,12 +594,14 @@ async function loadSettings(){
   $('s_ticks').value=s.ticks_over;$('s_minutes').value=s.profil_minuten;
   $('s_gh_owners').value=s.owners;$('s_gh_map').value=s.zuordnung;$('s_gh_hours').value=s.interval_h;
   $('s_gh_token').value=s.token||'';$('s_gh_token').placeholder=s.token_gesetzt?'':'GitHub-Token (optional)';
+  $('s_w_on').checked=!!s.waechter;$('s_w_min').value=s.waechter_min;$('s_w_tps').value=s.waechter_tps;$('s_w_discord').value=s.discord_url||'';$('w-tag').textContent=s.waechter?'aktiv':'aus';$('w-tag').className='tag'+(s.waechter?' ok':'');
   $('s_version').textContent=s.version;$('s_dir').textContent=s.datenordner;
   $('srv-tag').textContent=s.server_status;$('srv-tag').className='tag'+(s.server_ok?' ok':'');
   $('gh-tag').textContent=s.gh_status;$('gh-tag').className='tag'+(s.gh_ok?' ok':'');
   upload();
 }
 function collect(section){
+  if(section==='waechter')return{waechter:$('s_w_on').checked,waechter_min:$('s_w_min').value,waechter_tps:$('s_w_tps').value,discord_url:$('s_w_discord').value};
   if(section==='github')return{owners:$('s_gh_owners').value,token:$('s_gh_token').value,zuordnung:$('s_gh_map').value,interval_h:$('s_gh_hours').value};
   return{zugang:zug,crafty_url:$('s_crafty_url').value,crafty_token:$('s_crafty_token').value,crafty_server:$('s_crafty_server').value,
     log_url:$('s_ftp_url').value,log_user:$('s_ftp_user').value,log_pass:$('s_ftp_pass').value,
@@ -525,6 +619,7 @@ async function testConn(){
   const lines=await pywebview.api.settings_test(zug);
   r.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\n');
 }
+let wizShown=false;
 async function refreshStatus(){
   try{const s=await pywebview.api.settings_get();
    $('ver').textContent='Version '+s.version;loadRecent();applyModus(s.modus);
@@ -532,6 +627,8 @@ async function refreshStatus(){
    $('d-gh').className='dot'+(s.gh_ok?' ok':(s.token_gesetzt||s.gh_stand?' warn':''));$('t-gh').textContent='GitHub: '+s.gh_status;
    $('live-tag').textContent=s.server_ok?'bereit':'nicht eingerichtet';$('live-tag').className='tag'+(s.server_ok?' ok':'');
    $('live-sub').textContent=s.live_hint;
+   if(!s.server_ok&&!s.wizard&&!wizShown){wizShown=true;setupWizard()}
+   try{const w=await pywebview.api.waechter_status();const a=$('alarm');if(w.alarm){a.textContent='⚠️ '+w.alarm;a.classList.add('on')}else a.classList.remove('on')}catch(e){}
   }catch(e){}
 }
 window.addEventListener('pywebviewready',()=>{refreshStatus();upload();setInterval(refreshStatus,60000);setInterval(upload,300000)});

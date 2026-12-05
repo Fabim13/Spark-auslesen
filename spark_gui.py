@@ -16,6 +16,7 @@ VIEWER_URL = "https://spark.lucko.me/"
 
 from spark_ui import PAGE  # noqa: E402
 from spark_text import schoener, einfach_text  # noqa: E402
+import spark_extras  # noqa: E402
 
 
 ORT_DATEI = {"paper-world-defaults": "config/paper-world-defaults.yml", "paper-global": "config/paper-global.yml",
@@ -59,6 +60,8 @@ class Api:
         self._cfg = None   # Konfig-Volltext des letzten Profils
         self._gh_lock = threading.Lock()
         self._gh_err = []
+        self._waechter = spark_extras.Waechter()
+        self._selftest = False
 
     def _gh_run(self):
         """Eine GitHub-Pruefung (Hintergrund oder Knopf). Gibt (aenderungen, fehler) zurueck."""
@@ -130,7 +133,9 @@ class Api:
         gh_status = (f"geprüft {st['stand']}" + (f", {st['unread']} neu" if st.get("unread") else "")) if st.get("stand") else "noch nicht geprüft"
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
-        return {"modus": c.get("modus", "einfach"), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
+        return {"modus": c.get("modus", "einfach"), "wizard": bool(c.get("wizard")) or self._selftest,
+                "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
+                "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
                 "crafty_gesetzt": bool(c.get("crafty_token") or c.get("crafty_user")),
                 "crafty_token": c.get("crafty_token", ""), "log_pass": c.get("log_pass", ""),
                 "rcon_pass": c.get("rcon_pass", ""), "token": c.get("token", ""),
@@ -157,6 +162,16 @@ class Api:
                 spark_github.save_settings(owners=owners or None, zuordnung=(v.get("zuordnung") or "").strip(), interval_h=hours,
                                            token=v["token"].strip() if v.get("token", "").strip() else None)
                 return {"ok": True, "msg": "GitHub gespeichert."}
+            if section == "waechter":
+                mins, tps = int(v.get("waechter_min") or 30), float(v.get("waechter_tps") or 17)
+                if not (5 <= mins <= 240 and 1 <= tps <= 20):
+                    return {"ok": False, "msg": "Prüfabstand 5–240 min, TPS-Grenze 1–20."}
+                url = (v.get("discord_url") or "").strip()
+                if url and not re.match(r"^https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/", url):
+                    return {"ok": False, "msg": "Discord-Adresse muss mit https://discord.com/api/webhooks/ beginnen."}
+                spark_github.save_settings(waechter=bool(v.get("waechter")), waechter_min=mins, waechter_tps=tps, discord_url=url)
+                self._waechter._naechste = 0
+                return {"ok": True, "msg": "Lag-Wächter gespeichert."}
             # Server-Zugang
             z = v.get("zugang") or ""
             if z not in ("crafty", "ftp", "rcon", "lokal"):
@@ -377,6 +392,7 @@ class Api:
                 sa.add_trend(res)
                 sa.history_add(arg, res)
                 sa.config_store(arg, res)
+                spark_extras.massnahmen_pruefen(res)
             except Exception:
                 pass
             return classify(sa.render(res))
@@ -398,8 +414,10 @@ class Api:
             if re.search(tr, text):
                 for it in getattr(rep, "config_items", []):
                     if re.search(pr, it["pfad"]) and it["wirkung"] in ("hoch", "mittel") and len(out) < 5:
+                        fx = spark_extras.config_fix(it)
                         out.append({"was": schoener(f'{it["pfad"]}: {it["jetzt"]!r} → {it["ziel"]}. {it["warum"]}'),
-                                    "ort": f'{ORT_DATEI.get(it["fid"], it["fid"])} → {it["pfad"]} (danach Server neu starten)'})
+                                    "ort": f'{ORT_DATEI.get(it["fid"], it["fid"])} → {it["pfad"]} (danach Server neu starten)',
+                                    "kopie": fx["kopie"], "cfg": fx, "erledigt": fx["key"] in spark_extras.massnahmen_laden()})
                 break
         return out
 
@@ -481,6 +499,11 @@ class Api:
         if prev is None:
             d.append("[OK] Das ist die älteste gespeicherte Konfiguration – kein Vergleich möglich.")
         else:
+            def sp(e):
+                return "TPS " + (f"{e['tps']:.1f}" if e.get("tps") is not None else "–") + " · MSPT " + (f"{e['mspt']:.1f}" if e.get("mspt") is not None else "–")
+            if cur.get("tps") is not None and prev.get("tps") is not None:
+                dt = cur["tps"] - prev["tps"]
+                d.append(f"[{'OK' if dt >= -0.2 else 'WARNUNG'}] Wirkung: {sp(prev)}  →  {sp(cur)}  ({'besser' if dt > 0.2 else 'schlechter' if dt < -0.2 else 'unverändert'})")
             diffs = sa.config_diff(cur, prev)
             if not diffs:
                 d.append(f"[OK] Keine Änderungen gegenüber der Konfiguration vom {prev['zeit']}.")
@@ -491,6 +514,74 @@ class Api:
                     d.append({"neu": f"[OK] neu: {f} {p} = {b!r}", "entfernt": f"[WARNUNG] entfernt: {f} {p} (war {a!r})",
                               "geaendert": f"[WARNUNG] geändert: {f} {p}: {a!r} -> {b!r}"}[art])
         return {"titel": f"{cur['zeit']} · {cur.get('plattform') or ''}", "werte": classify("\n".join(w)), "diff": classify("\n".join(d))}
+
+    # ---- Massnahmen, Kurzbericht, Empfehlungsdatei, Verlaufsdaten, Waechter, Assistent
+    def massnahme_toggle(self, fx):
+        key = (fx or {}).get("key")
+        if not key:
+            return False
+        if key in spark_extras.massnahmen_laden():
+            spark_extras.massnahme_entfernen(key)
+            return False
+        tps = ((self._last or {}).get("metrics") or {}).get("tps")
+        spark_extras.massnahme_markieren(fx, tps)
+        return True
+
+    def massnahmen_liste(self):
+        return spark_extras.massnahmen_liste()
+
+    def kurzbericht(self):
+        return schoener(spark_extras.kurzbericht(self.last_structured()))
+
+    def save_empfehlungen(self, path=None):
+        items = getattr(((self._last or {}).get("report")), "config_items", None)
+        if not items:
+            return "Keine Konfigurations-Empfehlungen vorhanden – erst ein Profil mit Konfigurationsdaten auswerten."
+        if path is None:
+            r = self._main.create_file_dialog(webview.SAVE_DIALOG, save_filename="spark-empfehlungen.txt")
+            path = r if isinstance(r, str) else (r[0] if r else None)
+        if not path:
+            return None
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(schoener(spark_extras.empfehlungen_datei(items)))
+        return f"Empfehlungen gespeichert: {path}"
+
+    def history_data(self):
+        h = sa.history_load()[-60:]
+        return {"punkte": [{k: e.get(k) for k in ("zeit", "tps", "mspt", "heap", "last", "top", "quelle")} for e in h],
+                "configs": [{"zeit": c["zeit"], "id": c["id"]} for c in sa.config_list()]}
+
+    def waechter_status(self):
+        w = self._waechter
+        return {"alarm": schoener(w.alarm), "fehler": schoener(w.fehler), "tps": w.letzte_tps, "zeit": w.zeit}
+
+    def waechter_test(self):
+        import spark_github
+        cfg = spark_github.load_settings()
+        try:
+            v = spark_extras.tps_abfragen(cfg)
+        except RuntimeError as e:
+            return classify(f"[KRITISCH] {e}")
+        if v is None:
+            return classify("[WARNUNG] Keine TPS-Antwort. Ist Spark installiert und der Server-Zugang (Crafty/RCON) eingerichtet?")
+        return classify(f"[OK] Aktuelle TPS (letzte Minute): {v:.1f}")
+
+    def waechter_background(self):
+        import spark_github
+
+        def loop():
+            while True:
+                try:
+                    self._waechter.schritt(spark_github.load_settings())
+                except Exception as e:
+                    self._waechter.fehler = repr(e)
+                time.sleep(30)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def wizard_ende(self):
+        import spark_github
+        spark_github.save_settings(wizard=True)
+        return True
 
     def leitfaden(self):
         return classify(spark_config.leitfaden_text())
@@ -558,8 +649,10 @@ def selftest(path, report):
     log("selftest start, python %s" % sys.version.split()[0])
     os.environ["SPARK_AUSLESEN_HOME"] = os.path.join(os.path.dirname(os.path.abspath(report)), "selftest_data")
     api = Api()
+    api._selftest = True
     api.gh_background()
     api.update_background()
+    api.waechter_background()
     api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
     res = {}
 
@@ -590,11 +683,13 @@ def selftest(path, report):
             res["seite_geladen"] = js("document.getElementById('go').textContent") == "Auswerten"
             ids = ("in", "in1", "in2", "go", "out", "upd", "deo", "ghuse", "loguse", "upbar", "upban", "upbtn", "rstart", "rstop", "dq",
                    "s_crafty_url", "s_crafty_token", "s_crafty_server", "s_ftp_url", "s_ftp_user", "s_ftp_pass", "s_rcon", "s_rcon_pass",
+                   "charts", "ov", "dlg", "alarm", "toast", "kt-m", "s_w_on", "s_w_min", "s_w_tps", "s_w_discord",
                    "s_logpfad", "s_ticks", "s_minutes", "s_gh_owners", "s_gh_token", "s_gh_map", "s_gh_hours", "s_version", "s_update")
             res["bedienelemente_ok"] = all(js("!!document.getElementById('%s')" % i) for i in ids)
             res["funktionen_ok"] = all(js("typeof %s==='function'" % f) for f in (
                 "run", "cmp", "hist", "nav", "saveSection", "testConn", "loadSettings", "upinst", "rstart", "rstop", "cfgall", "leit", "doku",
-                "copyOut", "saveMd", "save", "ghcheck", "pickInto", "zugang", "upcheck"))
+                "copyOut", "saveMd", "save", "ghcheck", "pickInto", "zugang", "upcheck", "lagWizard", "setupWizard", "kurz", "empf",
+                "drawCharts", "toast", "copyText", "wtest", "ktab", "openConfig"))
             import spark_github as _g
             import tempfile as _tf
             # Navigation: jede Seite wird sichtbar, die anderen verschwinden
@@ -646,6 +741,15 @@ def selftest(path, report):
             js("document.getElementById('in').value=%s; run()" % json.dumps(path))
             out = wait_out("SPARK-PROFIL")
             res["auswertung_ok"] = all(k in out for k in ("KRITISCH", "LaggyPlugin", "Empfehlungen", "Zeitverlauf"))
+            st = api.last_structured()
+            res["struktur_ok"] = bool(st and st["sections"] and st["kpis"] and any(len(i) >= 4 for sec in st["sections"] for i in sec["items"]))
+            res["kurzbericht_ok"] = "Server-Check" in api.kurzbericht()
+            ep = os.path.join(os.path.dirname(os.path.abspath(report)), "empfehlungen.txt")
+            api.save_empfehlungen(ep)
+            res["empfehlungen_ok"] = os.path.exists(ep) and os.path.getsize(ep) > 50
+            cl = api.configs_list()
+            res["configs_ok"] = bool(cl) and bool(api.configs_view(cl[0]["id"])["werte"])
+            res["verlauf_daten_ok"] = len(api.history_data()["punkte"]) >= 1
             res["farbklassen_ok"] = js("document.querySelectorAll('span.KRITISCH').length") > 0
             js("nav('vergleichen');document.getElementById('in1').value=%s;document.getElementById('in2').value=%s; cmp()" % (json.dumps(path), json.dumps(path)))
             res["vergleich_ok"] = "Vergleich vorher" in wait_out("Vergleich vorher")
