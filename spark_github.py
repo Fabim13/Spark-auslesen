@@ -19,7 +19,7 @@ import urllib.request
 API = "https://api.github.com/"
 UA = {"User-Agent": "spark-auslesen/3.0", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 DEFAULTS = {"owners": ["Fabim13"], "token": "", "zuordnung": "", "interval_h": 6,
-            "zugang": "", "logpfad": "", "crafty_url": "", "crafty_token": "", "crafty_user": "", "crafty_pass": "", "crafty_server": "", "crafty_fp": "", "log_url": "", "log_user": "", "log_pass": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
+            "zugang": "", "logpfad": "", "crafty_url": "", "crafty_token": "", "crafty_user": "", "crafty_pass": "", "crafty_server": "", "crafty_fp": "", "log_url": "", "log_user": "", "log_pass": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "modus": "einfach", "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
 MAX_JAVA = 60
 MAX_BYTES = 300_000
 

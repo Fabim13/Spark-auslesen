@@ -536,6 +536,7 @@ def analyse_config(md, rep, tips, healthy, window_stats=None):
         return "", None
     ctx = Ctx(cfg, md, window_stats)
     items = check_advice(cfg, ctx)
+    rep.config_items = items
     cons = check_consistency(cfg, ctx)
     devs = deviations(cfg)
 

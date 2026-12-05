@@ -17,6 +17,25 @@ VIEWER_URL = "https://spark.lucko.me/"
 from spark_ui import PAGE  # noqa: E402
 
 
+ORT_DATEI = {"paper-world-defaults": "config/paper-world-defaults.yml", "paper-global": "config/paper-global.yml",
+             "spigot": "spigot.yml (Server-Hauptordner)", "bukkit": "bukkit.yml (Server-Hauptordner)",
+             "server.properties": "server.properties (Server-Hauptordner)"}
+# Freitext-Empfehlung -> wo man das einstellt
+ORT_TEXT = [
+    (r"-Xm[sx]|Aikar|GC-Last|Startparameter|RAM zuweisen", "Start-Befehl des Servers (Crafty: Server → Konfiguration → Ausführungsbefehl bzw. Startskript)"),
+    (r"spawn-limits", "bukkit.yml → spawn-limits (Server-Hauptordner)"),
+    (r"view-/simulation-distance|view-distance|simulation-distance", "server.properties → view-distance / simulation-distance"),
+    (r"Chunky|Vorgenerierung", "Plugin Chunky: /chunky radius <Blöcke>, dann /chunky start"),
+    (r"Java \d|Java-Version|zu alt fuer", "Java auf dem Server aktualisieren und den Start-Befehl darauf zeigen lassen"),
+]
+# Befund-Thema -> passende Konfig-Empfehlungen (Pfad-Regex)
+THEMA = [
+    (r"Entities geladen|Entity|Mob", r"spawn-limits|entity-broadcast|activation-range|mob-spawn-range"),
+    (r"TPS nur|MSPT|Chunk", r"simulation-distance|view-distance"),
+    (r"Hopper", r"hopper"),
+]
+
+
 def classify(text):
     """Text -> [(css-klasse, html-escaped zeile)]"""
     rows = []
@@ -109,7 +128,7 @@ class Api:
         gh_status = (f"geprüft {st['stand']}" + (f", {st['unread']} neu" if st.get("unread") else "")) if st.get("stand") else "noch nicht geprüft"
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
-        return {"zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
+        return {"modus": c.get("modus", "einfach"), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
                 "crafty_gesetzt": bool(c.get("crafty_token") or c.get("crafty_user")),
                 "crafty_token": c.get("crafty_token", ""), "log_pass": c.get("log_pass", ""),
                 "rcon_pass": c.get("rcon_pass", ""), "token": c.get("token", ""),
@@ -363,6 +382,29 @@ class Api:
         except Exception as e:
             return classify(f"[KRITISCH] Fehler beim Auswerten: {e!r}")
 
+    @staticmethod
+    def _fixes(rep, kind, text):
+        """Loesungen zu einem Befund: [{"was": ..., "ort": ...}]."""
+        if kind not in ("KRITISCH", "WARNUNG"):
+            return []
+        out = []
+        for tip in getattr(rep, "fixes", {}).get(text, [])[:3]:
+            ort = next((o for rx, o in ORT_TEXT if re.search(rx, tip)), "")
+            out.append({"was": tip, "ort": ort})
+        for tr, pr in THEMA:
+            if re.search(tr, text):
+                for it in getattr(rep, "config_items", []):
+                    if re.search(pr, it["pfad"]) and it["wirkung"] in ("hoch", "mittel") and len(out) < 5:
+                        out.append({"was": f'{it["pfad"]}: {it["jetzt"]!r} → {it["ziel"]}. {it["warum"]}',
+                                    "ort": f'{ORT_DATEI.get(it["fid"], it["fid"])} → {it["pfad"]} (danach Server neu starten)'})
+                break
+        return out
+
+    def set_modus(self, m):
+        import spark_github
+        spark_github.save_settings(modus="experte" if m == "experte" else "einfach")
+        return True
+
     def last_structured(self):
         """Letztes Ergebnis als Struktur fuer die uebersichtliche Ansicht (Kennzahlen, Abschnitte mit Stufen)."""
         r = self._last
@@ -375,7 +417,7 @@ class Api:
             lv = sorted([i for i in items if i[0] in sa.LEVELS], key=lambda x: sa.LEVELS[x[0]])
             rest = [i for i in items if i[0] not in sa.LEVELS]
             ordered = rest + lv if title.startswith(("Zeitreihen", "Speicherbereiche", "Weitere Threads")) else lv + rest
-            secs.append({"title": title, "items": [[k, t] for k, t in ordered]})
+            secs.append({"title": title, "items": [[k, t, self._fixes(r["report"], k, t)] for k, t in ordered]})
         m = r.get("metrics") or {}
         kp = []
 

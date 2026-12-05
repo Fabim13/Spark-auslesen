@@ -466,12 +466,41 @@ def history_text():
 LEVELS = {"KRITISCH": 0, "WARNUNG": 1, "OK": 2}
 
 
+class _Items(list):
+    """Abschnittsliste; merkt sich den letzten Befund, damit direkt danach erzeugte Empfehlungen ihm zugeordnet werden."""
+
+    def __init__(self, rep):
+        super().__init__()
+        self._rep = rep
+
+    def append(self, it):
+        super().append(it)
+        if it[0] in ("KRITISCH", "WARNUNG"):
+            self._rep.last = it[1]
+
+
+class Tips(list):
+    def __init__(self, rep):
+        super().__init__()
+        self._rep = rep
+
+    def append(self, t):
+        super().append(t)
+        r = self._rep
+        if r.last and t != r.last and t not in r.fixes.setdefault(r.last, []):
+            r.fixes[r.last].append(t)
+
+
 class Report:
     def __init__(self):
         self.sections = []
+        self.last = None        # letzter Befund (WARNUNG/KRITISCH) im aktuellen Abschnitt
+        self.fixes = {}         # Befundtext -> [Empfehlungstexte]
+        self.config_items = []  # Konfig-Empfehlungen (Datei, Pfad, jetzt, Ziel ...)
 
     def section(self, title):
-        s = (title, [])
+        s = (title, _Items(self))
+        self.last = None
         self.sections.append(s)
         return s[1]
 
@@ -1444,7 +1473,8 @@ def top_measures(tips, n=5):
 def analyse(sd, opts=None):
     opts = opts or {}
     md = sd.get("metadata") or {}
-    rep, m, tips = Report(), {}, []
+    rep, m = Report(), {}
+    tips = Tips(rep)
     notes = []
     if opts.get("deobf"):
         deobfuscate(sd, notes)
@@ -1529,7 +1559,8 @@ def analyse(sd, opts=None):
 
 def analyse_health(hd, opts=None):
     md = hd.get("metadata") or {}
-    rep, m, tips = Report(), {}, []
+    rep, m = Report(), {}
+    tips = Tips(rep)
     analyse_platform(md, rep, m, tips)
     spark_detail.analyse_metrics(md, rep, tips, m)
     spark_detail.analyse_memory_net(md, rep, tips)
@@ -1567,7 +1598,8 @@ def analyse_health(hd, opts=None):
 
 def analyse_heap(hd, opts=None):
     md = hd.get("metadata") or {}
-    rep, m, tips = Report(), {}, []
+    rep, m = Report(), {}
+    tips = Tips(rep)
     analyse_platform(md, rep, m, tips)
     entries = hd.get("entries") or []
     total = sum(e["size"] for e in entries) or 1

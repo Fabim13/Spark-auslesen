@@ -50,6 +50,16 @@ button.b.sm{padding:5px 10px;font-size:13px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
 .tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:8px 14px;font-size:14px;cursor:pointer}
 .tabs button.on{color:var(--text);border-bottom-color:var(--acc);font-weight:600}
+.modus{display:flex;margin:0 4px 12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.modus button{flex:1;background:none;border:0;color:var(--muted);padding:6px 4px;font-size:12.5px;cursor:pointer}
+.modus button.on{background:#222d52;color:var(--text);font-weight:600}
+body.einfach .xp{display:none!important}
+.fix{margin:2px 0 8px 85px;padding:8px 11px;border-left:3px solid var(--ok);background:#101a24;border-radius:0 8px 8px 0;font-size:13px;line-height:1.5}
+.fix b{color:var(--ok);font-size:12px;display:block;margin-bottom:2px}
+.fix div+div{margin-top:5px}.fix .o{color:var(--acc);font-size:12.5px}
+.pcard{border:1px solid var(--line);background:#121a31;border-radius:10px;padding:10px 14px;margin-bottom:10px}
+.pcard .it{padding:2px 0}.pcard .fix{margin-left:0}
+.more{margin:6px 0 2px;color:var(--muted);font-size:12.5px}
 .pane{display:none}.pane.on{display:block}
 .out-wrap{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .out-bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#131a30}
@@ -106,17 +116,20 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;background:#1d2747;color:var(--muted);font-size:11.5px;margin-left:8px;vertical-align:middle}
 .tag.ok{background:#1f3b2b;color:var(--ok)}
 @media(max-width:820px){aside{width:58px}.brand div,nav button span.t,.status span.t{display:none}nav button{justify-content:center}.grid{grid-template-columns:1fr}.hint{grid-column:1}}
-</style></head><body>
+</style></head><body class="einfach">
 <aside>
  <div class="brand"><div class="logo">S</div><div><b>Spark Auslesen</b><small id="ver">Version …</small></div></div>
  <nav>
   <button id="n-auswerten" class="on" onclick="nav('auswerten')"><span class="i">📊</span><span class="t">Auswerten</span></button>
-  <button id="n-vergleichen" onclick="nav('vergleichen')"><span class="i">⚖️</span><span class="t">Vergleichen</span></button>
+  <button class="xp" id="n-vergleichen" onclick="nav('vergleichen')"><span class="i">⚖️</span><span class="t">Vergleichen</span></button>
   <button id="n-verlauf" onclick="nav('verlauf')"><span class="i">🕘</span><span class="t">Verlauf</span></button>
-  <button id="n-wissen" onclick="nav('wissen')"><span class="i">📚</span><span class="t">Wissen</span></button>
+  <button class="xp" id="n-wissen" onclick="nav('wissen')"><span class="i">📚</span><span class="t">Wissen</span></button>
   <button id="n-einstellungen" onclick="nav('einstellungen')"><span class="i">⚙️</span><span class="t">Einstellungen</span></button>
  </nav>
  <div class="spacer"></div>
+ <div class="modus" title="Einfach: nur das Wichtigste. Experte: alle Details, Vergleich und Wissensbasis.">
+  <button id="m-einfach" onclick="setModus('einfach')">Einfach</button><button id="m-experte" onclick="setModus('experte')">Experte</button>
+ </div>
  <div class="status">
   <div><span class="dot" id="d-server"></span><span class="t" id="t-server">Server: nicht verbunden</span></div>
   <div><span class="dot" id="d-gh"></span><span class="t" id="t-gh">GitHub: –</span></div>
@@ -138,8 +151,8 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <div class="chips">
     <label class="chip"><input type="checkbox" id="ghuse" checked> GitHub-Plugins einbeziehen</label>
     <label class="chip"><input type="checkbox" id="loguse" checked> Server-Log einbeziehen</label>
-    <label class="chip"><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
-    <label class="chip"><input type="checkbox" id="deo"> Namen entschlüsseln</label>
+    <label class="chip xp"><input type="checkbox" id="upd"> Plugin-Updates prüfen</label>
+    <label class="chip xp"><input type="checkbox" id="deo"> Namen entschlüsseln</label>
    </div>
   </div>
   <div class="card" id="live-card">
@@ -256,7 +269,7 @@ let view='auswerten',zug='';
 const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
 const EMPTY='<span class="empty">Noch keine Auswertung. Oben einen Spark-Link einfügen und auf „Auswerten“ klicken.<br>Tipp: Im Spark-Viewer ein Profil öffnen und „Aus Viewer auswerten“ wählen.</span>';
 const BAR='<div class="out-bar"><b id="outtitle">Ergebnis</b><button class="b sm" onclick="save()">HTML speichern</button><button class="b sm" onclick="saveMd()">Markdown</button><button class="b sm" onclick="copyOut()">Kopieren</button></div><div id="out" class="raw"></div>';
-let lastRun=null,rawMode=false,curTab='ueb';
+let lastRun=null,rawMode=false,curTab='ueb',modus='einfach';
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function nav(v){
   view=v;
@@ -279,20 +292,40 @@ function showResult(lines,d,title){
   if(d&&d.sections&&d.sections.length&&!rawMode)renderStruct(d,lines,title);else showRaw(lines,title);
   if(view==='auswerten')lastRun={lines,d,title};
 }
+function applyModus(m){modus=m;document.body.classList.toggle('einfach',m!=='experte');
+  $('m-einfach').classList.toggle('on',m!=='experte');$('m-experte').classList.toggle('on',m==='experte')}
+async function setModus(m){applyModus(m);try{await pywebview.api.set_modus(m)}catch(e){}
+  if(view!=='auswerten'&&m!=='experte'&&['vergleichen','wissen'].includes(view))nav('auswerten');
+  else if(lastRun&&view==='auswerten')showResult(lastRun.lines,lastRun.d,lastRun.title)}
+function fixEl(fx){
+  if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,'💡 So behebst du es'));
+  fx.forEach(f=>{const r=el('div');r.appendChild(el('div',null,f.was));if(f.ort)r.appendChild(el('div','o','📍 Wo: '+f.ort));b.appendChild(r)});return b}
 function setAll(open){document.querySelectorAll('#out details.sec').forEach(x=>x.open=open)}
 function renderStruct(d,lines,title){
   const o=$('out');o.className='rep';o.innerHTML='';
   const pg=$('p-'+view);if(pg)pg.classList.add('done');
   const cnt=(items,k)=>items.filter(i=>i[0]===k).length;
   let nk=0,nw=0,no=0;d.sections.forEach(s=>{nk+=cnt(s.items,'KRITISCH');nw+=cnt(s.items,'WARNUNG');no+=cnt(s.items,'OK')});
+  const einfach=modus!=='experte';
   const tabs=el('div','tabs'),panes={};
   const mkTab=(id,t)=>{const b=el('button',null,t);b.onclick=()=>pickTab(id);b.dataset.t=id;tabs.appendChild(b);panes[id]=el('div','pane');return b};
   const pickTab=id=>{curTab=id;tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===id));Object.keys(panes).forEach(k=>panes[k].classList.toggle('on',k===id))};
-  mkTab('ueb','Überblick');mkTab('prob','Probleme ('+(nk+nw)+')');mkTab('det','Alle Details');
+  mkTab('ein','Das Wichtigste');mkTab('ueb','Überblick');mkTab('prob','Probleme ('+(nk+nw)+')');mkTab('det','Alle Details');
   const tools=el('div','rtools');
   const mk=(t,f)=>{const b=el('button','',t);b.onclick=f;tools.appendChild(b)};
   mk('Alles aufklappen',()=>setAll(true));mk('Alles zuklappen',()=>setAll(false));mk('Rohtext',()=>{rawMode=true;showResult(lines,d,title)});
-  o.appendChild(tabs);o.appendChild(panes.ueb);o.appendChild(panes.prob);o.appendChild(panes.det);
+  o.appendChild(tabs);if(einfach)tabs.style.display='none';else tabs.querySelector('[data-t=ein]').style.display='none';o.appendChild(panes.ein);o.appendChild(panes.ueb);o.appendChild(panes.prob);o.appendChild(panes.det);
+  // --- Das Wichtigste (Einsteiger)
+  const E=panes.ein;
+  const vs0=d.sections.find(s=>s.title==='Gesamturteil');
+  if(vs0){const f0=vs0.items[0]||['TEXT',''];const v=el('div','verdict '+(f0[0]==='TEXT'?'':f0[0]));v.appendChild(document.createTextNode(f0[1]));E.appendChild(v)}
+  if(d.kpis&&d.kpis.length){const g=el('div','kpis');d.kpis.slice(0,4).forEach(k=>{const t=el('div','k '+k.lvl);t.appendChild(el('small',null,k.label));t.appendChild(el('b',null,k.value));if(k.sub)t.appendChild(el('i',null,k.sub));g.appendChild(t)});E.appendChild(g)}
+  const allp=[];d.sections.forEach(s=>{if(s.title==='Gesamturteil'||s.title.startsWith('Top-Massnahmen')||s.title.startsWith('Empfehlungen'))return;s.items.forEach(i=>{if(i[0]==='KRITISCH'||i[0]==='WARNUNG')allp.push(i)})});
+  allp.sort((a,b)=>(a[0]==='KRITISCH'?0:1)-(b[0]==='KRITISCH'?0:1)||((b[2]||[]).length-(a[2]||[]).length));
+  if(allp.length){E.appendChild(el('h3',null,'Das solltest du als Erstes angehen'));E.lastChild.style.cssText='margin:14px 0 8px;font-size:14px';
+    const seenFix=new Set();allp.slice(0,5).forEach(i=>{const c=el('div','pcard');const r=el('div','it '+i[0]);r.appendChild(el('span','bd '+i[0],i[0]));r.appendChild(el('span','m',i[1]));c.appendChild(r);const f=fixEl((i[2]||[]).filter(x=>!seenFix.has(x.was)));(i[2]||[]).forEach(x=>seenFix.add(x.was));if(f)c.appendChild(f);E.appendChild(c)});
+    if(allp.length>5){const m=el('div','more');m.appendChild(document.createTextNode('+ '+(allp.length-5)+' weitere Hinweise – '));const a=el('a',null,'alle Details im Experten-Modus');a.href='#';a.style.color='var(--acc)';a.onclick=ev=>{ev.preventDefault();setModus('experte')};m.appendChild(a);E.appendChild(m)}}
+  else E.appendChild(el('div','meta','Keine Probleme gefunden – alles in Ordnung.'));
   // --- Überblick
   const U=panes.ueb;
   if(d.head&&d.head.length){const m=el('div','meta',d.head.join('\n'));m.style.whiteSpace='pre-wrap';U.appendChild(m)}
@@ -314,7 +347,7 @@ function renderStruct(d,lines,title){
   // --- Details: alles
   const D=panes.det;D.appendChild(tools);
   d.sections.forEach(s=>{if(s!==vs&&s!==ts)D.appendChild(secEl(s,false,false))});
-  pickTab(curTab&&panes[curTab]?curTab:'ueb');
+  pickTab(einfach?'ein':(curTab&&curTab!=='ein'&&panes[curTab]?curTab:'ueb'));
   o.scrollTop=0;
 }
 function secEl(sec,open,onlyBad){
@@ -327,7 +360,7 @@ function secEl(sec,open,onlyBad){
   const body=el('div','body');
   items.forEach(i=>{
     const k=i[0];
-    if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r)}
+    if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r);const fx=fixEl(i[2]);if(fx)body.appendChild(fx)}
     else if(k==='TIP'){const r=el('div','it tip');r.appendChild(el('span','m',i[1]));body.appendChild(r)}
     else body.appendChild(el('div','it txt',i[1]));
   });
@@ -406,7 +439,7 @@ async function testConn(){
 }
 async function refreshStatus(){
   try{const s=await pywebview.api.settings_get();
-   $('ver').textContent='Version '+s.version;
+   $('ver').textContent='Version '+s.version;applyModus(s.modus);
    $('d-server').className='dot'+(s.server_ok?' ok':'');$('t-server').textContent='Server: '+s.server_status;
    $('d-gh').className='dot'+(s.gh_ok?' ok':(s.token_gesetzt||s.gh_stand?' warn':''));$('t-gh').textContent='GitHub: '+s.gh_status;
    $('live-tag').textContent=s.server_ok?'bereit':'nicht eingerichtet';$('live-tag').className='tag'+(s.server_ok?' ok':'');
