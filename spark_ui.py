@@ -363,6 +363,7 @@ function nav(v){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));
   if(v==='einstellungen'){loadSettings();return}
   if(v==='konfigs'){loadConfigs();return}
+  document.querySelectorAll('[id^="ow-"]').forEach(w=>{if(w.id!=='ow-'+v)w.innerHTML=''});   // nur ein Ausgabe-Block (#out) gleichzeitig, sonst schreiben Funktionen in den unsichtbaren
   $('ow-'+v).innerHTML=BAR.replace('@X@',v==='auswerten'?BAR_X:'');
   if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
   if(v==='verlauf'){hist();drawCharts()}

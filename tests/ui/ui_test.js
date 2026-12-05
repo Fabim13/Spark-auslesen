@@ -41,6 +41,11 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
       if (v === 'konfigs') check(await pg.locator('.kitem').count() >= 1, `${tag}: Config-Liste`);
       if (v !== 'auswerten') await pg.screenshot({ path: path.join(OUT, `${tag}-${v}.png`) });
     }
+    for (const [v, fn] of [['wissen', 'leit()'], ['wissen', 'cfgall()'], ['verlauf', 'hist()'], ['wissen', "doku()"]]) {
+      await pg.evaluate(v => nav(v), v); await pg.evaluate(f => eval(f), fn); await pg.waitForTimeout(500);
+      check(await pg.locator('#out').count() === 1, `${tag}: genau ein Ausgabe-Block (${v})`);
+      check(await pg.evaluate(() => { const o = document.getElementById('out'); return o.offsetHeight > 0 && o.innerText.length > 40 && !o.innerText.includes('Noch keine Auswertung'); }), `${tag}: ${fn} zeigt Inhalt auf Seite ${v}`);
+    }
     await pg.evaluate(() => nav('auswerten')); await pg.evaluate(() => serieDlg()); await pg.waitForTimeout(300);
     check(await pg.locator('#sn').count() === 1 && await pg.locator('#sm').count() === 1, `${tag}: Messreihe-Dialog`);
     await pg.evaluate(() => serieStart()); await pg.waitForTimeout(500);
