@@ -46,6 +46,11 @@ button.b.sm{padding:5px 10px;font-size:13px}
 .chip input{accent-color:var(--acc);margin:0}
 .chip:has(input:checked){color:var(--text);border-color:#41518a;background:#1b2440}
 /* Ergebnis */
+.page.done .chips,.page.done #live-card,.page.done .sub-h{display:none}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:8px 14px;font-size:14px;cursor:pointer}
+.tabs button.on{color:var(--text);border-bottom-color:var(--acc);font-weight:600}
+.pane{display:none}.pane.on{display:block}
 .out-wrap{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .out-bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#131a30}
 .out-bar b{flex:1;font-size:13px;color:var(--muted);font-weight:600}
@@ -123,7 +128,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 
  <!-- Auswerten -->
  <section class="page on" id="p-auswerten">
-  <div><h1>Profil auswerten</h1><div class="sub">Spark-Link oder Code einfügen – oder eine gespeicherte Profil-Datei wählen.</div></div>
+  <div><h1>Profil auswerten</h1><div class="sub sub-h">Spark-Link oder Code einfügen – oder eine gespeicherte Profil-Datei wählen.</div></div>
   <div class="card">
    <div class="row">
     <input type="text" id="in" placeholder="https://spark.lucko.me/… oder Code oder Datei" autofocus>
@@ -137,7 +142,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
     <label class="chip"><input type="checkbox" id="deo"> Namen entschlüsseln</label>
    </div>
   </div>
-  <div class="card">
+  <div class="card" id="live-card">
    <div class="row"><div style="flex:1"><h2>Live-Server <span class="tag" id="live-tag">nicht eingerichtet</span></h2>
     <div class="sub" id="live-sub">Lag-Profil direkt am Server aufzeichnen und danach auswerten.</div></div>
     <button class="b" id="rstart" onclick="rstart()">Lag-Profil starten</button>
@@ -194,7 +199,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
     <div class="grid">
      <div class="fs" data-z="crafty">
       <label>Crafty-Adresse</label><input type="text" id="s_crafty_url" placeholder="https://dein-server:8443">
-      <label>API-Schlüssel</label><input type="password" id="s_crafty_token" placeholder="">
+      <label>API-Schlüssel</label><input type="text" id="s_crafty_token" autocomplete="off" spellcheck="false" placeholder="">
       <div class="hint">Crafty: Benutzer → API-Schlüssel, Rechte „Logs“ und „Befehle“. Log und Profiler laufen darüber.</div>
       <label>Server</label><input type="text" id="s_crafty_server" placeholder="nur nötig bei mehreren Servern">
      </div>
@@ -202,11 +207,11 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
       <label>Log-Adresse</label><input type="text" id="s_ftp_url" placeholder="sftp://host:22/pfad/logs/latest.log">
       <div class="hint">ftp://, ftps:// oder sftp:// – auf einem Root-Server meist sftp:// (gleicher Zugang wie SSH).</div>
       <label>Benutzer</label><input type="text" id="s_ftp_user">
-      <label>Passwort</label><input type="password" id="s_ftp_pass">
+      <label>Passwort</label><input type="text" id="s_ftp_pass" autocomplete="off" spellcheck="false">
      </div>
      <div class="fs" data-z="rcon">
       <label>RCON-Adresse</label><input type="text" id="s_rcon" placeholder="host:25575">
-      <label>RCON-Passwort</label><input type="password" id="s_rcon_pass">
+      <label>RCON-Passwort</label><input type="text" id="s_rcon_pass" autocomplete="off" spellcheck="false">
       <div class="hint">server.properties: enable-rcon=true, rcon.password. Unverschlüsselt – Port per Firewall auf deine IP beschränken.</div>
       <label>Log-Datei (optional)</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="s_logpfad_r" placeholder="damit der Spark-Link gelesen werden kann"><button class="b" onclick="pickInto('s_logpfad_r')">Datei …</button></div>
      </div>
@@ -226,7 +231,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
     <div class="sub">Das Programm prüft deine Repos regelmäßig auf Änderungen und wertet sie mit dem Profil aus.</div>
     <div class="grid">
      <label>Konten</label><input type="text" id="s_gh_owners" placeholder="Fabim13, MeineOrganisation">
-     <label>Token</label><input type="password" id="s_gh_token">
+     <label>Token</label><input type="text" id="s_gh_token" autocomplete="off" spellcheck="false">
      <div class="hint">Nur nötig für private Repos: Fine-grained Token, „Contents: Read-only“ auf deine Plugin-Repos.</div>
      <label>Zuordnung</label><input type="text" id="s_gh_map" placeholder="optional: PluginName=Repo, Anderes=Besitzer/Repo">
      <label>Prüfintervall</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_gh_hours" min="1" max="168" style="max-width:110px"><span class="sub">Stunden (solange die App läuft)</span></div>
@@ -251,7 +256,7 @@ let view='auswerten',zug='';
 const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
 const EMPTY='<span class="empty">Noch keine Auswertung. Oben einen Spark-Link einfügen und auf „Auswerten“ klicken.<br>Tipp: Im Spark-Viewer ein Profil öffnen und „Aus Viewer auswerten“ wählen.</span>';
 const BAR='<div class="out-bar"><b id="outtitle">Ergebnis</b><button class="b sm" onclick="save()">HTML speichern</button><button class="b sm" onclick="saveMd()">Markdown</button><button class="b sm" onclick="copyOut()">Kopieren</button></div><div id="out" class="raw"></div>';
-let lastRun=null,rawMode=false,onlyProblems=false;
+let lastRun=null,rawMode=false,curTab='ueb';
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function nav(v){
   view=v;
@@ -262,9 +267,9 @@ function nav(v){
   if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
   if(v==='verlauf')hist();
 }
-function emptyOut(){const o=$('out');o.className='raw';o.innerHTML=EMPTY}
+function emptyOut(){const pg=$('p-'+view);if(pg)pg.classList.remove('done');const o=$('out');o.className='raw';o.innerHTML=EMPTY}
 function showRaw(lines,title){
-  const o=$('out');if(!o)return;o.className='raw';
+  const o=$('out');if(!o)return;const pg=$('p-'+view);if(pg)pg.classList.remove('done');o.className='raw';
   o.innerHTML=lines.map(l=>'<span class="'+l[0]+'">'+l[1]+'</span>').join('\n');o.scrollTop=0;
   if(title&&$('outtitle'))$('outtitle').textContent=title;
 }
@@ -277,43 +282,59 @@ function showResult(lines,d,title){
 function setAll(open){document.querySelectorAll('#out details.sec').forEach(x=>x.open=open)}
 function renderStruct(d,lines,title){
   const o=$('out');o.className='rep';o.innerHTML='';
-  const tb=el('div','rtools');
-  const mk=(t,f,on)=>{const b=el('button',on?'on':'',t);b.onclick=f;tb.appendChild(b)};
-  mk('Nur Probleme',()=>{onlyProblems=!onlyProblems;renderStruct(d,lines,title)},onlyProblems);
-  mk('Alles aufklappen',()=>setAll(true));mk('Alles zuklappen',()=>setAll(false));
-  mk('Rohtext',()=>{rawMode=true;showResult(lines,d,title)});
-  o.appendChild(tb);
-  if(d.head&&d.head.length)o.appendChild(el('div','meta',d.head.join('\n')));o.lastChild.style&&(o.lastChild.style.whiteSpace='pre-wrap');
-  if(d.kpis&&d.kpis.length){const g=el('div','kpis');d.kpis.forEach(k=>{const t=el('div','k '+k.lvl);t.appendChild(el('small',null,k.label));t.appendChild(el('b',null,k.value));if(k.sub)t.appendChild(el('i',null,k.sub));g.appendChild(t)});o.appendChild(g)}
-  let nk=0,nw=0,no=0;d.sections.forEach(s=>s.items.forEach(i=>{if(i[0]==='KRITISCH')nk++;else if(i[0]==='WARNUNG')nw++;else if(i[0]==='OK')no++}));
-  d.sections.forEach(sec=>{
-    const t=sec.title;
-    if(t==='Gesamturteil'){
-      const first=sec.items[0]||['TEXT',''];const v=el('div','verdict '+(first[0]==='TEXT'?'':first[0]));
-      v.appendChild(el('span',first[0],first[0]==='TEXT'?'':'['+first[0]+'] '));v.appendChild(document.createTextNode(first[1]));
-      v.appendChild(el('span','cnt',nk+' kritisch · '+nw+' Warnungen · '+no+' in Ordnung'));o.appendChild(v);return}
-    if(t.startsWith('Top-Massnahmen')){
-      const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));
-      sec.items.forEach(i=>c.appendChild(el('div',null,i[1])));o.appendChild(c);return}
-    const kr=sec.items.filter(i=>i[0]==='KRITISCH').length,wa=sec.items.filter(i=>i[0]==='WARNUNG').length,ok=sec.items.filter(i=>i[0]==='OK').length;
-    const always=t.startsWith('Empfehlungen');
-    if(onlyProblems&&!kr&&!wa&&!always)return;
-    const dt=el('details','sec');dt.open=kr>0||wa>0||always;
-    const sm=el('summary');sm.appendChild(el('span',null,t));const n=el('span','n');
-    if(kr)n.appendChild(el('span','pill KRITISCH',kr+' kritisch'));if(wa)n.appendChild(el('span','pill WARNUNG',wa+' Warnung'+(wa>1?'en':'')));
-    if(!kr&&!wa&&ok)n.appendChild(el('span','pill OK',ok+' OK'));sm.appendChild(n);dt.appendChild(sm);
-    const body=el('div','body');
-    sec.items.forEach(i=>{
-      const k=i[0];
-      if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r)}
-      else if(k==='TIP'){const r=el('div','it tip');r.appendChild(el('span','m',i[1]));body.appendChild(r)}
-      else body.appendChild(el('div','it txt',i[1]));
-    });
-    dt.appendChild(body);o.appendChild(dt);
-  });
+  const pg=$('p-'+view);if(pg)pg.classList.add('done');
+  const cnt=(items,k)=>items.filter(i=>i[0]===k).length;
+  let nk=0,nw=0,no=0;d.sections.forEach(s=>{nk+=cnt(s.items,'KRITISCH');nw+=cnt(s.items,'WARNUNG');no+=cnt(s.items,'OK')});
+  const tabs=el('div','tabs'),panes={};
+  const mkTab=(id,t)=>{const b=el('button',null,t);b.onclick=()=>pickTab(id);b.dataset.t=id;tabs.appendChild(b);panes[id]=el('div','pane');return b};
+  const pickTab=id=>{curTab=id;tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===id));Object.keys(panes).forEach(k=>panes[k].classList.toggle('on',k===id))};
+  mkTab('ueb','Überblick');mkTab('prob','Probleme ('+(nk+nw)+')');mkTab('det','Alle Details');
+  const tools=el('div','rtools');
+  const mk=(t,f)=>{const b=el('button','',t);b.onclick=f;tools.appendChild(b)};
+  mk('Alles aufklappen',()=>setAll(true));mk('Alles zuklappen',()=>setAll(false));mk('Rohtext',()=>{rawMode=true;showResult(lines,d,title)});
+  o.appendChild(tabs);o.appendChild(panes.ueb);o.appendChild(panes.prob);o.appendChild(panes.det);
+  // --- Überblick
+  const U=panes.ueb;
+  if(d.head&&d.head.length){const m=el('div','meta',d.head.join('\n'));m.style.whiteSpace='pre-wrap';U.appendChild(m)}
+  if(d.kpis&&d.kpis.length){const g=el('div','kpis');d.kpis.forEach(k=>{const t=el('div','k '+k.lvl);t.appendChild(el('small',null,k.label));t.appendChild(el('b',null,k.value));if(k.sub)t.appendChild(el('i',null,k.sub));g.appendChild(t)});U.appendChild(g)}
+  const vs=d.sections.find(s=>s.title==='Gesamturteil');
+  if(vs){const first=vs.items[0]||['TEXT',''];const v=el('div','verdict '+(first[0]==='TEXT'?'':first[0]));
+    v.appendChild(document.createTextNode((first[0]==='TEXT'?'':'['+first[0]+'] ')+first[1]));
+    v.appendChild(el('span','cnt',nk+' kritisch · '+nw+' Warnungen · '+no+' in Ordnung'));U.appendChild(v)}
+  const ts=d.sections.find(s=>s.title.startsWith('Top-Massnahmen'));
+  if(ts){const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));ts.items.forEach(i=>c.appendChild(el('div',null,i[1])));U.appendChild(c)}
+  const emp=d.sections.find(s=>s.title.startsWith('Empfehlungen'));
+  if(emp)U.appendChild(secEl(emp,true,false));
+  // --- Probleme: nur Warnungen/Kritisches
+  const P=panes.prob;
+  const probs=d.sections.filter(s=>s!==vs&&s!==ts&&!s.title.startsWith('Empfehlungen')&&s.items.some(i=>i[0]==='KRITISCH'||i[0]==='WARNUNG'));
+  if(!probs.length)P.appendChild(el('div','meta','Keine Probleme gefunden.'));
+  probs.sort((a,b)=>cnt(b.items,'KRITISCH')-cnt(a.items,'KRITISCH')||cnt(b.items,'WARNUNG')-cnt(a.items,'WARNUNG'));
+  probs.forEach(s=>P.appendChild(secEl(s,cnt(s.items,'KRITISCH')>0,true)));
+  // --- Details: alles
+  const D=panes.det;D.appendChild(tools);
+  d.sections.forEach(s=>{if(s!==vs&&s!==ts)D.appendChild(secEl(s,false,false))});
+  pickTab(curTab&&panes[curTab]?curTab:'ueb');
   o.scrollTop=0;
 }
+function secEl(sec,open,onlyBad){
+  const items=onlyBad?sec.items.filter(i=>i[0]==='KRITISCH'||i[0]==='WARNUNG'||i[0]==='TIP'):sec.items;
+  const kr=sec.items.filter(i=>i[0]==='KRITISCH').length,wa=sec.items.filter(i=>i[0]==='WARNUNG').length,ok=sec.items.filter(i=>i[0]==='OK').length;
+  const dt=el('details','sec');dt.open=open;
+  const sm=el('summary');sm.appendChild(el('span',null,sec.title));const n=el('span','n');
+  if(kr)n.appendChild(el('span','pill KRITISCH',kr+' kritisch'));if(wa)n.appendChild(el('span','pill WARNUNG',wa+' Warnung'+(wa>1?'en':'')));
+  if(!kr&&!wa&&ok)n.appendChild(el('span','pill OK',ok+' OK'));sm.appendChild(n);dt.appendChild(sm);
+  const body=el('div','body');
+  items.forEach(i=>{
+    const k=i[0];
+    if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r)}
+    else if(k==='TIP'){const r=el('div','it tip');r.appendChild(el('span','m',i[1]));body.appendChild(r)}
+    else body.appendChild(el('div','it txt',i[1]));
+  });
+  dt.appendChild(body);return dt;
+}
 async function wrap(p,title,struct){
+  rawMode=false;
   document.querySelectorAll('button.b').forEach(b=>b.disabled=true);$('busy').classList.add('on');
   if($('out')){$('out').className='raw';$('out').innerHTML='<span class="empty">Lade und werte aus …</span>'}
   try{
@@ -353,13 +374,13 @@ async function loadSettings(){
   const s=await pywebview.api.settings_get();
   zugang(s.zugang||'crafty');
   $('s_crafty_url').value=s.crafty_url;$('s_crafty_server').value=s.crafty_server;
-  $('s_crafty_token').placeholder=s.crafty_gesetzt?'gespeichert – zum Ändern neu eingeben':'API-Schlüssel';
-  $('s_ftp_url').value=s.log_url;$('s_ftp_user').value=s.log_user;$('s_ftp_pass').placeholder=s.log_pass_gesetzt?'gespeichert – zum Ändern neu eingeben':'Passwort';
-  $('s_rcon').value=s.rcon;$('s_rcon_pass').placeholder=s.rcon_gesetzt?'gespeichert – zum Ändern neu eingeben':'RCON-Passwort';
+  $('s_crafty_token').value=s.crafty_token||'';$('s_crafty_token').placeholder=s.crafty_gesetzt?'':'API-Schlüssel';
+  $('s_ftp_url').value=s.log_url;$('s_ftp_user').value=s.log_user;$('s_ftp_pass').value=s.log_pass||'';$('s_ftp_pass').placeholder=s.log_pass_gesetzt?'':'Passwort';
+  $('s_rcon').value=s.rcon;$('s_rcon_pass').value=s.rcon_pass||'';$('s_rcon_pass').placeholder=s.rcon_gesetzt?'':'RCON-Passwort';
   $('s_logpfad').value=s.logpfad;$('s_logpfad_r').value=s.logpfad;
   $('s_ticks').value=s.ticks_over;$('s_minutes').value=s.profil_minuten;
   $('s_gh_owners').value=s.owners;$('s_gh_map').value=s.zuordnung;$('s_gh_hours').value=s.interval_h;
-  $('s_gh_token').placeholder=s.token_gesetzt?'gespeichert – zum Ändern neu eingeben':'GitHub-Token (optional)';
+  $('s_gh_token').value=s.token||'';$('s_gh_token').placeholder=s.token_gesetzt?'':'GitHub-Token (optional)';
   $('s_version').textContent=s.version;$('s_dir').textContent=s.datenordner;
   $('srv-tag').textContent=s.server_status;$('srv-tag').className='tag'+(s.server_ok?' ok':'');
   $('gh-tag').textContent=s.gh_status;$('gh-tag').className='tag'+(s.gh_ok?' ok':'');
@@ -375,7 +396,6 @@ function collect(section){
 async function saveSection(section){
   const r=await pywebview.api.settings_save(section,collect(section));
   setMsg('m-'+section,r.msg,!r.ok);
-  ['s_crafty_token','s_ftp_pass','s_rcon_pass','s_gh_token'].forEach(i=>$(i).value='');
   if(r.ok){await loadSettings();refreshStatus()}
 }
 async function testConn(){

@@ -111,6 +111,8 @@ class Api:
             gh_status = "Fehler – siehe Einstellungen"
         return {"zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
                 "crafty_gesetzt": bool(c.get("crafty_token") or c.get("crafty_user")),
+                "crafty_token": c.get("crafty_token", ""), "log_pass": c.get("log_pass", ""),
+                "rcon_pass": c.get("rcon_pass", ""), "token": c.get("token", ""),
                 "log_url": c.get("log_url", ""), "log_user": c.get("log_user", ""), "log_pass_gesetzt": bool(c.get("log_pass")),
                 "rcon": f"{c['rcon_host']}:{c['rcon_port']}" if c.get("rcon_pass") or c.get("rcon_host") != "127.0.0.1" else "",
                 "rcon_gesetzt": bool(c.get("rcon_pass")), "logpfad": c.get("logpfad", ""),
@@ -544,7 +546,7 @@ def selftest(path, report):
             sg = api.settings_get()
             raw_set = open(os.path.join(_g.data_dir(), "einstellungen.json"), encoding="utf-8").read()
             res["einstellungen_github_ok"] = sg["owners"] == "Fabim13, TestOrg" and sg["token_gesetzt"] and sg["zuordnung"] == "A=B" and sg["interval_h"] == 3 \
-                and js("document.getElementById('s_gh_token').value") == "" and _g.load_settings()["token"] == "selftest-token-123"
+                and js("document.getElementById('s_gh_token').value") == "selftest-token-123" and _g.load_settings()["token"] == "selftest-token-123"
             res["token_verschluesselt_ok"] = "selftest-token-123" not in raw_set if os.name == "nt" else True
             res["einstellungen_validierung_ok"] = (not api.settings_save("github", {"interval_h": 999})["ok"]) and \
                 (not api.settings_save("server", {"zugang": "ftp", "log_url": "kaputt"})["ok"]) and (not api.settings_save("server", {"zugang": ""})["ok"])
