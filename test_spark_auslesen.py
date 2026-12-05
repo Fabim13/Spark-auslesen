@@ -124,6 +124,7 @@ assert d["time_window_statistics"][4]["players"] == 40
 
 # ---------- 2. Sampler-Auswertung ----------
 res = sa.analyse_data(raw, "application/x-spark-sampler")
+_raw0 = raw
 txt = sa.render(res)
 print(txt)
 for must in ["KRITISCH", "Leerlauf", "Tick-Auslastung", "LaggyPlugin", "Datenbank (JDBC)", "Zeitverlauf",
@@ -789,6 +790,11 @@ assert abs(_pj2 - 50.0) < 0.1, _pj2        # 20*(0.25+0.75*3)
 assert _sc._projektion({0: {"players": 0, "mspt_median": 20, "start_time": 0}}, 30, 0)[0] is None
 _sc.set_ziel(30)
 _txt = sa.render(res)
+assert "Eignung fuer" not in _txt, "ohne Ziel darf es keinen Kapazitaetsabschnitt geben"
+import spark_github as _sg
+_sg.save_settings(ziel_spieler=30)
+_txt = sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
+_sg.save_settings(ziel_spieler=0)
 assert "Eignung fuer 30 Spieler" in _txt and "Ziel: 30 Spieler" in _txt, "Kapazitaetsabschnitt fehlt"
 
 import spark_update as _su

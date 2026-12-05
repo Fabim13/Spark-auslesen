@@ -12,15 +12,15 @@ import sys
 FILE_LABEL = {"paper-world-defaults": "paper-world-defaults.yml", "paper-global": "paper-global.yml",
               "spigot": "spigot.yml", "bukkit": "bukkit.yml", "server.properties": "server.properties"}
 WIRKUNG = {"hoch": 0, "mittel": 1, "niedrig": 2}
-ZIEL = 30          # Ziel-Spielerzahl des Servers (Einstellung 'ziel_spieler'; Richtwert 25 bis 30)
+ZIEL = 0           # Ziel-Spielerzahl des Servers (Einstellung 'ziel_spieler', 0 = nicht angegeben, max. 50)
 
 
 def set_ziel(n):
     global ZIEL
     try:
-        ZIEL = max(1, min(500, int(n)))
+        ZIEL = max(0, min(50, int(n)))
     except (TypeError, ValueError):
-        ZIEL = 30
+        ZIEL = 0
 
 
 # ---------------------------------------------------------------------------
@@ -642,7 +642,8 @@ def analyse_config(md, rep, tips, healthy, window_stats=None):
     rep.config_flat = {k: dict(v) for k, v in cfg.files.items()}
     cons = check_consistency(cfg, ctx)
     devs = deviations(cfg)
-    kapazitaet(cfg, ctx, window_stats, md, rep, tips)
+    if ctx.ziel > 0:
+        kapazitaet(cfg, ctx, window_stats, md, rep, tips)
 
     if cons:
         s = rep.section("Konfiguration: Konsistenz-Pruefung")
