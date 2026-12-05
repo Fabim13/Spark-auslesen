@@ -820,7 +820,7 @@ class Api:
                 return
             except Exception:
                 self._viewer = None
-        self._viewer = webview.create_window("Spark Viewer", url, width=1100, height=800)
+        self._viewer = webview.create_window("Spark Viewer", url, width=1100, height=800, text_select=True)
         self._viewer.events.closed += lambda: setattr(self, "_viewer", None)
 
 
@@ -846,7 +846,7 @@ def selftest(path, report):
     api.update_background()
     api.waechter_background()
     threading.Thread(target=lambda: spark_wissen.auto_aktualisieren(__import__('spark_github').load_settings().get('token', '')), daemon=True).start()
-    api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720)
+    api._main = webview.create_window("Spark Auslesen", html=PAGE, js_api=api, width=1000, height=720, text_select=True)
     res = {}
 
     def js(code):
@@ -1011,7 +1011,7 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
-    api._main = webview.create_window("Spark Auslesen " + __import__("spark_update").current_version(), html=PAGE, js_api=api, width=1180, height=800, min_size=(760, 520))
+    api._main = webview.create_window("Spark Auslesen " + __import__("spark_update").current_version(), html=PAGE, js_api=api, width=1180, height=800, min_size=(760, 520), text_select=True)
     webview.start()
 
 

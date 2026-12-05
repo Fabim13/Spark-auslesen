@@ -6,7 +6,7 @@ PAGE = r"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Spa
 :root{--bg:#0e1322;--side:#0a0f1c;--card:#161d33;--card2:var(--sel);--line:#27325a;--text:#e8ecf8;--muted:#8d99bd;
 --acc:#4c8dff;--acc2:#6ea3ff;--ok:#5fd38d;--warn:#ffb84d;--bad:#ff6b5b;--info:#6cb6ff;--r:10px;--s1:#121a31;--hov:#141b31;--sel:#222d52;--bd2:#41518a;--okbg:#1d3b29;--warnbg:#4a3a1a;--badbg:#4a2224;--vbad:#2a1618;--vwarn:#2a2113;--vok:#14281c;--text2:#c7cfe8;--upbg:#15264a;--upbd:#2b4a85;--alarmbg:#3b1a1f}
 body.light{--bg:#f3f5fa;--side:#e6eaf4;--card:#ffffff;--card2:#f0f3fa;--line:#d3d9e8;--text:#1c2333;--muted:#5d6785;--acc:#2563eb;--acc2:#3b78f0;--ok:#1e8449;--warn:#9a6700;--bad:#c0392b;--info:#2563b0;--s1:#f3f6fc;--hov:#e9eef8;--sel:#dbe4f7;--bd2:#9fb0d8;--okbg:#d5f5e3;--warnbg:#fdebd0;--badbg:#fadbd8;--vbad:#fdecea;--vwarn:#fff6e0;--vok:#e8f6ee;--text2:#2d3652;--upbg:#e4edff;--upbd:#aac3f0;--alarmbg:#fdecea}
-*{box-sizing:border-box}html,body{height:100%}
+*{box-sizing:border-box;-webkit-user-select:text;user-select:text}html,body{height:100%}
 body{margin:0;display:flex;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
 button,input,select{font:inherit}
 /* Seitenleiste */
@@ -43,7 +43,7 @@ button.b.p:hover{background:var(--acc2)}
 button.b:disabled{opacity:.5;cursor:default}
 button.b.sm{padding:5px 10px;font-size:13px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:12.5px;cursor:pointer;user-select:none}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:12.5px;cursor:pointer}
 .chip input{accent-color:var(--acc);margin:0}
 .chip:has(input:checked){color:var(--text);border-color:var(--bd2);background:var(--sel)}
 /* Ergebnis */
@@ -111,7 +111,7 @@ body.light .it.tip,body.light .T{color:#1e6b3d}body.light .g:hover::after{box-sh
 .top{padding:12px 16px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--acc);background:var(--s1);margin-bottom:12px}
 .top h3{margin:0 0 6px;font-size:13.5px;color:var(--acc)}.top div{padding:3px 0;font-size:13.5px}
 details.sec{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--s1)}
-details.sec>summary{cursor:pointer;padding:9px 14px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px;user-select:none}
+details.sec>summary{cursor:pointer;padding:9px 14px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px}
 details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary:before{content:"▸";color:var(--muted);width:12px}
 details.sec[open]>summary:before{content:"▾"}

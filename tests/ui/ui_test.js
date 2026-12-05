@@ -46,6 +46,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
       check(await pg.locator('#out').count() === 1, `${tag}: genau ein Ausgabe-Block (${v})`);
       check(await pg.evaluate(() => { const o = document.getElementById('out'); return o.offsetHeight > 0 && o.innerText.length > 40 && !o.innerText.includes('Noch keine Auswertung'); }), `${tag}: ${fn} zeigt Inhalt auf Seite ${v}`);
     }
+    check(await pg.evaluate(() => ['h1', '#out', '.k', 'summary', '.chip', 'nav button', 'aside small'].every(q => { const e = document.querySelector(q); return !e || getComputedStyle(e).userSelect === 'text'; })), `${tag}: Texte markierbar`);
     await pg.evaluate(() => nav('auswerten')); await pg.evaluate(() => serieDlg()); await pg.waitForTimeout(300);
     check(await pg.locator('#sn').count() === 1 && await pg.locator('#sm').count() === 1, `${tag}: Messreihe-Dialog`);
     await pg.evaluate(() => serieStart()); await pg.waitForTimeout(500);
