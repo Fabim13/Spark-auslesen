@@ -367,19 +367,27 @@ class Api:
         opts["log"] = lp if (lp and opts.get("log", True)) else None
         return opts
 
-    def rcon_start(self):
-        """Lag-Profil starten: ueber Crafty (wenn eingerichtet), sonst per RCON."""
+    def rcon_start(self, minuten=None):
+        """Lag-Profil starten: ueber Crafty (wenn eingerichtet), sonst per RCON.
+        Mit 'minuten' (Assistent): Spark beendet selbst (--timeout); ohne: laeuft bis 'Abholen' (kein Timer, vermeidet Spark-NPE beim manuellen Stoppen)."""
         import spark_crafty
         import spark_github
         import spark_rcon
         cfg = spark_github.load_settings()
         try:
+            auto = minuten is not None
+            mins = float(minuten) if auto else cfg["profil_minuten"]
+            self._lag = None
             if spark_crafty.use_crafty(cfg):
-                ok, ans, hint = spark_rcon.start_geprueft(spark_crafty.from_settings(cfg), cfg["ticks_over"], cfg["profil_minuten"])
+                cl = spark_crafty.from_settings(cfg)
+                vorher = cl.snapshot() if auto else None
+                ok, ans, hint = spark_rcon.start_geprueft(cl, cfg["ticks_over"], mins, timeout=auto)
+                if auto and ok is not False:
+                    self._lag = {"cl": cl, "vorher": vorher}
                 via = "Crafty"
             else:
                 with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                    ok, ans, hint = spark_rcon.start_geprueft(rc, cfg["ticks_over"], cfg["profil_minuten"])
+                    ok, ans, hint = spark_rcon.start_geprueft(rc, cfg["ticks_over"], mins, timeout=False)
                 via = "RCON"
             kopf = classify("[WARNUNG] " + hint) if hint else []
             if ok is False:
@@ -388,8 +396,8 @@ class Api:
             if ok is None:
                 return kopf + classify("[WARNUNG] Befehl gesendet, aber keine Antwort von Spark gelesen (Log nicht erreichbar?). Prüfe in der Server-Konsole, ob der Profiler läuft.")
             return kopf + classify(f"[OK] Profiler über {via} gestartet: nur Ticks über {cfg['ticks_over']} ms werden aufgezeichnet "
-                                   f"(höchstens {cfg['profil_minuten']} min).\n"
-                                   "Nach dem Lag-Moment „Profil abholen & auswerten“ klicken.")
+                                   + ("(Spark beendet die Aufnahme selbst.)" if auto else "(läuft, bis du „Abholen & auswerten“ klickst).") +
+                                   "\nNach dem Lag-Moment „Profil abholen & auswerten“ klicken.")
         except RuntimeError as e:   # RconError, CraftyError
             return classify(f"[KRITISCH] {e}")
 
@@ -450,15 +458,21 @@ class Api:
         self._last = spark_serie.ergebnis(z["runs"], z["minuten"], z["fehler"])
         return classify(sa.render(self._last))
 
-    def rcon_stop(self, opts=None):
+    def rcon_stop(self, opts=None, auto=False):
         import spark_crafty
         import spark_github
         import spark_rcon
         import spark_remote
         cfg = spark_github.load_settings()
         hint = ""
+        lag = getattr(self, "_lag", None)
         try:
-            if spark_crafty.use_crafty(cfg):
+            if auto and lag and lag.get("vorher") is not None:
+                code = lag["cl"].wait_new_link(lag["vorher"], 90)           # Spark hat selbst beendet und hochgeladen
+                ans = ""
+                if not code:
+                    code, hint = spark_crafty.stop_and_fetch(lag["cl"], wait_s=60)
+            elif spark_crafty.use_crafty(cfg):
                 code, hint = spark_crafty.stop_and_fetch(spark_crafty.from_settings(cfg), wait_s=60)
                 ans = ""
             else:

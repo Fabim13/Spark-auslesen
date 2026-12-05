@@ -25,12 +25,16 @@ class Steuerung:
         import spark_crafty
         import spark_rcon
         cfg = self.cfg
-        mins = minuten + 2        # Sicherheitsreserve; beendet wird explizit nach 'minuten'
+        self.cl = None
         if spark_crafty.use_crafty(cfg):
-            ok, ans, _ = spark_rcon.start_geprueft(spark_crafty.from_settings(cfg), 0, mins)
+            # Crafty: Spark beendet das Profil selbst nach 'minuten' (--timeout) und schreibt den Link ins Log - kein manuelles Stoppen
+            # (ein von Hand gestoppter Profiler loest spaeter einen Spark-Fehler im Chat/Konsole aus: NullPointerException currentJob).
+            self.cl = spark_crafty.from_settings(cfg)
+            self.vorher = self.cl.snapshot()
+            ok, ans, _ = spark_rcon.start_geprueft(self.cl, 0, minuten)
         else:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                ok, ans, _ = spark_rcon.start_geprueft(rc, 0, mins)
+                ok, ans, _ = spark_rcon.start_geprueft(rc, 0, minuten, timeout=False)       # RCON: Link nur ueber explizites Stoppen
         if ok is False:
             raise RuntimeError("Profiler konnte nicht gestartet werden: " + (ans or "-")[:200])
 
@@ -39,8 +43,10 @@ class Steuerung:
         import spark_rcon
         import spark_remote
         cfg = self.cfg
-        if spark_crafty.use_crafty(cfg):
-            code, _ = spark_crafty.stop_and_fetch(spark_crafty.from_settings(cfg), wait_s=60)
+        if getattr(self, "cl", None) is not None:
+            code = self.cl.wait_new_link(self.vorher, 90)
+            if not code:
+                code, _ = spark_crafty.stop_and_fetch(self.cl, wait_s=60)
         else:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
                 code, _ = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60, remote=spark_remote.from_settings(cfg))

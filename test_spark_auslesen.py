@@ -855,6 +855,10 @@ class _FakeCrafty:                   # Crafty-artig: Antworten nur ueber das Log
 _c = _FakeCrafty(True)
 _ok, _a, _h = _rc.start_geprueft(_c, 100, 30, sleep=lambda x: None)
 assert _ok is True and "ZzZzZz9999" in _h, (_ok, _a, _h)
+_f = _FakeRc(False); _rc.start_geprueft(_f, 100, 30, sleep=lambda x: None, timeout=False)
+assert _f.cmds == ["spark profiler start --only-ticks-over 100"], _f.cmds
+_f = _FakeRc(False); _rc.start_geprueft(_f, 0, 3, sleep=lambda x: None)
+assert _f.cmds == ["spark profiler start --timeout 180"], _f.cmds
 import spark_serie as _se
 class _FakeSt:
     def __init__(self): self.n = 0; self.gestartet = []

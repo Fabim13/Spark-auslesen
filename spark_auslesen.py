@@ -1808,7 +1808,7 @@ def remote_control(start=None, stop=False):
         if spark_crafty.use_crafty(cfg):
             cl = spark_crafty.from_settings(cfg)
             if start is not None:
-                ok, ans, hint = spark_rcon.start_geprueft(cl, cfg["ticks_over"], mins)
+                ok, ans, hint = spark_rcon.start_geprueft(cl, cfg["ticks_over"], mins, timeout=start > 0)
                 if hint:
                     print(hint)
                 if ok is False:
@@ -1822,7 +1822,7 @@ def remote_control(start=None, stop=False):
         else:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
                 if start is not None:
-                    ok, ans, hint = spark_rcon.start_geprueft(rc, cfg["ticks_over"], mins)
+                    ok, ans, hint = spark_rcon.start_geprueft(rc, cfg["ticks_over"], mins, timeout=start > 0)
                     if hint:
                         print(hint)
                     if ok is False:
@@ -1878,7 +1878,7 @@ def main():
     ap.add_argument("--log-passwort", metavar="PW", help="FTP/SFTP-Passwort speichern (verschluesselt unter Windows)")
     ap.add_argument("--rcon", metavar="HOST[:PORT]", help="RCON-Adresse des Servers speichern")
     ap.add_argument("--rcon-passwort", metavar="PW", help="RCON-Passwort speichern (verschluesselt unter Windows)")
-    ap.add_argument("--rcon-start", nargs="?", const=-1, type=float, metavar="MINUTEN", help="Spark-Profiler per RCON starten (nur Ticks ueber Schwelle)")
+    ap.add_argument("--rcon-start", nargs="?", const=-1, type=float, metavar="MINUTEN", help="Spark-Profiler starten (nur Ticks ueber Schwelle); ohne MINUTEN laeuft er bis --rcon-stop")
     ap.add_argument("--serie", nargs="*", type=float, metavar=("ANZAHL", "MINUTEN"),
                     help="Messreihe: ANZAHL Profile a MINUTEN nacheinander aufnehmen, Durchschnitt auswerten (Standard 5 3)")
     ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")

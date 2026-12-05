@@ -585,13 +585,13 @@ async function serieDraw(){
 async function serieStop(){await pywebview.api.serie_abbrechen()}
 async function lagStart(){
   const mins=parseInt($('lagmin').value);dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 1 von 3 · Starte …</div><div>Verbinde mit dem Server …</div>');
-  const r=await pywebview.api.rcon_start();
+  const r=await pywebview.api.rcon_start(mins);
   if(r.some(l=>l[0]==='KRITISCH')){dlg('<h2>Das hat nicht geklappt</h2><div class="step">Aufnahme konnte nicht gestartet werden</div><div>'+r.map(l=>l[1]).join('<br>')+'</div><div class="row"><button class="b" onclick="dlgClose()">Schließen</button><button class="b p" onclick="nav(\'einstellungen\');dlgClose()">Einstellungen prüfen</button></div>');return}
-  let left=mins*60;
+  let left=mins*60+15;
   const draw=()=>dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 2 von 3 · Aufnahme läuft</div><div>Der Profiler zeichnet jetzt auf. Spiel normal weiter oder löse den Lag aus – je mehr Lag in dieser Zeit passiert, desto besser die Analyse.</div><div class="big">'+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0')+'</div><div class="row"><button class="b" onclick="dlgClose()">Abbrechen</button><button class="b p" onclick="lagFinish()">Jetzt auswerten</button></div>');
   draw();lagT=setInterval(()=>{left--;if(left<=0){lagFinish();return}draw()},1000)}
 function lagFinish(){clearInterval(lagT);dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 3 von 3 · Auswertung</div><div>Hole das Profil vom Server und werte es aus – das kann bis zu einer Minute dauern …</div>');
-  const p=pywebview.api.rcon_stop(opts());nav('auswerten');wrap(p,'Lag-Profil – Auswertung',true).then(dlgClose)}
+  const p=pywebview.api.rcon_stop(opts(),true);nav('auswerten');wrap(p,'Lag-Profil – Auswertung',true).then(dlgClose)}
 function setupWizard(){
   dlg('<h2>Willkommen</h2><div class="step">Einrichtung · 1 Minute</div><div>Damit ich Logs lesen und den Profiler starten kann, verbinde ich mich mit deinem Server über <b>Crafty</b>. (Andere Wege wie FTP oder RCON gibt es später unter „Einstellungen“.)</div><label>Crafty-Adresse</label><input type="text" id="w_url" placeholder="https://dein-server:8443"><label>API-Schlüssel</label><input type="text" id="w_key" autocomplete="off" spellcheck="false"><label>Servername (nur bei mehreren Servern)</label><input type="text" id="w_srv"><div id="w_res" class="res" style="margin-top:12px"></div><div class="row"><button class="b" onclick="pywebview.api.wizard_ende();dlgClose()">Später</button><button class="b p" onclick="setupGo()">Verbinden &amp; testen</button></div>')}
 async function setupGo(){

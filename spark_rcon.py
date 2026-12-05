@@ -98,8 +98,7 @@ class Rcon:
 
 def start_profiler(rc, ticks_over=100, minutes=30):
     """Startet den Spark-Profiler, der nur Ticks ueber der Schwelle aufzeichnet."""
-    cmd = f"spark profiler start --timeout {int(minutes * 60)}" + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else "")
-    return rc.command(cmd)
+    return rc.command(_startbefehl(ticks_over, minutes, True))
 
 
 ALREADY_RX = re.compile(r"already running|bereits", re.I)
@@ -127,17 +126,23 @@ def _antwort(rc, cmd, wait_s=8.0, poll=1.5, sleep=time.sleep):
             return text
 
 
-def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep):
+def _startbefehl(ticks_over, minutes, timeout):
+    # Ohne --timeout: Spark plant keinen Abbruch-Timer. Wird der Profiler von Hand gestoppt, feuert ein geplanter Timer sonst spaeter ins Leere
+    # (Spark-Fehler 'NullPointerException ... currentJob is null' in Chat und Konsole).
+    return "spark profiler start" + (f" --timeout {int(minutes * 60)}" if timeout else "") + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else "")
+
+
+def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep, timeout=True):
     """Startet den Profiler und prueft die Server-Antwort. Laeuft schon einer, wird er beendet (Ergebnis wird hochgeladen) und neu gestartet.
     Rueckgabe: (gestartet True/False/None=unklar, Antwort, Hinweis)."""
-    ans = _antwort(rc, f"spark profiler start --timeout {int(minutes * 60)}" + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else ""), sleep=sleep)
+    ans = _antwort(rc, _startbefehl(ticks_over, minutes, timeout), sleep=sleep)
     hinweis = ""
     if ALREADY_RX.search(ans) and not STARTED_RX.search(ans):
         alt = _antwort(rc, "spark profiler stop", wait_s=25.0, sleep=sleep)
         link = find_link(alt)
         hinweis = "Es lief noch ein anderer Profiler - er wurde beendet" + (f" (sein Ergebnis: https://spark.lucko.me/{link})." if link else ".")
         sleep(2)
-        ans = _antwort(rc, f"spark profiler start --timeout {int(minutes * 60)}" + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else ""), sleep=sleep)
+        ans = _antwort(rc, _startbefehl(ticks_over, minutes, timeout), sleep=sleep)
     if STARTED_RX.search(ans):
         return True, ans, hinweis
     if ALREADY_RX.search(ans):
