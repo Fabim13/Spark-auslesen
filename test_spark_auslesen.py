@@ -848,6 +848,8 @@ for _bad in ((1, 3), (11, 3), (5, 0), (5, 31)):
 assert _se.pruefen(5, 3) == (5, 3.0)
 import spark_update as _su
 _cmd = _su.install_befehl(r"C:\Users\Fabi\AppData\Local\Temp\SparkAuslesen-Setup.exe")
+_e = _su.install_env({"PATH": "x", "_MEIPASS2": "C:\\t\\_MEI1", "_PYI_APPLICATION_HOME_DIR": "a", "_PYI_ARCHIVE_FILE": "b", "_pyi_parent_process_level": "1"})
+assert _e == {"PATH": "x", "PYINSTALLER_RESET_ENVIRONMENT": "1"}, _e
 assert _cmd.startswith("ping -n 4") and '"C:\\Users\\Fabi\\AppData\\Local\\Temp\\SparkAuslesen-Setup.exe" /SILENT' in _cmd and "/CLOSEAPPLICATIONS" in _cmd, _cmd
 print("8k Konfig-Speicher OK")
 

@@ -89,13 +89,25 @@ def install_befehl(path):
     return f'ping -n 4 127.0.0.1 >nul & "{path}" /SILENT /NORESTART /CLOSEAPPLICATIONS /RESTART=1'
 
 
+def install_env(env=None):
+    """Umgebung fuer den Installer: PyInstaller-Variablen entfernen. Sonst erbt die neu installierte Version den
+    temporaeren Entpack-Ordner (_MEI...) der alten Instanz, der beim Beenden geloescht wird -> 'Failed to load Python DLL'."""
+    e = dict(os.environ if env is None else env)
+    for k in list(e):
+        if k.upper().startswith("_PYI") or k.upper() == "_MEIPASS2":
+            e.pop(k, None)
+    e["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return e
+
+
 def install(path):
     """Startet den Installer entkoppelt und mit kurzer Wartezeit; die App muss sich danach selbst beenden."""
+    env = install_env()
     if os.name == "nt":
         flags = 0x00000008 | 0x00000200 | 0x08000000     # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-        subprocess.Popen(install_befehl(path), shell=True, close_fds=True, creationflags=flags)
+        subprocess.Popen(install_befehl(path), shell=True, close_fds=True, creationflags=flags, env=env)
     else:
-        subprocess.Popen([path, "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTART=1"], close_fds=True)
+        subprocess.Popen([path, "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTART=1"], close_fds=True, env=env)
 
 
 def status_text(info):
