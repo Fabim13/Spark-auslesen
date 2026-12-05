@@ -868,9 +868,11 @@ def selftest(path, report):
             res["bericht_ok"] = "Drucken" in open(rp, encoding="utf-8").read()
             dgl = api.diagnose()
             res["diagnose_ok"] = any("Datenordner" in l[1] for l in dgl) and "Spark Auslesen" in api.fehlerbericht()
+            _last = api._last
             sv = api.server_neu("Selftest")
             res["server_profile_ok"] = sv["ok"] and "Selftest" in api.settings_get()["server_liste"] and api.server_loeschen("Selftest")["ok"] \
                 and api.settings_get()["server_aktiv"] == "Standard"
+            api._last = _last
             res["wissen_ok"] = bool(spark_wissen.laden()["plugin_hinweise"])
             mp = os.path.join(os.path.dirname(os.path.abspath(report)), "bericht.md")
             api.save_report(mp, "md")
