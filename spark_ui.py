@@ -62,6 +62,19 @@ body.einfach .xp{display:none!important}
 .more{margin:6px 0 2px;color:var(--muted);font-size:12.5px}
 .chip2{display:inline-block;font-size:11px;font-weight:700;padding:0 7px;border-radius:99px;margin-right:5px;background:#26304f;color:#c7cfe8}
 .chip2.w-hoch{background:#1d3b29;color:var(--ok)}.chip2.w-mittel{background:#4a3a1a;color:var(--warn)}.chip2.r-mittel,.chip2.r-hoch{background:#4a2224;color:var(--bad)}
+.recent{margin:14px 4px 0;font-size:12.5px}
+.recent h4{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.recent a{display:block;padding:5px 8px;border-radius:6px;color:var(--muted);cursor:pointer;line-height:1.35;text-decoration:none}
+.recent a:hover{background:#141b31;color:var(--text)}.recent a small{display:block;opacity:.75}
+.kgrid{display:grid;grid-template-columns:260px 1fr;gap:14px;flex:1;min-height:0}
+.klist{overflow:auto;padding:8px}
+.kitem{padding:9px 11px;border-radius:8px;cursor:pointer;border:1px solid transparent;line-height:1.4}
+.kitem:hover{background:#141b31}.kitem.on{background:#1d2747;border-color:#41518a}
+.kitem small{display:block;color:var(--muted);font-size:12px}
+#kout{font:13px/1.5 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;flex:1;margin:0;padding:14px 18px;overflow:auto;min-height:0}
+.g{border-bottom:1px dotted var(--muted);cursor:help;position:relative}
+.g.r:hover::after{left:auto;right:0}
+.g:hover::after{content:attr(data-tip);position:absolute;left:0;top:125%;z-index:20;width:max-content;max-width:300px;white-space:normal;background:#0b1020;border:1px solid #41518a;color:var(--text);padding:7px 10px;border-radius:8px;font:12.5px/1.45 "Segoe UI",system-ui,sans-serif;font-weight:400;box-shadow:0 6px 20px #000a}
 .pane{display:none}.pane.on{display:block}
 .out-wrap{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .out-bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:#131a30}
@@ -126,8 +139,10 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
   <button class="xp" id="n-vergleichen" onclick="nav('vergleichen')"><span class="i">⚖️</span><span class="t">Vergleichen</span></button>
   <button id="n-verlauf" onclick="nav('verlauf')"><span class="i">🕘</span><span class="t">Verlauf</span></button>
   <button class="xp" id="n-wissen" onclick="nav('wissen')"><span class="i">📚</span><span class="t">Wissen</span></button>
+  <button id="n-konfigs" onclick="nav('konfigs')"><span class="i">🗂️</span><span class="t">Server-Configs</span></button>
   <button id="n-einstellungen" onclick="nav('einstellungen')"><span class="i">⚙️</span><span class="t">Einstellungen</span></button>
  </nav>
+ <div class="recent" id="recent"></div>
  <div class="spacer"></div>
  <div class="modus" title="Einfach: nur das Wichtigste. Experte: alle Details, Vergleich und Wissensbasis.">
   <button id="m-einfach" onclick="setModus('einfach')">Einfach</button><button id="m-experte" onclick="setModus('experte')">Experte</button>
@@ -182,6 +197,15 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
  <section class="page" id="p-verlauf">
   <div><h1>Verlauf</h1><div class="sub">Alle bisher ausgewerteten Profile mit TPS, MSPT, Heap und größtem Verbraucher.</div></div>
   <div class="out-wrap" id="ow-verlauf"></div>
+ </section>
+
+ <!-- Server-Configs -->
+ <section class="page" id="p-konfigs">
+  <div><h1>Server-Configs</h1><div class="sub">Bei jeder Auswertung wird die Konfiguration des Profils gespeichert (die letzten 30, nur wenn sie sich geändert hat).</div></div>
+  <div class="kgrid">
+   <div class="card klist" id="klist"></div>
+   <div class="out-wrap"><div class="out-bar"><b id="ktitle">Config wählen</b><button class="b sm" id="kt-w" onclick="ktab('w')">Werte</button><button class="b sm" id="kt-d" onclick="ktab('d')">Änderungen</button></div><pre id="kout" class="raw"></pre></div>
+  </div>
  </section>
 
  <!-- Wissen -->
@@ -278,6 +302,7 @@ function nav(v){
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='p-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));
   if(v==='einstellungen'){loadSettings();return}
+  if(v==='konfigs'){loadConfigs();return}
   $('ow-'+v).innerHTML=BAR;
   if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
   if(v==='verlauf')hist();
@@ -292,13 +317,46 @@ function show(lines,title){showRaw(lines,title)}
 function showResult(lines,d,title){
   if(title&&$('outtitle'))$('outtitle').textContent=title;
   if(d&&d.sections&&d.sections.length&&!rawMode)renderStruct(d,lines,title);else showRaw(lines,title);
-  if(view==='auswerten')lastRun={lines,d,title};
+  if(view==='auswerten'){lastRun={lines,d,title};loadRecent()}
 }
 function applyModus(m){modus=m;document.body.classList.toggle('einfach',m!=='experte');
   $('m-einfach').classList.toggle('on',m!=='experte');$('m-experte').classList.toggle('on',m==='experte')}
 async function setModus(m){applyModus(m);try{await pywebview.api.set_modus(m)}catch(e){}
   if(view!=='auswerten'&&m!=='experte'&&['vergleichen','wissen'].includes(view))nav('auswerten');
   else if(lastRun&&view==='auswerten')showResult(lastRun.lines,lastRun.d,lastRun.title)}
+const GLOSS={
+ 'TPS':'Ticks pro Sekunde. Minecraft soll 20 schaffen; weniger heißt: der Server hinkt hinterher.',
+ 'MSPT':'Millisekunden pro Tick. Ein Tick darf höchstens 50 ms dauern, sonst sinkt die TPS.',
+ 'Tick-Auslastung':'Wie viel vom 50-ms-Zeitbudget pro Tick verbraucht wird. Über 100 % heißt: der Server kommt nicht hinterher.',
+ 'Ticks':'Ein Rechenschritt des Servers. Es sollen 20 pro Sekunde sein.',
+ 'Tick':'Ein Rechenschritt des Servers. Es sollen 20 pro Sekunde sein.',
+ 'Heap':'Der Arbeitsspeicher, den Java für den Server nutzen darf (Einstellung -Xmx).',
+ 'Garbage Collection':'Java räumt ungenutzten Speicher auf. Dabei pausiert der Server kurz; zu häufig bremst das.',
+ 'GC':'Garbage Collection: Java räumt ungenutzten Speicher auf. Dabei pausiert der Server kurz.',
+ 'GC-Anteil':'Anteil der Zeit, in der Java mit Speicher-Aufräumen beschäftigt ist.',
+ 'Entities':'Alle Lebewesen und Objekte in der Welt: Tiere, Monster, Items, Loren …',
+ 'Chunks':'Ein Chunk ist ein 16×16-Block-Abschnitt der Welt.','Chunk':'Ein 16×16-Block-Abschnitt der Welt.',
+ 'simulation-distance':'Radius in Chunks um jeden Spieler, in dem Mobs, Redstone und Pflanzen aktiv sind.',
+ 'view-distance':'Radius in Chunks, den Spieler sehen. Kostet vor allem Arbeitsspeicher und Netzwerk.',
+ 'spawn-limits':'Obergrenze für Mobs pro Spieler (Mob-Cap). Weniger Mobs = weniger Last.',
+ 'Mob-Cap':'Obergrenze für Mobs pro Spieler. Weniger Mobs = weniger Last.',
+ 'Hopper':'Trichter. Prüfen jeden Tick Behälter und sind ein bekannter Lag-Verursacher.',
+ '-Xmx':'Maximaler Arbeitsspeicher für Java, z. B. -Xmx8G.',
+ 'Aikar':'Aikars Flags: bewährte Java-Startparameter für Minecraft-Server.',
+ 'Netty':'Der Netzwerk-Teil des Servers (Verbindungen zu den Spielern).',
+ 'RCON':'Fernsteuerung der Server-Konsole übers Netzwerk.',
+ 'Thread':'Ein paralleler Arbeitsablauf im Programm.','Threads':'Parallele Arbeitsabläufe im Programm.',
+ 'Profiler':'Misst, wo der Server seine Zeit verbringt (Spark).'};
+const GLRX=new RegExp('(?<![\\w-])('+Object.keys(GLOSS).sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![\\w])','g');
+function glossify(root){
+  const panes=root.querySelectorAll('.pane');(panes.length?panes:[root]).forEach(pane=>{
+    const seen=new Set(),w=document.createTreeWalker(pane,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('summary,.bd,.pill,.chip2,.g,button,a')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+    const nodes=[];while(w.nextNode())nodes.push(w.currentNode);
+    nodes.forEach(n=>{const t=n.nodeValue;GLRX.lastIndex=0;if(!GLRX.test(t))return;GLRX.lastIndex=0;
+      const f=document.createDocumentFragment();let last=0,m,any=false;
+      while((m=GLRX.exec(t))){if(seen.has(m[1]))continue;seen.add(m[1]);any=true;
+        f.appendChild(document.createTextNode(t.slice(last,m.index)));const a=el('span','g',m[1]);a.dataset.tip=GLOSS[m[1]];a.onmouseenter=()=>a.classList.toggle('r',a.getBoundingClientRect().left>innerWidth/2);f.appendChild(a);last=m.index+m[1].length}
+      if(any){f.appendChild(document.createTextNode(t.slice(last)));n.parentNode.replaceChild(f,n)}})})}
 function rich(text){
   const f=document.createDocumentFragment();text=String(text);
   const m=text.match(/^(?:\d+\.\s*)?\[Wirkung (hoch|mittel|niedrig)(?: \| Risiko (\w+))?\]\s*/);
@@ -328,12 +386,12 @@ function renderStruct(d,lines,title){
   // --- Das Wichtigste (Einsteiger)
   const E=panes.ein;
   const vs0=d.sections.find(s=>s.title==='Gesamturteil');
-  if(vs0){const f0=vs0.items[0]||['TEXT',''];const v=el('div','verdict '+(f0[0]==='TEXT'?'':f0[0]));v.appendChild(document.createTextNode(f0[1]));E.appendChild(v)}
+  if(vs0){const f0=vs0.items[0]||['TEXT',''];const v=el('div','verdict '+(f0[0]==='TEXT'?'':f0[0]));v.appendChild(document.createTextNode(f0[3]||f0[1]));E.appendChild(v)}
   if(d.kpis&&d.kpis.length){const g=el('div','kpis');d.kpis.slice(0,4).forEach(k=>{const t=el('div','k '+k.lvl);t.appendChild(el('small',null,k.label));t.appendChild(el('b',null,k.value));if(k.sub)t.appendChild(el('i',null,k.sub));g.appendChild(t)});E.appendChild(g)}
   const allp=[];d.sections.forEach(s=>{if(s.title==='Gesamturteil'||s.title.startsWith('Top-Massnahmen')||s.title.startsWith('Empfehlungen'))return;s.items.forEach(i=>{if(i[0]==='KRITISCH'||i[0]==='WARNUNG')allp.push(i)})});
   allp.sort((a,b)=>(a[0]==='KRITISCH'?0:1)-(b[0]==='KRITISCH'?0:1)||((b[2]||[]).length-(a[2]||[]).length));
   if(allp.length){E.appendChild(el('h3',null,'Das solltest du als Erstes angehen'));E.lastChild.style.cssText='margin:14px 0 8px;font-size:14px';
-    const seenFix=new Set();allp.slice(0,5).forEach(i=>{const c=el('div','pcard');const r=el('div','it '+i[0]);r.appendChild(el('span','bd '+i[0],i[0]));r.appendChild(el('span','m',i[1]));c.appendChild(r);const f=fixEl((i[2]||[]).filter(x=>!seenFix.has(x.was)));(i[2]||[]).forEach(x=>seenFix.add(x.was));if(f)c.appendChild(f);E.appendChild(c)});
+    const seenFix=new Set();allp.slice(0,5).forEach(i=>{const c=el('div','pcard');const r=el('div','it '+i[0]);r.appendChild(el('span','bd '+i[0],i[0]));r.appendChild(el('span','m',i[3]||i[1]));c.appendChild(r);const f=fixEl((i[2]||[]).filter(x=>!seenFix.has(x.was)));(i[2]||[]).forEach(x=>seenFix.add(x.was));if(f)c.appendChild(f);E.appendChild(c)});
     if(allp.length>5){const m=el('div','more');m.appendChild(document.createTextNode('+ '+(allp.length-5)+' weitere Hinweise – '));const a=el('a',null,'alle Details im Experten-Modus');a.href='#';a.style.color='var(--acc)';a.onclick=ev=>{ev.preventDefault();setModus('experte')};m.appendChild(a);E.appendChild(m)}}
   else E.appendChild(el('div','meta','Keine Probleme gefunden – alles in Ordnung.'));
   // --- Überblick
@@ -357,6 +415,7 @@ function renderStruct(d,lines,title){
   // --- Details: alles
   const D=panes.det;D.appendChild(tools);
   d.sections.forEach(s=>{if(s!==vs&&s!==ts)D.appendChild(secEl(s,false,false))});
+  glossify(o);
   pickTab(einfach?'ein':(curTab&&curTab!=='ein'&&panes[curTab]?curTab:'ueb'));
   o.scrollTop=0;
 }
@@ -409,6 +468,25 @@ $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
 function upinst(){wrap(pywebview.api.update_install(),'Update')}
 async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('s_update').textContent=u.text}catch(e){}}
 async function upcheck(){$('s_update').textContent='Suche …';try{await pywebview.api.update_refresh()}catch(e){}upload()}
+/* ---- Server-Configs */
+let kcur=null,kdata=null,ktabv='w';
+function ktab(t){ktabv=t;$('kt-w').classList.toggle('p',t==='w');$('kt-d').classList.toggle('p',t==='d');
+  const o=$('kout');if(!kdata){o.innerHTML='';return}
+  const l=t==='w'?kdata.werte:kdata.diff;o.innerHTML=l.map(x=>'<span class="'+x[0]+'">'+x[1]+'</span>').join('\n');o.scrollTop=0}
+async function openConfig(id){
+  kcur=id;kdata=await pywebview.api.configs_view(id);$('ktitle').textContent=kdata.titel;ktab(ktabv);
+  document.querySelectorAll('.kitem').forEach(x=>x.classList.toggle('on',x.dataset.id===id))}
+async function loadConfigs(){
+  const l=await pywebview.api.configs_list();const box=$('klist');box.innerHTML='';
+  if(!l.length){box.appendChild(el('div','empty','Noch keine Konfiguration gespeichert. Erst ein Profil auswerten, das Konfigurationsdaten enthält.'));$('kout').innerHTML='';return}
+  l.forEach(e=>{const d=el('div','kitem'+(e.id===kcur?' on':''));d.dataset.id=e.id;d.appendChild(el('b',null,e.zeit));
+    d.appendChild(el('small',null,(e.plattform||'Server')+' · '+e.anzahl+' Werte'+(e.tps!=null?' · TPS '+Number(e.tps).toFixed(1):'')));
+    d.onclick=()=>openConfig(e.id);box.appendChild(d)});
+  openConfig(kcur&&l.some(e=>e.id===kcur)?kcur:l[0].id)}
+async function loadRecent(){
+  try{const l=await pywebview.api.configs_list();const r=$('recent');r.innerHTML='';if(!l.length)return;
+    r.appendChild(el('h4',null,'Letzte Configs'));
+    l.slice(0,4).forEach(e=>{const a=el('a');a.appendChild(document.createTextNode(e.zeit));a.appendChild(el('small',null,(e.plattform||'Server')));a.onclick=()=>{kcur=e.id;nav('konfigs')};r.appendChild(a)})}catch(x){}}
 /* ---- Einstellungen */
 function zugang(z){zug=z;document.querySelectorAll('#seg-zugang button').forEach(b=>b.classList.toggle('on',b.dataset.v===z));
   document.querySelectorAll('.fs').forEach(f=>f.classList.toggle('on',f.dataset.z===z))}
@@ -449,7 +527,7 @@ async function testConn(){
 }
 async function refreshStatus(){
   try{const s=await pywebview.api.settings_get();
-   $('ver').textContent='Version '+s.version;applyModus(s.modus);
+   $('ver').textContent='Version '+s.version;loadRecent();applyModus(s.modus);
    $('d-server').className='dot'+(s.server_ok?' ok':'');$('t-server').textContent='Server: '+s.server_status;
    $('d-gh').className='dot'+(s.gh_ok?' ok':(s.token_gesetzt||s.gh_stand?' warn':''));$('t-gh').textContent='GitHub: '+s.gh_status;
    $('live-tag').textContent=s.server_ok?'bereit':'nicht eingerichtet';$('live-tag').className='tag'+(s.server_ok?' ok':'');

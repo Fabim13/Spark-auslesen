@@ -211,3 +211,37 @@ def umlaute(text):
 def schoener(text):
     """Umlaute + Pfeile fuer die Anzeige."""
     return umlaute(text).replace(" -> ", " → ").replace("->", "→") if text else text
+
+
+# ---------------------------------------------------------------------------
+# Einsteiger-Formulierungen fuer typische Befunde (Rohtext -> Alltagssprache)
+# ---------------------------------------------------------------------------
+_PLAIN = [
+    (r"^TPS nur ([\d.]+) von 20", "Der Server ist zu langsam: nur {0} von 20 Ticks pro Sekunde (Ziel: 20). Spieler merken das als Ruckeln und verzögerte Aktionen."),
+    (r"^MSPT Median ([\d.]+) ms > 50", "Jeder Server-Schritt dauert im Schnitt {0} ms, erlaubt sind 50 ms. Deshalb hängt das Spiel."),
+    (r"^Heap ([\d.,]+ \w+) von ([\d.,]+ \w+) \((\d+)%\)\. Fast voll",
+     "Der Arbeitsspeicher ist fast voll ({2} % von {1} belegt). Es drohen Ruckeln oder ein Absturz."),
+    (r"^Heap .*\((\d+)%\)\.?$", "Der Arbeitsspeicher ist zu {0} % belegt."),
+    (r"-> ([\d.]+)% der Zeit in Garbage Collection|→ ([\d.]+)% der Zeit in Garbage Collection",
+     "Java verbringt {0}{1} % der Zeit mit Speicher-Aufräumen (Garbage Collection). Das bremst den Server."),
+    (r"^Veraltete Java-Version \(([^)]+)\)", "Die Java-Version ({0}) ist veraltet. Aktuelle Minecraft-Versionen brauchen Java 17 oder 21."),
+    (r"^(\d+) Entities geladen \(Top: ([^)]*)\)", "Sehr viele Tiere, Monster und Items sind geladen ({0}). Das kostet viel Rechenzeit. Am häufigsten: {1}."),
+    (r"^Zusammenhang: MSPT folgt der (\w+)", "Der Lag wird schlimmer, je höher die {0} ist."),
+    (r"Beim Profil waren 0 Spieler online", "Beim Profil war niemand online. Es zeigt nur den Leerlauf – für die Lag-Suche ein Profil aufnehmen, während es lagt."),
+    (r"^Ticked-Modus", "Das Profil zeichnet nur sehr langsame Ticks auf. Die Prozente gelten für Lag-Spitzen, nicht für den Normalbetrieb."),
+]
+
+
+def einfach_text(text):
+    """Fachsprache -> verstaendlicher Satz; ohne passende Regel der Originaltext."""
+    if not text:
+        return text
+    m0 = re.match(r"^(\d+) kritische Probleme gefunden - zuerst: (.*)$", text)
+    if m0:
+        return f"Es gibt {m0.group(1)} dringende Probleme. Das wichtigste: " + einfach_text(m0.group(2))
+    for rx, out in _PLAIN:
+        m = re.search(rx, text)
+        if m:
+            g = [x or "" for x in m.groups()] + [""] * 3
+            return out.format(*g)
+    return text

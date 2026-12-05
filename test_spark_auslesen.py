@@ -766,5 +766,21 @@ assert r.returncode == 0 and "Alle erkannten Konfigurationswerte" in r.stdout, r
 r = subprocess.run([sys.executable, "spark_auslesen.py", "!!!"], capture_output=True, text=True, encoding="utf-8", env=env)
 assert r.returncode == 1 and "weder Datei" in r.stderr
 
+# ---- 8k: Umlaute, Einsteiger-Text, gespeicherte Konfigurationen
+import spark_text
+assert spark_text.schoener("Der Server laeuft spuerbar langsam -> Pruefung, LaggyPlugin ueber.yml") == "Der Server läuft spürbar langsam → Prüfung, LaggyPlugin ueber.yml"
+assert "ruckeln" in spark_text.einfach_text("TPS nur 15.0 von 20 - x").lower() or "Ticks pro Sekunde" in spark_text.einfach_text("TPS nur 15.0 von 20 - x")
+os.environ["SPARK_AUSLESEN_HOME"] = tempfile.mkdtemp()
+fake = {"metrics": {"tps": 19.0}, "info": {"plattform": "Paper"}, "config_flat": {"server.properties": {"view-distance": 10, "simulation-distance": 8}}}
+c1 = sa.config_store("a", fake)
+fake2 = {"metrics": {"tps": 15.0}, "info": {"plattform": "Paper"}, "config_flat": {"server.properties": {"view-distance": 12, "simulation-distance": 8, "x": 1}}}
+import time as _t; _t.sleep(1.1)
+c2 = sa.config_store("b", fake2)
+assert c1 and c2 and c1 != c2 and sa.config_store("c", fake2) == c2 and len(sa.config_list()) == 2
+df = sa.config_diff(sa.config_get(c2), sa.config_get(c1))
+assert sorted(d[0] for d in df) == ["geaendert", "neu"], df
+assert sa.config_get("../x") is None
+print("8k Konfig-Speicher OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

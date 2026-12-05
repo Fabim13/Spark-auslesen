@@ -15,7 +15,7 @@ import spark_config
 VIEWER_URL = "https://spark.lucko.me/"
 
 from spark_ui import PAGE  # noqa: E402
-from spark_text import schoener  # noqa: E402
+from spark_text import schoener, einfach_text  # noqa: E402
 
 
 ORT_DATEI = {"paper-world-defaults": "config/paper-world-defaults.yml", "paper-global": "config/paper-global.yml",
@@ -376,6 +376,7 @@ class Api:
             try:
                 sa.add_trend(res)
                 sa.history_add(arg, res)
+                sa.config_store(arg, res)
             except Exception:
                 pass
             return classify(sa.render(res))
@@ -419,7 +420,7 @@ class Api:
             lv = sorted([i for i in items if i[0] in sa.LEVELS], key=lambda x: sa.LEVELS[x[0]])
             rest = [i for i in items if i[0] not in sa.LEVELS]
             ordered = rest + lv if title.startswith(("Zeitreihen", "Speicherbereiche", "Weitere Threads")) else lv + rest
-            secs.append({"title": schoener(title), "items": [[k, schoener(t), self._fixes(r["report"], k, t)] for k, t in ordered]})
+            secs.append({"title": schoener(title), "items": [[k, schoener(t), self._fixes(r["report"], k, t), schoener(einfach_text(t))] for k, t in ordered]})
         m = r.get("metrics") or {}
         kp = []
 
@@ -459,6 +460,37 @@ class Api:
         if not full:
             return classify("[WARNUNG] Erst ein Profil mit Konfigurationsdaten auswerten.")
         return classify(full)
+
+    def configs_list(self):
+        return sa.config_list()
+
+    def configs_view(self, cid):
+        """Gespeicherte Konfiguration: Werte und Aenderungen zur davor gespeicherten."""
+        cur = sa.config_get(cid)
+        if not cur:
+            return {"titel": "", "werte": classify("[WARNUNG] Konfiguration nicht gefunden."), "diff": []}
+        lst = sa.config_list()
+        ids = [e["id"] for e in lst]
+        prev = sa.config_get(ids[ids.index(cid) + 1]) if cid in ids and ids.index(cid) + 1 < len(ids) else None
+        lab = spark_config.FILE_LABEL
+        w = []
+        for fid, vals in sorted(cur["files"].items()):
+            w.append(f"--- {lab.get(fid, fid)} ---")
+            w += [f"  {p} = {v!r}" for p, v in sorted(vals.items())]
+        d = []
+        if prev is None:
+            d.append("[OK] Das ist die älteste gespeicherte Konfiguration – kein Vergleich möglich.")
+        else:
+            diffs = sa.config_diff(cur, prev)
+            if not diffs:
+                d.append(f"[OK] Keine Änderungen gegenüber der Konfiguration vom {prev['zeit']}.")
+            else:
+                d.append(f"--- {len(diffs)} Änderungen gegenüber {prev['zeit']} ---")
+                for art, fid, p, a, b in diffs:
+                    f = lab.get(fid, fid)
+                    d.append({"neu": f"[OK] neu: {f} {p} = {b!r}", "entfernt": f"[WARNUNG] entfernt: {f} {p} (war {a!r})",
+                              "geaendert": f"[WARNUNG] geändert: {f} {p}: {a!r} -> {b!r}"}[art])
+        return {"titel": f"{cur['zeit']} · {cur.get('plattform') or ''}", "werte": classify("\n".join(w)), "diff": classify("\n".join(d))}
 
     def leitfaden(self):
         return classify(spark_config.leitfaden_text())

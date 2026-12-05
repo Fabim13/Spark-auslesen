@@ -387,6 +387,88 @@ def history_add(quelle, res):
         json.dump(h[-200:], f, ensure_ascii=False, indent=1)
 
 
+# ---------------------------------------------------------------------------
+# Gespeicherte Server-Konfigurationen (letzte ausgelesene Profile)
+# ---------------------------------------------------------------------------
+def config_dir():
+    d = os.path.join(data_dir(), "konfigs")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def config_store(quelle, res, keep=30):
+    """Speichert die Konfiguration des ausgewerteten Profils (nur wenn sie sich zur letzten gespeicherten unterscheidet)."""
+    flat = res.get("config_flat")
+    if not flat:
+        return None
+    last = config_list()
+    if last:
+        prev = config_get(last[0]["id"])
+        if prev and prev.get("files") == flat:
+            prev["zeit"] = time.strftime("%Y-%m-%d %H:%M")
+            prev["quelle"] = str(quelle)[:200]
+            with open(os.path.join(config_dir(), last[0]["id"] + ".json"), "w", encoding="utf-8") as f:
+                json.dump(prev, f, ensure_ascii=False)
+            return last[0]["id"]
+    m = res.get("metrics", {})
+    cid = time.strftime("%Y%m%d-%H%M%S")
+    data = {"id": cid, "zeit": time.strftime("%Y-%m-%d %H:%M"), "quelle": str(quelle)[:200],
+            "plattform": res.get("info", {}).get("plattform", ""), "tps": m.get("tps"), "mspt": m.get("mspt_median"),
+            "files": flat}
+    with open(os.path.join(config_dir(), cid + ".json"), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    for old in config_list()[keep:]:
+        try:
+            os.remove(os.path.join(config_dir(), old["id"] + ".json"))
+        except OSError:
+            pass
+    return cid
+
+
+def config_list():
+    """Neueste zuerst: [{id, zeit, quelle, plattform, tps, anzahl}]"""
+    out = []
+    try:
+        names = sorted(n for n in os.listdir(config_dir()) if n.endswith(".json"))
+    except OSError:
+        return out
+    for n in reversed(names):
+        try:
+            with open(os.path.join(config_dir(), n), encoding="utf-8") as f:
+                d = json.load(f)
+            out.append({"id": d["id"], "zeit": d.get("zeit", ""), "quelle": d.get("quelle", ""), "plattform": d.get("plattform", ""),
+                        "tps": d.get("tps"), "anzahl": sum(len(v) for v in d.get("files", {}).values())})
+        except Exception:
+            continue
+    return out
+
+
+def config_get(cid):
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", str(cid)):
+        return None
+    try:
+        with open(os.path.join(config_dir(), cid + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def config_diff(neu, alt):
+    """Unterschiede zweier gespeicherter Konfigurationen: [(art, datei, pfad, alt, neu)]"""
+    out = []
+    a, b = (alt or {}).get("files", {}), (neu or {}).get("files", {})
+    for fid in sorted(set(a) | set(b)):
+        fa, fb = a.get(fid, {}), b.get(fid, {})
+        for p in sorted(set(fa) | set(fb)):
+            if p not in fa:
+                out.append(("neu", fid, p, None, fb[p]))
+            elif p not in fb:
+                out.append(("entfernt", fid, p, fa[p], None))
+            elif fa[p] != fb[p]:
+                out.append(("geaendert", fid, p, fa[p], fb[p]))
+    return out
+
+
 def baseline_rows(m, hist):
     """Vergleich mit dem eigenen Normalzustand (Median der bisherigen Profile) und wiederkehrende Verursacher."""
     import statistics
@@ -1554,7 +1636,8 @@ def analyse(sd, opts=None):
     plat = md.get("platform_metadata") or {}
     info = {"plattform": f'{plat.get("name", "?")} {plat.get("version", "")}'.strip(), "dauer_s": dur}
     return {"typ": "sampler", "report": rep, "metrics": m, "info": info, "tips": tips,
-            "head": head_lines(md, dur), "config_full": cfg_full}
+            "head": head_lines(md, dur), "config_full": cfg_full,
+            "config_flat": getattr(rep, "config_flat", None)}
 
 
 def analyse_health(hd, opts=None):
@@ -1736,6 +1819,7 @@ def remote_control(start=None, stop=False):
 
 
 def main():
+    from spark_text import schoener as _schoener
     for st in (sys.stdout, sys.stderr):
         try:
             st.reconfigure(encoding="utf-8", errors="replace")  # Windows-Konsole (cp1252)
@@ -1777,6 +1861,17 @@ def main():
     ap.add_argument("--rcon-stop", action="store_true", help="Profiler per RCON beenden, Link holen und auswerten")
     ap.add_argument("--konfig-doku", nargs="?", const="", metavar="SUCHWORT", help="Paper-Konfig-Doku durchsuchen (ohne Profil)")
     a = ap.parse_args()
+    if not a.json:  # Anzeige mit echten Umlauten (JSON bleibt unveraendert)
+        class _Umlaute:
+            def __init__(self, st):
+                self._st = st
+
+            def write(self, t):
+                return self._st.write(_schoener(t))
+
+            def __getattr__(self, n):
+                return getattr(self._st, n)
+        sys.stdout = _Umlaute(sys.stdout)
     if a.version or a.update_check:
         import spark_update
         print("Version", spark_update.current_version())
