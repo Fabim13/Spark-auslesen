@@ -788,7 +788,7 @@ _pj2, _ = _sc._projektion({0: {"players": 10, "mspt_median": 20, "start_time": 0
 assert abs(_pj2 - 50.0) < 0.1, _pj2        # 20*(0.25+0.75*3)
 assert _sc._projektion({0: {"players": 0, "mspt_median": 20, "start_time": 0}}, 30, 0)[0] is None
 _sc.set_ziel(30)
-_txt = sa.render(sa.analyse_data(gzip.decompress(open("sample_profile.bin", "rb").read()), "application/x-spark-sampler"))
+_txt = sa.render(res)
 assert "Eignung fuer 30 Spieler" in _txt and "Ziel: 30 Spieler" in _txt, "Kapazitaetsabschnitt fehlt"
 
 import spark_update as _su
