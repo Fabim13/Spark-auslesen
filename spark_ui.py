@@ -4,21 +4,21 @@ PAGE = r"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Spa
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#0e1322;--side:#0a0f1c;--card:#161d33;--card2:var(--sel);--line:#27325a;--text:#e8ecf8;--muted:#8d99bd;
---acc:#f5b324;--acc2:#ffd067;--ok:#5fd38d;--warn:#ffb84d;--bad:#ff6b5b;--info:#6cb6ff;--r:10px;--s1:#121a31;--hov:#141b31;--sel:#222d52;--bd2:#41518a;--okbg:#1d3b29;--warnbg:#4a3a1a;--badbg:#4a2224;--vbad:#2a1618;--vwarn:#2a2113;--vok:#14281c;--text2:#c7cfe8;--upbg:#24472c;--upbd:#2f6a3d;--alarmbg:#5a1d20}
-body.light{--bg:#f3f5fa;--side:#e6eaf4;--card:#ffffff;--card2:#f0f3fa;--line:#d3d9e8;--text:#1c2333;--muted:#5d6785;--acc:#c77d00;--acc2:#e09a1a;--ok:#1e8449;--warn:#9a6700;--bad:#c0392b;--info:#2563b0;--s1:#f3f6fc;--hov:#e9eef8;--sel:#dbe4f7;--bd2:#9fb0d8;--okbg:#d5f5e3;--warnbg:#fdebd0;--badbg:#fadbd8;--vbad:#fdecea;--vwarn:#fff6e0;--vok:#e8f6ee;--text2:#2d3652;--upbg:#d5f5e3;--upbd:#9fd3b3;--alarmbg:#fadbd8}
+--acc:#4c8dff;--acc2:#6ea3ff;--ok:#5fd38d;--warn:#ffb84d;--bad:#ff6b5b;--info:#6cb6ff;--r:10px;--s1:#121a31;--hov:#141b31;--sel:#222d52;--bd2:#41518a;--okbg:#1d3b29;--warnbg:#4a3a1a;--badbg:#4a2224;--vbad:#2a1618;--vwarn:#2a2113;--vok:#14281c;--text2:#c7cfe8;--upbg:#15264a;--upbd:#2b4a85;--alarmbg:#3b1a1f}
+body.light{--bg:#f3f5fa;--side:#e6eaf4;--card:#ffffff;--card2:#f0f3fa;--line:#d3d9e8;--text:#1c2333;--muted:#5d6785;--acc:#2563eb;--acc2:#3b78f0;--ok:#1e8449;--warn:#9a6700;--bad:#c0392b;--info:#2563b0;--s1:#f3f6fc;--hov:#e9eef8;--sel:#dbe4f7;--bd2:#9fb0d8;--okbg:#d5f5e3;--warnbg:#fdebd0;--badbg:#fadbd8;--vbad:#fdecea;--vwarn:#fff6e0;--vok:#e8f6ee;--text2:#2d3652;--upbg:#e4edff;--upbd:#aac3f0;--alarmbg:#fdecea}
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;display:flex;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
 button,input,select{font:inherit}
 /* Seitenleiste */
 aside{width:208px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px;flex:none}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
-.logo{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,var(--acc),#e8851c);display:grid;place-items:center;color:#2b1d00;font-weight:800}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--acc);display:grid;place-items:center;color:#fff}.logo svg{width:20px;height:20px}
 .brand b{display:block;font-size:15px}.brand small{color:var(--muted);font-size:11px}
 nav{display:flex;flex-direction:column;gap:3px}
 nav button{display:flex;align-items:center;gap:11px;width:100%;padding:9px 11px;border:0;border-radius:8px;background:none;color:var(--muted);text-align:left;cursor:pointer}
-nav button .i{width:20px;text-align:center;font-size:16px}
+nav button .i{width:20px;height:20px;display:grid;place-items:center}nav button .i svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button:hover{background:var(--hov);color:var(--text)}
-nav button.on{background:var(--sel);color:var(--text);box-shadow:inset 3px 0 0 var(--acc)}
+nav button.on{background:var(--sel);color:var(--text);box-shadow:inset 3px 0 0 var(--acc)}nav button.on .i{color:var(--acc)}
 .spacer{flex:1}
 .status{padding:10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:5px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#46507a;margin-right:7px}
@@ -38,7 +38,7 @@ input:focus,select:focus{border-color:var(--acc)}
 input::placeholder{color:#59658f}
 button.b{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;white-space:nowrap}
 button.b:hover{border-color:var(--bd2)}
-button.b.p{background:var(--acc);border-color:var(--acc);color:#251800;font-weight:700}
+button.b.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
 button.b.p:hover{background:var(--acc2)}
 button.b:disabled{opacity:.5;cursor:default}
 button.b.sm{padding:5px 10px;font-size:13px}
@@ -82,7 +82,7 @@ body.light .it.tip,body.light .T{color:#1e6b3d}body.light .g:hover::after{box-sh
 .dlg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 26px;width:min(540px,92vw);max-height:90vh;overflow:auto}
 .dlg h2{margin:0 0 4px}.dlg .step{color:var(--muted);font-size:12.5px;margin-bottom:12px}.dlg .big{font-size:38px;font-weight:700;text-align:center;margin:14px 0}
 .dlg .row{margin-top:14px;justify-content:flex-end}.dlg label{display:block;margin:10px 0 4px;color:var(--muted);font-size:12.5px}
-#alarm{display:none;background:var(--alarmbg);border-bottom:1px solid #a33;padding:9px 22px;font-weight:600}#alarm.on{display:block}
+#alarm{display:none;background:var(--alarmbg);border-bottom:1px solid var(--bad);border-left:4px solid var(--bad);padding:9px 22px;font-weight:600}#alarm.on{display:block}
 #toast{position:fixed;right:22px;bottom:22px;background:var(--okbg);border:1px solid #2c6a43;color:var(--text);padding:9px 14px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:60}#toast.on{opacity:1}
 .cp{margin:5px 6px 0 0;font-size:12px;padding:3px 9px}
 .tpbtn{margin-left:8px}
@@ -108,7 +108,7 @@ body.light .it.tip,body.light .T{color:#1e6b3d}body.light .g:hover::after{box-sh
 .verdict{padding:14px 16px;border-radius:10px;border:1px solid var(--line);background:var(--s1);margin-bottom:12px;font-size:15px;line-height:1.5}
 .verdict.KRITISCH{background:var(--vbad);border-color:#7a3434}.verdict.WARNUNG{background:var(--vwarn);border-color:#7a5d27}.verdict.OK{background:var(--vok);border-color:#2c6a43}
 .verdict .cnt{display:block;margin-top:6px;color:var(--muted);font-size:12.5px}
-.top{padding:12px 16px;border-radius:10px;border:1px solid #6b5222;background:var(--vwarn);margin-bottom:12px}
+.top{padding:12px 16px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--acc);background:var(--s1);margin-bottom:12px}
 .top h3{margin:0 0 6px;font-size:13.5px;color:var(--acc)}.top div{padding:3px 0;font-size:13.5px}
 details.sec{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--s1)}
 details.sec>summary{cursor:pointer;padding:9px 14px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px;user-select:none}
@@ -146,15 +146,15 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 @media(max-width:820px){aside{width:58px}.brand div,nav button span.t,.status span.t{display:none}nav button{justify-content:center}.grid{grid-template-columns:1fr}.hint{grid-column:1}}
 </style></head><body class="einfach">
 <aside>
- <div class="brand"><div class="logo">S</div><div><b>Spark Auslesen</b><small id="ver">Version …</small></div></div>
+ <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div><div><b>Spark Auslesen</b><small id="ver">Version …</small></div></div>
  <div class="srv"><select id="srvsel" onchange="srvChange(this.value)" title="Aktiver Server"></select><button class="b sm" onclick="srvNew()" title="Neuen Server anlegen">＋</button></div>
  <nav>
-  <button id="n-auswerten" class="on" onclick="nav('auswerten')"><span class="i">📊</span><span class="t">Auswerten</span></button>
-  <button class="xp" id="n-vergleichen" onclick="nav('vergleichen')"><span class="i">⚖️</span><span class="t">Vergleichen</span></button>
-  <button id="n-verlauf" onclick="nav('verlauf')"><span class="i">🕘</span><span class="t">Verlauf</span></button>
-  <button class="xp" id="n-wissen" onclick="nav('wissen')"><span class="i">📚</span><span class="t">Wissen</span></button>
-  <button id="n-konfigs" onclick="nav('konfigs')"><span class="i">🗂️</span><span class="t">Server-Configs</span></button>
-  <button id="n-einstellungen" onclick="nav('einstellungen')"><span class="i">⚙️</span><span class="t">Einstellungen</span></button>
+  <button id="n-auswerten" class="on" onclick="nav('auswerten')"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="t">Auswerten</span></button>
+  <button class="xp" id="n-vergleichen" onclick="nav('vergleichen')"><span class="i"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M7 7l-4 8a4 4 0 0 0 8 0zM17 7l-4 8a4 4 0 0 0 8 0zM7 7h10"/></svg></span><span class="t">Vergleichen</span></button>
+  <button id="n-verlauf" onclick="nav('verlauf')"><span class="i"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="t">Verlauf</span></button>
+  <button class="xp" id="n-wissen" onclick="nav('wissen')"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M9 7h6"/></svg></span><span class="t">Wissen</span></button>
+  <button id="n-konfigs" onclick="nav('konfigs')"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="t">Server-Configs</span></button>
+  <button id="n-einstellungen" onclick="nav('einstellungen')"><span class="i"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></span><span class="t">Einstellungen</span></button>
  </nav>
  <div class="recent" id="recent"></div>
  <div class="spacer"></div>
@@ -409,8 +409,8 @@ function rich(text){
   else f.appendChild(document.createTextNode(text));
   return f}
 function fixEl(fx){
-  if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,'💡 So behebst du es'));
-  fx.forEach(f=>{const r=el('div');const w=el('div');w.appendChild(rich(f.was));r.appendChild(w);if(f.ort)r.appendChild(el('div','o','📍 Wo: '+f.ort));
+  if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,'So behebst du es'));
+  fx.forEach(f=>{const r=el('div');const w=el('div');w.appendChild(rich(f.was));r.appendChild(w);if(f.ort)r.appendChild(el('div','o','Wo: '+f.ort));
     if(f.kopie){const bt=el('button','b sm cp','Zeile kopieren');bt.onclick=()=>{copyText(f.kopie);toast('Kopiert: '+f.kopie.split('\n').pop().trim())};r.appendChild(bt)}
     if(f.cfg){const lab=on=>on?'✓ Erledigt (zurücknehmen)':'Als erledigt markieren';const b2=el('button','b sm cp',lab(f.erledigt));
       b2.onclick=async()=>{const on=await pywebview.api.massnahme_toggle(f.cfg);f.erledigt=on;b2.textContent=lab(on);toast(on?'Markiert – beim nächsten Profil prüfe ich, ob es umgesetzt wurde.':'Markierung entfernt.')};r.appendChild(b2)}
@@ -560,7 +560,7 @@ async function lagStart(){
 function lagFinish(){clearInterval(lagT);dlg('<h2>Mein Server lagt</h2><div class="step">Schritt 3 von 3 · Auswertung</div><div>Hole das Profil vom Server und werte es aus – das kann bis zu einer Minute dauern …</div>');
   const p=pywebview.api.rcon_stop(opts());nav('auswerten');wrap(p,'Lag-Profil – Auswertung',true).then(dlgClose)}
 function setupWizard(){
-  dlg('<h2>Willkommen 👋</h2><div class="step">Einrichtung · 1 Minute</div><div>Damit ich Logs lesen und den Profiler starten kann, verbinde ich mich mit deinem Server über <b>Crafty</b>. (Andere Wege wie FTP oder RCON gibt es später unter „Einstellungen“.)</div><label>Crafty-Adresse</label><input type="text" id="w_url" placeholder="https://dein-server:8443"><label>API-Schlüssel</label><input type="text" id="w_key" autocomplete="off" spellcheck="false"><label>Servername (nur bei mehreren Servern)</label><input type="text" id="w_srv"><div id="w_res" class="res" style="margin-top:12px"></div><div class="row"><button class="b" onclick="pywebview.api.wizard_ende();dlgClose()">Später</button><button class="b p" onclick="setupGo()">Verbinden &amp; testen</button></div>')}
+  dlg('<h2>Willkommen</h2><div class="step">Einrichtung · 1 Minute</div><div>Damit ich Logs lesen und den Profiler starten kann, verbinde ich mich mit deinem Server über <b>Crafty</b>. (Andere Wege wie FTP oder RCON gibt es später unter „Einstellungen“.)</div><label>Crafty-Adresse</label><input type="text" id="w_url" placeholder="https://dein-server:8443"><label>API-Schlüssel</label><input type="text" id="w_key" autocomplete="off" spellcheck="false"><label>Servername (nur bei mehreren Servern)</label><input type="text" id="w_srv"><div id="w_res" class="res" style="margin-top:12px"></div><div class="row"><button class="b" onclick="pywebview.api.wizard_ende();dlgClose()">Später</button><button class="b p" onclick="setupGo()">Verbinden &amp; testen</button></div>')}
 async function setupGo(){
   const r=$('w_res');r.className='res on';r.textContent='Teste …';
   const v={zugang:'crafty',crafty_url:$('w_url').value,crafty_token:$('w_key').value,crafty_server:$('w_srv').value,ticks_over:100,profil_minuten:30};
@@ -594,7 +594,7 @@ const EN={'Auswerten':'Analyze','Vergleichen':'Compare','Verlauf':'History','Wis
  'GitHub – eigene Plugins':'GitHub – own plugins','Lag-Wächter':'Lag watcher','Wächter':'Watcher','einschalten':'enable','Minuten':'minutes','TPS-Grenze':'TPS limit','TPS jetzt abfragen':'Query TPS now','Programm':'Program','Version':'Version',
  'Updates':'Updates','Jetzt suchen':'Search now','Datenordner':'Data folder','Darstellung':'Appearance','Wissensbasis':'Knowledge base','Jetzt aktualisieren':'Update now','Diagnose':'Diagnostics',
  'Alle Verbindungen prüfen':'Check all connections','Fehlerbericht kopieren':'Copy error report','Update installieren':'Install update','Abbrechen':'Cancel','Anlegen':'Create','Später':'Later','Verbinden & testen':'Connect & test',
- 'Aufnahme starten':'Start recording','Jetzt auswerten':'Analyze now','Schließen':'Close','Neuer Server':'New server','Name':'Name','Wie lange aufnehmen?':'How long to record?','Mein Server lagt':'My server lags','Willkommen 👋':'Welcome 👋',
+ 'Aufnahme starten':'Start recording','Jetzt auswerten':'Analyze now','Schließen':'Close','Neuer Server':'New server','Name':'Name','Wie lange aufnehmen?':'How long to record?','Mein Server lagt':'My server lags','Willkommen':'Welcome',
  'Werte':'Values','Config wählen':'Choose a config','Wissen':'Knowledge','Suchen':'Search','Alle Konfig-Werte des Profils':'All config values','Optimierungs-Leitfaden':'Optimization guide','Profil auswerten':'Analyze profile',
  'Spark-Link oder Code einfügen – oder eine gespeicherte Profil-Datei wählen.':'Paste a Spark link or code – or choose a saved profile file.',
  'Noch keine Auswertung. Oben einen Spark-Link einfügen und auf „Auswerten“ klicken.':'No analysis yet. Paste a Spark link above and click “Analyze”.',
@@ -694,7 +694,7 @@ async function refreshStatus(){
    $('live-sub').textContent=s.live_hint;
    if(!newsShown){newsShown=true;showWhatsNew()}
    if(!s.server_ok&&!s.wizard&&!wizShown){wizShown=true;setupWizard()}
-   try{const w=await pywebview.api.waechter_status();const a=$('alarm');if(w.alarm){a.textContent='⚠️ '+w.alarm;a.classList.add('on')}else a.classList.remove('on')}catch(e){}
+   try{const w=await pywebview.api.waechter_status();const a=$('alarm');if(w.alarm){a.textContent=w.alarm;a.classList.add('on')}else a.classList.remove('on')}catch(e){}
   }catch(e){}
 }
 window.addEventListener('pywebviewready',()=>{refreshStatus();upload();setInterval(refreshStatus,60000);setInterval(upload,300000)});
