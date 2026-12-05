@@ -144,7 +144,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "ziel_spieler": int(c.get("ziel_spieler") or 0), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 0), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -186,6 +186,20 @@ class Api:
                     return {"ok": False, "msg": "Ziel-Spielerzahl: leer lassen oder 1 bis 50."}
                 spark_github.save_settings(theme=th, sprache=sp, ziel_spieler=zs)
                 return {"ok": True, "msg": "Gespeichert."}
+            if section == "hardware":
+                try:
+                    kerne = int(str(v.get("hw_kerne") or "").strip() or 0)
+                    takt = float(str(v.get("hw_takt") or "").replace(",", ".").strip() or 0)
+                    ram = float(str(v.get("hw_ram") or "").replace(",", ".").strip() or 0)
+                except ValueError:
+                    return {"ok": False, "msg": "Kerne, Takt und RAM müssen Zahlen sein."}
+                if not (0 <= kerne <= 512 and 0 <= takt <= 7 and 0 <= ram <= 4096):
+                    return {"ok": False, "msg": "Werte außerhalb des erlaubten Bereichs (Kerne 1–512, Takt bis 7 GHz, RAM bis 4096 GB)."}
+                sp, bt = v.get("hw_speicher", ""), v.get("hw_betrieb", "")
+                if sp not in ("", "nvme", "ssd", "hdd") or bt not in ("", "physisch", "vm", "shared"):
+                    return {"ok": False, "msg": "Ungültige Auswahl."}
+                spark_github.save_settings(hw_cpu=(v.get("hw_cpu") or "").strip()[:80], hw_kerne=kerne, hw_takt=takt, hw_ram=ram, hw_speicher=sp, hw_betrieb=bt)
+                return {"ok": True, "msg": "Hardware gespeichert – fließt in die nächste Auswertung ein."}
             if section == "waechter":
                 mins, tps = int(v.get("waechter_min") or 30), float(v.get("waechter_tps") or 17)
                 if not (5 <= mins <= 240 and 1 <= tps <= 20):

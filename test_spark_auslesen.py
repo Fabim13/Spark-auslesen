@@ -797,6 +797,17 @@ _txt = sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
 _sg.save_settings(ziel_spieler=0)
 assert "Eignung fuer 30 Spieler" in _txt and "Ziel: 30 Spieler" in _txt, "Kapazitaetsabschnitt fehlt"
 
+_sc.set_hw({"cpu": "Ryzen", "kerne": "4", "takt": "2.8", "ram_gb": 8, "speicher": "hdd", "betrieb": "vm"})
+assert _sc.HW == {"cpu": "Ryzen", "kerne": 4, "takt": 2.8, "ram_gb": 8.0, "speicher": "hdd", "betrieb": "vm"} and _sc.hw_schwach()
+_sc.set_hw({"kerne": 9999, "speicher": "x", "takt": "abc"}); assert _sc.HW == {} and not _sc.hw_schwach()
+_sg.save_settings(hw_cpu="Ryzen 9", hw_kerne=2, hw_takt=2.8, hw_ram=8, hw_speicher="hdd", hw_betrieb="vm")
+_hw_txt = sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
+for _must in ("Deine Hardware-Angaben: Ryzen 9, 2 Kerne/Threads, 2.8 GHz, 8 GB RAM, HDD, virtuelle Maschine", "Festplatte (HDD)", "Einzelkern-Takt 2.8 GHz ist niedrig",
+              "Nur 2 Kerne/Threads", "Bei 8 GB RAM sind etwa 6 GB Java-Heap", "schwacher Hardware"):
+    assert _must in _hw_txt, _must
+_sg.save_settings(hw_cpu="", hw_kerne=0, hw_takt=0, hw_ram=0, hw_speicher="", hw_betrieb="")
+assert "Deine Hardware-Angaben" not in sa.render(sa.analyse_data(_raw0, "application/x-spark-sampler"))
+_sc.einstellungen_laden(); assert _sc.HW == {}
 import spark_serie as _se
 class _FakeSt:
     def __init__(self): self.n = 0; self.gestartet = []

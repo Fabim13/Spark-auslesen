@@ -167,3 +167,9 @@ Zuverlässiger als eine Einzelmessung: das Programm nimmt nacheinander mehrere k
 - **Oberfläche:** Auswerten → *Messreihe …* (Standard 5 Profile à 3 Minuten, bis 10 × 30 min).
 - **Kommandozeile:** `SparkAuslesen.exe --serie` (= `--serie 5 3`) oder `--serie ANZAHL MINUTEN`.
 - Ergebnis: Tabelle je Profil mit Schnitt/Min/Max, Plugin- und Methodenanteile im Durchschnitt, Hinweis zur Streuung. Die Einzelprofile landen im Verlauf.
+
+## Hardware-Angaben
+
+Unter *Einstellungen → Hardware* kannst du Prozessor, Kerne, Einzelkern-Takt, RAM, Datenträger (NVMe/SSD/HDD) und Betrieb (eigener Server, VM, geteilter Host) angeben – alles optional.
+Die Auswertung bezieht das ein: eigener Hardware-Abschnitt im Server-Setup, passende Heap-Empfehlung zum RAM, Hinweise zu CPU-Typ, HDD und wenigen Kernen
+sowie strengere Richtwerte (Distanzen, Mob-Cap, Chunk-Worker, Auto-Save) bei schwacher Hardware.

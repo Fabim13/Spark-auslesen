@@ -299,6 +299,20 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    </div>
 
    <div class="card">
+    <h2>Hardware <span class="tag" id="hw-tag">leer</span></h2>
+    <div class="sub">Optional: Angaben zu deinem Server-Rechner. Sie fließen in Bewertung und Empfehlungen ein (Richtwerte, Heap-Größe, Hinweise zu CPU, Speicher und Virtualisierung). Alles kann leer bleiben.</div>
+    <div class="grid">
+     <label>Prozessor</label><input type="text" id="s_hw_cpu" autocomplete="off" spellcheck="false" placeholder="z. B. AMD Ryzen 9 7950X">
+     <label>Kerne / Threads</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_hw_kerne" min="1" max="512" style="max-width:110px"><span class="sub">die dem Server zur Verfügung stehen</span></div>
+     <label>Einzelkern-Takt</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_hw_takt" min="0.5" max="7" step="0.1" style="max-width:110px"><span class="sub">GHz (Boost-Takt)</span></div>
+     <label>Arbeitsspeicher</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_hw_ram" min="1" max="4096" style="max-width:110px"><span class="sub">GB insgesamt für den Server</span></div>
+     <label>Datenträger</label><select id="s_hw_speicher"><option value="">unbekannt</option><option value="nvme">NVMe-SSD</option><option value="ssd">SSD</option><option value="hdd">Festplatte (HDD)</option></select>
+     <label>Betrieb</label><select id="s_hw_betrieb"><option value="">unbekannt</option><option value="physisch">Eigener/dedizierter Server</option><option value="vm">Virtuelle Maschine (VPS/KVM)</option><option value="shared">Geteilter Host / Game-Hosting</option></select>
+    </div>
+    <div class="actions"><button class="b p" onclick="saveSection('hardware')">Speichern</button><span class="msg" id="m-hardware"></span></div>
+   </div>
+
+   <div class="card">
     <h2>Lag-Wächter <span class="tag" id="w-tag">aus</span></h2>
     <div class="sub">Fragt regelmäßig die TPS ab (solange die App läuft) und meldet Alarm, wenn sie zweimal hintereinander unter der Grenze liegen. Braucht Crafty oder RCON.</div>
     <div class="grid">
@@ -675,6 +689,8 @@ async function loadSettings(){
   $('s_gh_owners').value=s.owners;$('s_gh_map').value=s.zuordnung;$('s_gh_hours').value=s.interval_h;
   $('s_gh_token').value=s.token||'';$('s_gh_token').placeholder=s.token_gesetzt?'':'GitHub-Token (optional)';
   $('s_w_on').checked=!!s.waechter;$('s_w_min').value=s.waechter_min;$('s_w_tps').value=s.waechter_tps;$('s_w_discord').value=s.discord_url||'';$('w-tag').textContent=s.waechter?'aktiv':'aus';$('w-tag').className='tag'+(s.waechter?' ok':'');
+  $('s_hw_cpu').value=s.hw_cpu||'';$('s_hw_kerne').value=s.hw_kerne||'';$('s_hw_takt').value=s.hw_takt||'';$('s_hw_ram').value=s.hw_ram||'';$('s_hw_speicher').value=s.hw_speicher||'';$('s_hw_betrieb').value=s.hw_betrieb||'';
+  $('hw-tag').textContent=(s.hw_cpu||s.hw_kerne||s.hw_takt||s.hw_ram||s.hw_speicher||s.hw_betrieb)?'gesetzt':'leer';
   $('s_theme').value=s.theme;$('s_ziel').value=s.ziel_spieler||'';$('s_lang').value=s.sprache;$('s_wissen').textContent='Stand '+(s.wissen_stand||'–');$('srvdel').style.display=s.server_aktiv==='Standard'?'none':'';
   $('s_version').textContent=s.version;$('s_dir').textContent=s.datenordner;
   $('srv-tag').textContent=s.server_status;$('srv-tag').className='tag'+(s.server_ok?' ok':'');
@@ -682,6 +698,7 @@ async function loadSettings(){
   upload();
 }
 function collect(section){
+  if(section==='hardware')return{hw_cpu:$('s_hw_cpu').value,hw_kerne:$('s_hw_kerne').value,hw_takt:$('s_hw_takt').value,hw_ram:$('s_hw_ram').value,hw_speicher:$('s_hw_speicher').value,hw_betrieb:$('s_hw_betrieb').value};
   if(section==='waechter')return{waechter:$('s_w_on').checked,waechter_min:$('s_w_min').value,waechter_tps:$('s_w_tps').value,discord_url:$('s_w_discord').value};
   if(section==='github')return{owners:$('s_gh_owners').value,token:$('s_gh_token').value,zuordnung:$('s_gh_map').value,interval_h:$('s_gh_hours').value};
   return{zugang:zug,crafty_url:$('s_crafty_url').value,crafty_token:$('s_crafty_token').value,crafty_server:$('s_crafty_server').value,

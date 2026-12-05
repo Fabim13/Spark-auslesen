@@ -15,6 +15,43 @@ WIRKUNG = {"hoch": 0, "mittel": 1, "niedrig": 2}
 ZIEL = 0           # Ziel-Spielerzahl des Servers (Einstellung 'ziel_spieler', 0 = nicht angegeben, max. 50)
 
 
+HW = {}            # Hardware-Angaben des Nutzers: cpu, kerne, takt (GHz), ram_gb, speicher (nvme|ssd|hdd), betrieb (physisch|vm|shared)
+
+
+def set_hw(d):
+    global HW
+    d = d or {}
+
+    def num(k, lo, hi):
+        try:
+            v = float(d.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0
+        return v if lo <= v <= hi else 0
+    HW = {"cpu": str(d.get("cpu") or "").strip()[:80], "kerne": int(num("kerne", 1, 512)), "takt": num("takt", 0.5, 7.0), "ram_gb": num("ram_gb", 0.5, 4096),
+          "speicher": d.get("speicher") if d.get("speicher") in ("nvme", "ssd", "hdd") else "",
+          "betrieb": d.get("betrieb") if d.get("betrieb") in ("physisch", "vm", "shared") else ""}
+    HW = {k: v for k, v in HW.items() if v}
+
+
+def hw_schwach():
+    """Schwache Hardware (niedriger Takt, wenige Kerne, HDD, geteilter Host): strengere Richtwerte."""
+    return bool((HW.get("takt") and HW["takt"] < 3.2) or HW.get("speicher") == "hdd" or (HW.get("kerne") and HW["kerne"] < 4) or HW.get("betrieb") == "shared")
+
+
+def einstellungen_laden():
+    """Liest Ziel-Spielerzahl und Hardware-Angaben aus den Programm-Einstellungen."""
+    try:
+        import spark_github
+        s = spark_github.load_settings()
+        set_ziel(s.get("ziel_spieler", 0))
+        set_hw({"cpu": s.get("hw_cpu"), "kerne": s.get("hw_kerne"), "takt": s.get("hw_takt"), "ram_gb": s.get("hw_ram"),
+                "speicher": s.get("hw_speicher"), "betrieb": s.get("hw_betrieb")})
+    except Exception:
+        set_ziel(0)
+        set_hw({})
+
+
 def set_ziel(n):
     global ZIEL
     try:
@@ -197,8 +234,9 @@ class Ctx:
         world = ps.get("world") or {}
         self.players = ps.get("player_count", 0)
         self.ziel = ZIEL
+        self.schwach = hw_schwach()
         self.entity_counts = world.get("entity_counts") or {}
-        self.cpu_threads = (ss.get("cpu") or {}).get("threads", 0)
+        self.cpu_threads = (ss.get("cpu") or {}).get("threads", 0) or HW.get("kerne", 0)
         self.proxy = False
         self.plugins = [(v.get("name") or k) for k, v in (md.get("sources") or {}).items() if not v.get("builtin")]
         st = sorted((window_stats or {}).values(), key=lambda s: s.get("start_time", 0))
@@ -244,12 +282,12 @@ def _unl(v, c):  # unbegrenzt
 
 ADVICE = [
     # --- server.properties ---
-    ("server.properties", "simulation-distance", lambda v, c: _num(v) is not None and _num(v) > (6 if c.ziel >= 25 else 8),
-     "5 bis 6 bei 25 bis 30 Spielern, sonst 5 bis 8 (nicht unter 5)", "hoch", "mittel",
+    ("server.properties", "simulation-distance", lambda v, c: _num(v) is not None and _num(v) > (6 if (c.ziel >= 25 or c.schwach) else 8),
+     "5 bis 6 bei 25 bis 30 Spielern oder schwacher Hardware, sonst 5 bis 8 (nicht unter 5)", "hoch", "mittel",
      "Entities, Redstone und Block-Ticks laufen nur in diesem Radius - der groesste Hebel neben der Mob-Cap. "
      "Farmen auf Vanilla-Basis (Distanz 10) werden kleiner.", None),
-    ("server.properties", "view-distance", lambda v, c: _num(v) is not None and _num(v) > (8 if c.ziel >= 25 else 10),
-     "8 bei 25 bis 30 Spielern, sonst 8 bis 10", "mittel", "gering",
+    ("server.properties", "view-distance", lambda v, c: _num(v) is not None and _num(v) > (8 if (c.ziel >= 25 or c.schwach) else 10),
+     "8 bei 25 bis 30 Spielern oder schwacher Hardware, sonst 8 bis 10", "mittel", "gering",
      "Kostet vor allem RAM und Netzwerk; Chunks pro Spieler = ((VD+2)*2+1)^2.", None),
     ("server.properties", "entity-broadcast-range-percentage", _gt(100), "100 oder weniger", "niedrig", "gering",
      "Entities werden weiter gesendet = mehr Netzwerk- und Client-Last.", None),
@@ -258,8 +296,8 @@ ADVICE = [
     ("server.properties", "region-file-compression", _is("deflate"), "lz4 (optional)", "niedrig", "gering",
      "lz4 spart CPU beim Chunk-Speichern/Laden, Dateien werden etwas groesser und sind nicht Vanilla-kompatibel.", None),
     # --- bukkit.yml ---
-    ("bukkit", "spawn-limits.monsters", lambda v, c: _num(v) is not None and _num(v) > (40 if c.ziel >= 25 else 45),
-     "30 bis 40 bei 25 bis 30 Spielern (20 bei Skyblock, bis 45 bei Farm-Server)", "hoch", "gering",
+    ("bukkit", "spawn-limits.monsters", lambda v, c: _num(v) is not None and _num(v) > (40 if (c.ziel >= 25 or c.schwach) else 45),
+     "30 bis 40 bei 25 bis 30 Spielern oder schwacher Hardware (20 bei Skyblock, bis 45 bei Farm-Server)", "hoch", "gering",
      "Mob-Cap ist der staerkste Hebel gegen Mob-Last; eine Senkung um bis ~50 % faellt kaum auf. "
      "mob-spawn-range in spigot.yml mit anpassen (49 -> 6/7, 42 -> 6, 35 -> 5/6).", None),
     ("bukkit", "spawn-limits.animals", _gt(10), "5 bis 10", "mittel", "gering", "Weniger Tiere = weniger Pathfinding/Kollisionen.", None),
@@ -272,6 +310,13 @@ ADVICE = [
     ("spigot", "nerf-spawner-mobs", _is(False), "true (nur wenn Spawner verschiebbar sind)", "niedrig", "mittel",
      "Mobs aus Spawnern ohne KI; dazu spawner-nerfed-mobs-should-jump=true in paper-world-defaults.yml.", None),
 
+    # --- Hardware-abhaengig (Angaben aus den Einstellungen) ---
+    ("paper-world-defaults", "chunks.max-auto-save-chunks-per-tick", lambda v, c: HW.get("speicher") == "hdd" and _num(v) is not None and _num(v) > 4, "4 (HDD)", "mittel", "kein",
+     "Auf einer Festplatte (HDD) blockiert Chunk-Speichern den Server schnell - pro Tick weniger Chunks schreiben.", None),
+    ("server.properties", "region-file-compression", lambda v, c: HW.get("speicher") == "hdd" and str(v).lower() == "deflate", "lz4", "mittel", "gering",
+     "Weniger CPU- und Plattenzeit beim Speichern/Laden - hilft vor allem auf langsamen Datentraegern.", None),
+    ("paper-global", "chunk-system.worker-threads", lambda v, c: bool(HW.get("kerne")) and HW["kerne"] <= 4 and _num(v) is not None and _num(v) > 2,
+     "-1 (auto) bzw. hoechstens 2 bei 4 Kernen", "mittel", "kein", "Bei wenigen Kernen nehmen zu viele Chunk-Worker dem Hauptthread die Rechenzeit.", None),
     # --- Kapazitaet fuer 25 bis 30 Spieler (Paper-Performance-Leitfaeden) ---
     ("spigot", "entity-tracking-range.animals", lambda v, c: c.ziel >= 20 and _num(v) is not None and _num(v) > 48, "48", "mittel", "gering",
      "Tiere werden nur noch bis 48 Bloecke an Clients gesendet - spart bei vielen Spielern Netzwerk und Server-Zeit (Netty/Tracker).", None),
@@ -732,7 +777,71 @@ FORKS = {
 }
 
 
+def hardware_check(md, ss, java, xmx, ram_gb, heap, healthy):
+    """Bewertet die in den Einstellungen angegebene Hardware (Takt, Kerne, RAM, Speicher, Betrieb) und gleicht sie mit dem Profil ab."""
+    if not HW:
+        return []
+    out = []
+    ziel = ZIEL
+    beschr = ", ".join(x for x in (HW.get("cpu"), f"{HW['kerne']} Kerne/Threads" if HW.get("kerne") else "", f"{HW['takt']:g} GHz" if HW.get("takt") else "",
+                                   f"{HW['ram_gb']:g} GB RAM" if HW.get("ram_gb") else "", {"nvme": "NVMe-SSD", "ssd": "SSD", "hdd": "HDD"}.get(HW.get("speicher"), ""),
+                                   {"physisch": "eigener/physischer Server", "vm": "virtuelle Maschine", "shared": "geteilter Host"}.get(HW.get("betrieb"), "")) if x)
+    out.append(("TEXT", f"Deine Hardware-Angaben: {beschr}.", False))
+    t = HW.get("takt")
+    if t:
+        if t < 3.2:
+            out.append(("WARNUNG", f"Einzelkern-Takt {t:g} GHz ist niedrig - der Minecraft-Hauptthread ist single-threaded und wird dadurch zum Engpass. "
+                                   "Distanzen und Mob-Cap strenger setzen (siehe Optimierungspotenzial) oder auf eine CPU mit hoeherem Takt wechseln.", not healthy))
+        elif t < 4.0:
+            out.append(("TEXT", f"Einzelkern-Takt {t:g} GHz ist ausreichend, fuer grosse Spielerzahlen sind ab ca. 4 GHz (Boost) von Vorteil.", False))
+        else:
+            out.append(("OK", f"Einzelkern-Takt {t:g} GHz ist gut fuer den Hauptthread.", False))
+    k = HW.get("kerne")
+    pk = (ss.get("cpu") or {}).get("threads")
+    if k:
+        if k < 4:
+            out.append(("WARNUNG", f"Nur {k} Kerne/Threads: GC, Chunk-IO, Netty und Hauptthread konkurrieren - mindestens 4 empfohlen. Chunk-Worker begrenzen.", not healthy))
+        else:
+            out.append(("OK", f"{k} Kerne/Threads reichen (der Hauptthread nutzt nur einen, der Rest bedient GC, Chunk-IO und Netzwerk).", False))
+        if pk and pk != k and HW.get("betrieb") == "vm":
+            out.append(("TEXT", f"Das Profil sieht in der VM {pk} Threads, du hast {k} angegeben - fuer die Bewertung zaehlen die Werte der VM.", False))
+    sp = HW.get("speicher")
+    if sp == "hdd":
+        out.append(("WARNUNG", "Festplatte (HDD): Chunk-Laden/Speichern und Backups sind der groesste Lag-Treiber. SSD/NVMe verwenden; bis dahin Welt vorab generieren, "
+                               "Auto-Save entlasten und view-distance klein halten.", True))
+    elif sp == "ssd":
+        out.append(("TEXT", "SSD: gut. NVMe bringt vor allem bei Chunk-Generierung und Backups noch etwas.", False))
+    elif sp == "nvme":
+        out.append(("OK", "NVMe-SSD: ideal fuer Chunk-Laden/Speichern.", False))
+    bt = HW.get("betrieb")
+    cpu_model = (ss.get("cpu") or {}).get("model_name") or ""
+    if bt == "vm":
+        if re.search(r"qemu virtual cpu|kvm64|common kvm|virtual cpu", cpu_model, re.I):
+            out.append(("WARNUNG", "Virtuelle Maschine mit generischer Emulations-CPU: im Hypervisor den CPU-Typ auf 'host' (Host-Passthrough) stellen - bringt meist "
+                                   "sofort spuerbar mehr Einzelkern-Leistung. Beim Hoster (z. B. Proxmox/KVM) erfragen, wenn du keinen Zugriff hast.", True))
+        else:
+            out.append(("TEXT", "Virtuelle Maschine: Auf dedizierte (nicht ueberbuchte) Kerne und CPU-Typ 'host' achten.", False))
+    elif bt == "shared":
+        out.append(("WARNUNG", "Geteilter Host: andere Kunden teilen sich die CPU - schwankende Tick-Zeiten sind dann kaum zu beheben; Messreihe (mehrere Profile) zeigt die Streuung.", False))
+    ram = HW.get("ram_gb")
+    if ram:
+        heap_reco = max(2.0, min(ram - max(2.0, ram * 0.25), 12.0))
+        txt = f"Bei {ram:g} GB RAM sind etwa {heap_reco:.0f} GB Java-Heap (-Xmx = -Xms) ein guter Wert; der Rest bleibt fuer System, Metaspace und Native-Speicher."
+        if xmx and xmx > ram * 0.8:
+            out.append(("WARNUNG", txt + f" Aktuell {xmx:.1f} GB - zu viel (Gefahr von Swap/OOM-Kill).", True))
+        elif xmx and heap.get("used") and heap.get("max") and heap["used"] / heap["max"] > 0.85 and xmx < heap_reco - 1:
+            out.append(("WARNUNG", txt + f" Aktuell {xmx:.1f} GB bei hoher Auslastung - Heap erhoehen.", True))
+        elif xmx and xmx > heap_reco + 2:
+            out.append(("TEXT", txt + f" Aktuell {xmx:.1f} GB - mehr bringt kaum etwas und verlaengert GC-Pausen.", False))
+        else:
+            out.append(("OK" if xmx else "TEXT", txt, False))
+        if ZIEL >= 25 and ram < 12:
+            out.append(("WARNUNG", f"Fuer {ziel} Spieler sind {ram:g} GB RAM knapp (Heap 8 bis 10 GB + System) - mindestens 12 GB einplanen.", True))
+    return out
+
+
 def analyse_setup(md, rep, tips, healthy):
+    einstellungen_laden()
     ss = md.get("system_statistics") or {}
     ps = md.get("platform_statistics") or {}
     pm = md.get("platform_metadata") or {}
@@ -811,6 +920,7 @@ def analyse_setup(md, rep, tips, healthy):
     dk = ss.get("disk") or {}
     if dk.get("total") and dk.get("used", 0) / dk["total"] > 0.9:
         items.append(("WARNUNG", f"Datentraeger zu {100 * dk['used'] / dk['total']:.0f} % voll - freien Platz schaffen (Chunk-Speichern/Backups).", True))
+    items += hardware_check(md, ss, java, xmx, ram_gb, heap, healthy)
     # Plugin-Hinweise
     names = " | ".join((v.get("name") or k) for k, v in (md.get("sources") or {}).items() if not v.get("builtin"))
     for rx, t in PLUGIN_HINTS:
