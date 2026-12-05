@@ -13,6 +13,7 @@ import re
 import ssl
 import time
 import urllib.parse
+import urllib.request
 
 MAX_LINES = 400_000
 LINK = re.compile(r"https://spark\.lucko\.me/([A-Za-z0-9]{6,})")
@@ -41,7 +42,13 @@ class CraftyClient:
             if self.https:
                 ctx = ssl.create_default_context()
                 ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE      # Pruefung per Fingerabdruck
-                conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=ctx)
+                px = urllib.request.getproxies().get("https")
+                if px and not urllib.request.proxy_bypass(self.host):     # System-/Firmen-Proxy beachten (CONNECT-Tunnel)
+                    pu = urllib.parse.urlparse(px if "://" in px else "http://" + px)
+                    conn = http.client.HTTPSConnection(pu.hostname, pu.port or 8080, timeout=self.timeout, context=ctx)
+                    conn.set_tunnel(self.host, self.port)
+                else:
+                    conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=ctx)
             else:
                 conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
             conn.connect()

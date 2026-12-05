@@ -115,7 +115,7 @@ def ergebnis(runs, minuten, fehler=()):
     metrics["top_source"] = next(iter(metrics["sources"]), None)
 
     s = rep.section(f"Messreihe: Durchschnitt aus {n} Profilen")
-    s.append(("TEXT", f"{n} Profile a {minuten:g} Minuten, nacheinander aufgenommen (zusammen {n * minuten:g} Minuten)."))
+    s.append(("TEXT", f"{n} Profile je {minuten:g} min, nacheinander aufgenommen (zusammen {n * minuten:g} min)."))
     head = f'{"Messwert":<22}' + "".join(f"{'#' + str(i + 1):>8}" for i in range(n)) + f'{"Schnitt":>9}{"Min":>8}{"Max":>8}'
     s.append(("TEXT", head))
     for name, key, fmt, _ in ZEILEN:
