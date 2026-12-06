@@ -1029,5 +1029,29 @@ _txt = sa.render_text(_ap._last["report"])
 assert "Wo ändern:" in _txt
 print("8n Wo aendern + Leitfaden aus Config OK")
 
+# --- Vertiefung: Allocation-Profil, Kontext, Heap-Plugins
+import spark_vertiefung as _sv
+_d2 = sa.decode("SamplerData", raw)
+_d2["metadata"]["sampler_mode"] = 1
+_ra = sa.analyse(_d2)
+_tx = sa.render_text(_ra["report"])
+assert "Speicher-Allokation (Allocation-Profil)" in _tx and "Groesste Allokatoren" in _tx and "MB" in _tx, "Alloc-Abschnitt"
+assert "--- Wo geht die Zeit hin" not in _tx and "Tick-Auslastung:" not in _tx, "CPU-Auswertung im Alloc-Profil"
+_d3 = sa.decode("SamplerData", raw)
+_d3["metadata"]["platform_statistics"]["uptime"] = 5 * 60000
+_d3["metadata"]["data_aggregator"]["thread_grouper"] = 2
+_d3["metadata"]["end_time"] = int((__import__("time").time() - 10 * 86400) * 1000)
+_tx3 = sa.render_text(sa.analyse(_d3)["report"])
+assert "erst 5 min" in _tx3 and "EINEM zusammengefasst" in _tx3 and "10 Tage alt" in _tx3, "Kontext"
+_ents = [{"order": 1, "instances": 900000, "size": 80000000, "type": "net.minecraft.world.level.chunk.LevelChunk"},
+         {"order": 2, "instances": 5, "size": 40000000, "type": "de.foo.quickshop.cache.Big"},
+         {"order": 3, "instances": 10, "size": 10000, "type": "java.lang.Object"}]
+_pl = _sv.heap_plugins(_ents, {"sources": {"q": {"name": "QuickShop", "builtin": False}}})
+assert _pl and _pl[0][0] == "QuickShop" and _pl[0][1] == 40000000, _pl
+_hp = sa.analyse_heap({"metadata": {"sources": {"q": {"name": "QuickShop"}}}, "entries": _ents})
+_tx4 = sa.render_text(_hp["report"])
+assert "Speicher nach Plugin" in _tx4 and "Chunk-Objekte" in _tx4, _tx4
+print("8o Allocation, Kontext, Heap-Plugins OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

@@ -1579,10 +1579,13 @@ def analyse(sd, opts=None):
     dur = max((md.get("end_time", 0) - md.get("start_time", 0)) / 1000, 0)
     analyse_platform(md, rep, m, tips)
     analyse_sampler_settings(md, dur, rep, sd)
-    mt = analyse_profile(sd, rep, m, tips)
-    analyse_timeline(sd, md, rep, m, tips, mt)
+    import spark_vertiefung
+    spark_vertiefung.kontext(md, rep, tips, dur)
+    alloc = md.get("sampler_mode") == 1
+    mt = spark_vertiefung.analyse_alloc(sd, rep, m, tips, dur) if alloc else analyse_profile(sd, rep, m, tips)
+    analyse_timeline(sd, md, rep, m, tips, None if alloc else mt)
     healthy0 = not m.get("belastet") and (m.get("tps") or 20) > 19 and (m.get("mspt_median") or 0) < 45
-    if mt:
+    if mt and not alloc:
         analyse_threads(sd, md, rep, tips, m, dur, mt)
     spark_detail.analyse_metrics(md, rep, tips, m, healthy0)
     spark_detail.analyse_memory_net(md, rep, tips)
@@ -1670,6 +1673,8 @@ def analyse_health(hd, opts=None):
     rep, m = Report(), {}
     tips = Tips(rep)
     analyse_platform(md, rep, m, tips)
+    import spark_vertiefung
+    spark_vertiefung.kontext(md, rep, tips, 0)
     spark_detail.analyse_metrics(md, rep, tips, m)
     spark_detail.analyse_memory_net(md, rep, tips)
     spark_detail.analyse_world_rules(md, rep, tips)
@@ -1728,6 +1733,16 @@ def analyse_heap(hd, opts=None):
         s2 = rep.section("Speicher nach Paket (moegliche Plugins/Mods)")
         for k, v in hot_prefix.most_common(8):
             s2.append(("TEXT", f"  {fmt_mem(v):>9}  {k}"))
+    import spark_vertiefung
+    pl = spark_vertiefung.heap_plugins(entries, md)
+    if pl:
+        s3 = rep.section("Speicher nach Plugin (Paketname passt zum Plugin)")
+        for n, b, inst in pl[:8]:
+            s3.append(("WARNUNG" if pct(b, total) > 20 else "TEXT", f"  {pct(b, total):5.1f}%  {fmt_mem(b):>9}  {inst:>9} Instanzen  {n}"))
+            if pct(b, total) > 20:
+                tips.append(f"Plugin {n} belegt {pct(b, total):.0f} % des Heap-Summary - Caches/Einstellungen und Updates pruefen.")
+    s4 = rep.section("Hinweise zu den groessten Typen")
+    spark_vertiefung.heap_tipps(entries, total, tips, s4)
     t = rep.section("Empfehlungen (Soll-Zustand)")
     for tip in dict.fromkeys(tips):
         t.append(("TIP", tip))
