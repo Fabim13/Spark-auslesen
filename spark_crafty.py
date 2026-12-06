@@ -123,6 +123,17 @@ class CraftyClient:
         lines = d.get("data") or []
         return [str(x) for x in lines][-MAX_LINES:]
 
+    def server_info(self):
+        return self._auth_request("GET", f"/api/v2/servers/{self.server_id()}").get("data") or {}
+
+    def read_file(self, path):
+        """Textdatei des Servers lesen (Crafty-Dateimanager)."""
+        d = self._auth_request("POST", f"/api/v2/servers/{self.server_id()}/files", json.dumps({"page": "files", "path": path}))
+        c = d.get("data")
+        if isinstance(c, dict):
+            c = c.get("content")
+        return c if isinstance(c, str) else ""
+
     def command(self, cmd):
         """Konsolenbefehl (ohne /). Crafty liefert keine Antwort-Texte zurueck."""
         self._auth_request("POST", f"/api/v2/servers/{self.server_id()}/stdin", cmd.lstrip("/"), ctype="text/plain")

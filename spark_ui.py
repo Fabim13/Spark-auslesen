@@ -232,11 +232,17 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
  <section class="page" id="p-wissen">
   <div><h1>Wissen</h1><div class="sub">Optimierungs-Leitfaden und die komplette Paper-Konfigurations-Dokumentation.</div></div>
   <div class="card"><div class="row">
-   <button class="b p" onclick="leit()">Optimierungs-Leitfaden</button>
+   <button class="b" onclick="leit()">Allgemeiner Leitfaden</button>
    <button class="b" onclick="cfgall()">Alle Konfig-Werte des Profils</button>
    <span style="flex:1"></span>
    <input type="text" id="dq" placeholder="Konfig-Option suchen, z. B. hopper" style="max-width:260px" onkeydown="if(event.key==='Enter')doku()">
    <button class="b" onclick="doku()">Suchen</button>
+  </div></div>
+  <div class="card"><div class="row">
+   <b>Optimierungs-Leitfaden für deinen Server</b>
+   <span class="sub" style="flex:1;min-width:200px">Liest zuerst die Server-Konfiguration (über Crafty, sonst die zuletzt gespeicherte) und schlägt anhand deiner echten Werte Änderungen vor – mit Datei, Abschnitt und Zeile.</span>
+   <label class="sub">Optimieren für</label><input type="number" id="lf_ziel" min="1" max="50" placeholder="Spieler (leer = allgemein)" style="max-width:190px">
+   <button class="b p" onclick="leitCfg()">Konfig auslesen &amp; Vorschläge</button>
   </div></div>
   <div class="out-wrap" id="ow-wissen"></div>
  </section>
@@ -427,8 +433,8 @@ function rich(text){
   else f.appendChild(document.createTextNode(text));
   return f}
 function fixEl(fx){
-  if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,'So behebst du es'));
-  fx.forEach(f=>{const r=el('div');const w=el('div');w.appendChild(rich(f.was));r.appendChild(w);if(f.ort)r.appendChild(el('div','o','Wo: '+f.ort));
+  if(!fx||!fx.length)return null;const b=el('div','fix');b.appendChild(el('b',null,fx.every(f=>!f.was)?'Wo ändern':'So behebst du es'));
+  fx.forEach(f=>{const r=el('div');if(f.was){const w=el('div');w.appendChild(rich(f.was));r.appendChild(w)}if(f.ort)r.appendChild(el('div','o','Wo: '+f.ort));
     if(f.kopie){const bt=el('button','b sm cp','Zeile kopieren');bt.onclick=()=>{copyText(f.kopie);toast('Kopiert: '+f.kopie.split('\n').pop().trim())};r.appendChild(bt)}
     if(f.cfg){const lab=on=>on?'✓ Erledigt (zurücknehmen)':'Als erledigt markieren';const b2=el('button','b sm cp',lab(f.erledigt));
       b2.onclick=async()=>{const on=await pywebview.api.massnahme_toggle(f.cfg);f.erledigt=on;b2.textContent=lab(on);toast(on?'Markiert – beim nächsten Profil prüfe ich, ob es umgesetzt wurde.':'Markierung entfernt.')};r.appendChild(b2)}
@@ -468,7 +474,7 @@ function renderStruct(d,lines,title){
     v.appendChild(document.createTextNode(first[1]));
     v.appendChild(el('span','cnt',nk+' kritisch · '+nw+' Warnungen · '+no+' in Ordnung'));U.appendChild(v)}
   const ts=d.sections.find(s=>s.title.startsWith('Top-Massnahmen'));
-  if(ts){const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));ts.items.forEach(i=>{const x=el('div');x.appendChild(rich(i[1]));c.appendChild(x)});U.appendChild(c)}
+  if(ts){const c=el('div','top');c.appendChild(el('h3',null,'Wichtigste Maßnahmen (nach Nutzen sortiert)'));ts.items.forEach(i=>{const x=el('div');x.appendChild(rich(i[1]));const fx=fixEl(i[2]);if(fx)x.appendChild(fx);c.appendChild(x)});U.appendChild(c)}
   const emp=d.sections.find(s=>s.title.startsWith('Empfehlungen'));
   if(emp)U.appendChild(secEl(emp,true,false));
   // --- Probleme: nur Warnungen/Kritisches
@@ -495,7 +501,7 @@ function secEl(sec,open,onlyBad){
   items.forEach(i=>{
     const k=i[0];
     if(k==='KRITISCH'||k==='WARNUNG'||k==='OK'){const r=el('div','it '+k);r.appendChild(el('span','bd '+k,k));r.appendChild(el('span','m',i[1]));body.appendChild(r);const fx=fixEl(i[2]);if(fx)body.appendChild(fx)}
-    else if(k==='TIP'){const r=el('div','it tip');const mm=el('span','m');mm.appendChild(rich(i[1]));r.appendChild(mm);body.appendChild(r)}
+    else if(k==='TIP'){const r=el('div','it tip');const mm=el('span','m');mm.appendChild(rich(i[1]));r.appendChild(mm);body.appendChild(r);const fx=fixEl(i[2]);if(fx)body.appendChild(fx)}
     else{const t=el('div','it txt',i[1]);const hm=i[1].match(/Welt (\S+)\s+Chunk \((-?\d+), (-?\d+)\)/);
       if(hm){const dim=/nether/i.test(hm[1])?'minecraft:the_nether':/end/i.test(hm[1])?'minecraft:the_end':'minecraft:overworld';
         const x=hm[2]*16+8,z=hm[3]*16+8;const bt=el('button','b sm tpbtn','/tp kopieren');
@@ -519,6 +525,30 @@ function run(){const v=$('in').value.trim();if(v)wrap(pywebview.api.analyze(v,op
 function cur(){wrap(pywebview.api.analyze_viewer(opts()),'Auswertung (Viewer)',true)}
 function cmp(){const a=$('in1').value.trim(),b=$('in2').value.trim();if(a&&b)wrap(pywebview.api.compare(a,b,opts()),'Vergleich',true);else show([['WARNUNG','Bitte beide Felder (vorher und nachher) füllen.']])}
 function cfgall(){wrap(pywebview.api.config_all(),'Alle Konfig-Werte')}
+async function leitCfg(){
+  rawMode=false;document.querySelectorAll('button.b').forEach(b=>b.disabled=true);$('busy').classList.add('on');
+  if($('out')){$('out').className='raw';$('out').innerHTML='<span class="empty">Lese Server-Konfiguration …</span>'}
+  try{const d=await pywebview.api.leitfaden_config($('lf_ziel').value);renderLeit(d)}
+  catch(e){showRaw([['KRITISCH','Fehler: '+e]])}
+  finally{document.querySelectorAll('button.b').forEach(b=>b.disabled=false);$('busy').classList.remove('on')}
+}
+function renderLeit(d){
+  const o=$('out');if(!o)return;if($('outtitle'))$('outtitle').textContent='Optimierungs-Leitfaden (Server-Konfiguration)';
+  o.className='rep';o.innerHTML='';
+  (d.hinweise||[]).forEach(h=>{const r=el('div','it '+h[0]);r.appendChild(el('span','bd '+h[0],h[0]));r.appendChild(el('span','m',h[1]));o.appendChild(r)});
+  if(d.fehler){const r=el('div','it KRITISCH');r.appendChild(el('span','bd KRITISCH','KRITISCH'));r.appendChild(el('span','m',d.fehler));o.appendChild(r);return}
+  const m=el('div','meta',(d.head||[]).join('\n'));m.style.whiteSpace='pre-wrap';o.appendChild(m);
+  const ks=d.karten||[];
+  o.appendChild(el('h3',null,ks.length?ks.length+' Änderungen empfohlen (wichtigste zuerst)':'Alles im grünen Bereich'));o.lastChild.style.cssText='margin:14px 0 8px;font-size:14px';
+  if(d.ok_text)o.appendChild(el('div','meta',d.ok_text));
+  ks.forEach(k=>{const c=el('div','pcard');const r=el('div','it tip');
+    const hd=el('span','m');hd.appendChild(el('b',null,k.datei+' → '+k.pfad));hd.appendChild(document.createTextNode('  '));
+    hd.appendChild(el('span','chip2 w-'+k.wirkung,'Wirkung '+k.wirkung));hd.appendChild(el('span','chip2 r-'+k.risiko,'Risiko '+k.risiko));r.appendChild(hd);c.appendChild(r);
+    c.appendChild(el('div','meta','Jetzt: '+k.jetzt+'   →   Empfohlen: '+k.ziel));c.appendChild(el('div','meta',k.warum));
+    const f=fixEl([{was:'',ort:k.ort,kopie:k.kopie,cfg:k.cfg,erledigt:k.erledigt}]);if(f)c.appendChild(f);o.appendChild(c)});
+  (d.extra||[]).forEach(s=>o.appendChild(secEl(s,true,false)));
+  o.scrollTop=0;
+}
 function leit(){wrap(pywebview.api.leitfaden(),'Optimierungs-Leitfaden')}
 function doku(){wrap(pywebview.api.config_doku($('dq').value.trim()),'Paper-Konfig-Doku')}
 function hist(){wrap(pywebview.api.history(),'Verlauf')}

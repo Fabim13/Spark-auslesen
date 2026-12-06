@@ -20,19 +20,9 @@ import spark_bericht  # noqa: E402
 import spark_update  # noqa: E402
 import spark_extras  # noqa: E402
 import spark_wissen  # noqa: E402
+import spark_wo  # noqa: E402
 
 
-ORT_DATEI = {"paper-world-defaults": "config/paper-world-defaults.yml", "paper-global": "config/paper-global.yml",
-             "spigot": "spigot.yml (Server-Hauptordner)", "bukkit": "bukkit.yml (Server-Hauptordner)",
-             "server.properties": "server.properties (Server-Hauptordner)"}
-# Freitext-Empfehlung -> wo man das einstellt
-ORT_TEXT = [
-    (r"-Xm[sx]|Aikar|GC-Last|Startparameter|RAM zuweisen", "Start-Befehl des Servers (Crafty: Server → Konfiguration → Ausführungsbefehl bzw. Startskript)"),
-    (r"spawn-limits", "bukkit.yml → spawn-limits (Server-Hauptordner)"),
-    (r"view-/simulation-distance|view-distance|simulation-distance", "server.properties → view-distance / simulation-distance"),
-    (r"Chunky|Vorgenerierung", "Plugin Chunky: /chunky radius <Blöcke>, dann /chunky start"),
-    (r"Java \d|Java-Version|zu alt fuer", "Java auf dem Server aktualisieren und den Start-Befehl darauf zeigen lassen"),
-]
 # Befund-Thema -> passende Konfig-Empfehlungen (Pfad-Regex)
 THEMA = [
     (r"Entities geladen|Entity|Mob", r"spawn-limits|entity-broadcast|activation-range|mob-spawn-range"),
@@ -520,11 +510,16 @@ class Api:
     @staticmethod
     def _fixes(rep, kind, text):
         """Loesungen zu einem Befund: [{"was": ..., "ort": ...}]."""
+        zl = getattr(rep, "config_lines", None)
+        items = getattr(rep, "config_items", [])
+        if kind == "TIP":
+            ort = spark_wo.tip_ort(text, items, zl)
+            return [{"was": "", "ort": schoener(ort)}] if ort else []
         if kind not in ("KRITISCH", "WARNUNG"):
             return []
         out = []
         for tip in getattr(rep, "fixes", {}).get(text, [])[:3]:
-            ort = next((o for rx, o in ORT_TEXT if re.search(rx, tip)), "")
+            ort = spark_wo.tip_ort(tip, items, zl)
             out.append({"was": schoener(tip), "ort": schoener(ort)})
         for tr, pr in THEMA:
             if re.search(tr, text):
@@ -532,7 +527,7 @@ class Api:
                     if re.search(pr, it["pfad"]) and it["wirkung"] in ("hoch", "mittel") and len(out) < 5:
                         fx = spark_extras.config_fix(it)
                         out.append({"was": schoener(f'{it["pfad"]}: {it["jetzt"]!r} → {it["ziel"]}. {it["warum"]}'),
-                                    "ort": f'{ORT_DATEI.get(it["fid"], it["fid"])} → {it["pfad"]} (danach Server neu starten)',
+                                    "ort": spark_wo.item_ort(it, zl),
                                     "kopie": fx["kopie"], "cfg": fx, "erledigt": fx["key"] in spark_extras.massnahmen_laden()})
                 break
         return out
@@ -782,6 +777,64 @@ class Api:
         import spark_github
         spark_github.save_settings(wizard=True)
         return True
+
+    def leitfaden_config(self, ziel=None):
+        """Optimierungs-Leitfaden: liest die Server-Konfiguration (Crafty oder zuletzt gespeichert) und schlaegt anhand der echten Werte Aenderungen vor."""
+        import spark_cfgread
+        import spark_crafty
+        import spark_github
+        c = spark_github.load_settings()
+        try:
+            z = int(str(c.get("ziel_spieler") or 0) if ziel is None else (str(ziel).strip() or 0))
+        except ValueError:
+            z = -1
+        if not 0 <= z <= 50:
+            return {"fehler": "Bitte eine Spielerzahl von 1 bis 50 eingeben (oder das Feld leer lassen)."}
+        spark_github.save_settings(ziel_spieler=z)
+        spark_config.einstellungen_laden()
+        quelle, texte, info, hinweise, zeilen, cfg = "", {}, {}, [], {}, None
+        if spark_crafty.use_crafty(c):
+            try:
+                texte, info, fehler = spark_cfgread.aus_crafty(spark_crafty.from_settings(c))
+                hinweise += [["WARNUNG", "Datei nicht lesbar – " + f] for f in fehler]
+            except Exception as e:
+                spark_extras.log(f"Leitfaden/Crafty: {e!r}")
+                hinweise.append(["WARNUNG", f"Crafty-Dateizugriff nicht möglich: {e}"])
+        if texte:
+            sc, zeilen = spark_cfgread.parse_alle(texte)
+            cfg = spark_config.Cfg(sc)
+            quelle = f"Live von deinem Server (Crafty): {', '.join(sorted(texte))}"
+        else:
+            lst = sa.config_list()
+            snap = sa.config_get(lst[0]["id"]) if lst else None
+            if snap and snap.get("files"):
+                cfg = spark_config.Cfg({})
+                cfg.files = snap["files"]
+                quelle = f"Zuletzt gespeicherte Konfiguration ({snap.get('zeit', '?')}, aus einem Spark-Profil) – Zeilennummern sind dabei nicht bekannt"
+        if cfg is None or cfg.empty():
+            return {"fehler": "Keine Server-Konfiguration verfügbar. Entweder Crafty unter Einstellungen einrichten (dann wird sie direkt vom Server gelesen) "
+                              "oder zuerst ein Spark-Profil auswerten (daraus wird die Konfiguration gespeichert).", "hinweise": hinweise}
+        md = {"system_statistics": {"java": {"vm_args": spark_cfgread.vm_args(info)}}, "platform_metadata": {}, "sources": {}}
+        rep = sa.Report()
+        tips = sa.Tips(rep)
+        spark_config.analyse_config(md, rep, tips, False, None, cfg=cfg)
+        rep.config_lines = zeilen
+        items = sorted(rep.config_items, key=lambda x: {"hoch": 0, "mittel": 1, "niedrig": 2}.get(x["wirkung"], 3))
+        karten = []
+        done = spark_extras.massnahmen_laden()
+        for it in items:
+            fx = spark_extras.config_fix(it)
+            karten.append({"datei": spark_wo.DATEI.get(it["fid"], it["fid"]), "pfad": it["pfad"], "jetzt": str(it["jetzt"]), "ziel": schoener(str(it["ziel"])),
+                           "wirkung": it["wirkung"], "risiko": it["risiko"], "warum": schoener(it["warum"]),
+                           "ort": spark_wo.item_ort(it, zeilen), "kopie": fx["kopie"], "cfg": fx, "erledigt": fx["key"] in done})
+        extra = []
+        for title, its in rep.sections:
+            if title.startswith(("Eignung", "Konfiguration: Konsistenz")):
+                extra.append({"title": schoener(title), "items": [[k, schoener(t), self._fixes(rep, k, t)] for k, t in its]})
+        head = [f"Quelle: {quelle}", f"Optimiert für: {z} Spieler" if z else "Optimiert für: allgemeine Empfehlungen (keine Ziel-Spielerzahl gesetzt)"]
+        self._last = {"typ": "leitfaden", "report": rep, "metrics": {}, "info": {"plattform": "Konfiguration", "dauer_s": 0}, "tips": list(tips), "head": head}
+        return {"fehler": "", "quelle": quelle, "ziel": z, "head": head, "hinweise": hinweise, "karten": karten, "extra": extra,
+                "dateien": sorted(cfg.files), "ok_text": "" if karten else "Keine der geprüften Einstellungen weicht von den Empfehlungen ab."}
 
     def leitfaden(self):
         return classify(spark_config.leitfaden_text())

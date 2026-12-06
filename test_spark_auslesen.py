@@ -991,5 +991,43 @@ fb = ex.fehlerbericht({"token": "SECRET-TOKEN", "crafty_token": "SECRET-C", "rco
 assert "SECRET" not in fb and "Test-Eintrag" in fb and "Server ok" in fb
 print("8m Profile, Wissen, Bericht, Diagnose OK")
 
+# --- Wo aendern + Config-Leser + Leitfaden aus der Server-Konfiguration
+import spark_wo as _wo, spark_cfgread as _cr
+_y = "world-settings:\n  default:\n    mob-spawn-range: 8  # c\n    entity-activation-range:\n      animals: 32\n      monsters: 32\nsettings:\n  bungeecord: false\n"
+_d, _zl = _cr.parse_yaml(_y)
+assert _d["world-settings"]["default"]["entity-activation-range"]["animals"] == 32 and _zl["world-settings.default.mob-spawn-range"] == 3
+_p, _pz = _cr.parse_properties("#x\nview-distance=12\nsimulation-distance=10\nonline-mode=true\nmotd=Hallo = Welt\n")
+assert _p["view-distance"] == 12 and _p["online-mode"] is True and _pz["simulation-distance"] == 3 and _p["motd"] == "Hallo = Welt"
+_sc, _zeil = _cr.parse_alle({"server.properties": "view-distance=12\nsimulation-distance=12\n", "spigot.yml": _y, "bukkit.yml": "spawn-limits:\n  monsters: 70\n"})
+_cf = sc_mod = _sc2 = None
+import spark_config as _scfg
+_cf = _scfg.Cfg(_sc)
+assert _cf.get("server.properties", "simulation-distance") == 12 and _cf.get("spigot", "mob-spawn-range") == 8 and _cf.get("bukkit", "spawn-limits.monsters") == 70
+assert _zeil[("bukkit", "spawn-limits.monsters")] == 2 and _zeil[("spigot", "mob-spawn-range")] == 3
+assert _cr.vm_args({"execution_command": "java -Xms8G -Xmx8G -jar paper.jar nogui"}) == "-Xms8G -Xmx8G"
+_it = {"fid": "bukkit", "pfad": "spawn-limits.monsters", "jetzt": 70, "ziel": "30"}
+_o = _wo.item_ort(_it, _zeil)
+assert "bukkit.yml" in _o and "spawn-limits → monsters" in _o and "Zeile 2" in _o and "70 → 30" in _o, _o
+for _txt0, _erw in [("Heap fast voll: -Xmx erhoehen", "Execution Command"), ("3. Plugin GravesX (12 %): x", "plugins/GravesX"),
+                 ("redstone_experiments Feature-Pack aktiv", "datapack"), ("[Wirkung hoch | Risiko gering] spigot.yml mob-spawn-range: jetzt 8 -> 6", "mob-spawn-range")]:
+    assert _erw in _wo.tip_ort(_txt0), (_txt0, _wo.tip_ort(_txt0))
+assert _wo.tip_ort("voellig unbekannter Text") == ""
+# Leitfaden-API ohne Crafty: aus der gespeicherten Konfiguration
+import types as _types
+sys.modules.setdefault('webview', _types.ModuleType('webview'))
+import spark_gui as _gui
+_ap = _gui.Api()
+_snap_files = {"server.properties": {"simulation-distance": 12, "view-distance": 14}, "bukkit": {"spawn-limits.monsters": 70}}
+sa.config_store("test", {"config_flat": _snap_files, "metrics": {}, "info": {}})
+_lf = _ap.leitfaden_config(28)
+assert not _lf["fehler"] and _lf["ziel"] == 28 and any(k["pfad"] == "simulation-distance" for k in _lf["karten"]), _lf
+assert all("Crafty" in k["ort"] and k["kopie"] is not None for k in _lf["karten"])
+assert _ap.leitfaden_config("")["ziel"] == 0 and _ap.leitfaden_config(51)["fehler"] and _ap.leitfaden_config("abc")["fehler"]
+assert _sg.load_settings()["ziel_spieler"] == 0
+_sg.save_settings(ziel_spieler=0)
+_txt = sa.render_text(_ap._last["report"])
+assert "Wo ändern:" in _txt
+print("8n Wo aendern + Leitfaden aus Config OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

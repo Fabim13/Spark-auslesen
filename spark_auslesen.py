@@ -592,6 +592,12 @@ class Report:
         return [(k, t) for _, items in self.sections for k, t in items if k in LEVELS]
 
 
+def wo_zeile(rep, text):
+    """Kurzer Hinweis 'Wo aendern' fuer eine Empfehlung (leer, wenn unbekannt)."""
+    import spark_wo
+    return spark_wo.tip_ort(text, getattr(rep, "config_items", []), getattr(rep, "config_lines", None))
+
+
 def render_text(rep, head=None):
     out = []
     if head:
@@ -603,7 +609,11 @@ def render_text(rep, head=None):
         lv = sorted([i for i in items if i[0] in LEVELS], key=lambda x: LEVELS[x[0]])
         rest = [i for i in items if i[0] not in LEVELS]
         lines_lv = [f"[{k:8}] {t}" for k, t in lv]
-        lines_rest = [f"* {t}" if k == "TIP" else t for k, t in rest]
+        lines_rest = []
+        for k, t in rest:
+            lines_rest.append(f"* {t}" if k == "TIP" else t)
+            if k == "TIP" and not t.startswith("Keine auffaelligen") and (w := wo_zeile(rep, t)):
+                lines_rest.append(f"    → Wo ändern: {w}")
         if title.startswith(("Zeitreihen", "Speicherbereiche", "Weitere Threads")):
             out += lines_rest + lines_lv  # Diagramme/Kontext zuerst, dann Bewertung
         else:
@@ -624,6 +634,8 @@ def render_md(rep, head=None):
         for k, t in items:
             if k == "TIP":
                 out.append(f"- {t}")
+                if (w := wo_zeile(rep, t)) and not t.startswith("Keine auffaelligen"):
+                    out.append(f"  - *Wo ändern:* {w}")
         if tbl:
             out += ["", "```"] + tbl + ["```"]
     return "\n".join(out) + "\n"
@@ -647,7 +659,8 @@ def render_html(rep, head=None):
             o.append(f'<li><span class="{k}">{k}</span> {htmllib.escape(t)}</li>')
         for k, t in items:
             if k == "TIP":
-                o.append(f"<li>{htmllib.escape(t)}</li>")
+                w = "" if t.startswith("Keine auffaelligen") else wo_zeile(rep, t)
+                o.append(f"<li>{htmllib.escape(t)}" + (f"<br><i>Wo ändern:</i> {htmllib.escape(w)}" if w else "") + "</li>")
         o.append("</ul>")
         tbl = [t for k, t in items if k == "TEXT"]
         if tbl:

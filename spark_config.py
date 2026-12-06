@@ -474,7 +474,7 @@ def kapazitaet(cfg, ctx, window_stats, md, rep, tips):
     z = ctx.ziel
     sec = rep.section(f"Eignung fuer {z} Spieler")
     sec.append(("TEXT", f"Ziel: {z} Spieler gleichzeitig (Einstellung 'Ziel-Spielerzahl'; Richtwert fuer einen Paper-Server: 25 bis 30)."))
-    proj, basis = _projektion(window_stats, z, ctx.players)
+    proj, basis = _projektion(window_stats, z, ctx.players) if window_stats is not None else (None, "Es liegt kein Profil vor - die Empfehlungen beruhen nur auf den Einstellungen. Fuer eine Leistungs-Hochrechnung ein Profil aufnehmen")
     if proj is None:
         sec.append(("TEXT", f"MSPT-Hochrechnung nicht moeglich: {basis}"))
     else:
@@ -684,9 +684,10 @@ def full_dump(cfg):
 # ---------------------------------------------------------------------------
 # Haupteinstieg
 # ---------------------------------------------------------------------------
-def analyse_config(md, rep, tips, healthy, window_stats=None):
-    """Fuellt den Bericht; gibt (volltext, ctx) zurueck."""
-    cfg = Cfg(md.get("server_configurations"))
+def analyse_config(md, rep, tips, healthy, window_stats=None, cfg=None):
+    """Fuellt den Bericht; gibt (volltext, ctx) zurueck. cfg: bereits gelesene Konfiguration (sonst aus dem Profil)."""
+    if cfg is None:
+        cfg = Cfg(md.get("server_configurations"))
     if cfg.empty():
         return "", None
     ctx = Ctx(cfg, md, window_stats)
