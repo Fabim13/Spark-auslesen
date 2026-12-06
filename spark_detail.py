@@ -352,7 +352,7 @@ def analyse_world_rules(md, rep, tips):
         sec.append(("OK", f"Alle {len(rules)} Spielregeln entsprechen dem Standard."))
     nb = [p for p in packs if not p.get("builtin")]
     if packs:
-        sec.append(("TEXT", f"Datapacks/Features: " + ", ".join(f"{p['name']} ({p.get('source', '?')})" for p in packs)))
+        sec.append(("TEXT", "Datapacks/Features: " + ", ".join(f"{p['name']} ({p.get('source', '?')})" for p in packs)))
     for p in packs:
         if p["name"] in FEATURE_PACKS:
             sec.append(("WARNUNG" if p["name"] == "redstone_experiments" else "TEXT", f"Feature-Pack '{p['name']}': {FEATURE_PACKS[p['name']]}"))

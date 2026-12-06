@@ -1,5 +1,5 @@
 """Tests: erzeugt synthetische Spark-Profile (Protobuf) und prueft alle Auswertungen."""
-import gzip, io, json, os, struct, subprocess, sys, tempfile, zipfile
+import gzip, io, json, os, struct, subprocess, sys, tempfile
 import spark_auslesen as sa
 import spark_detail
 import spark_config as sc
@@ -510,7 +510,7 @@ _gz.open(os.path.join(tmp, "2026-05-05-1.log.gz"), "wb").write(LOG.encode())
 assert sl.analyse_file(os.path.join(tmp, "2026-05-05-1.log.gz"))["lag"]
 
 # ---------- 8g. RCON (lokaler Fake-Server) ----------
-import socket, struct, threading, spark_rcon as rcm
+import socket, threading, spark_rcon as rcm
 RCON_LOG = []
 
 def rcon_server(srv, pw):

@@ -614,7 +614,6 @@ def check_consistency(cfg, ctx):
     # Proxy / Online-Modus
     onl = cfg.get("server.properties", "online-mode")
     vel = cfg.get("paper-global", "proxies.velocity.enabled") is True
-    bun = cfg.get("paper-global", "proxies.bungee-cord.online-mode")  # nur Hinweis, falls vorhanden
     if onl is False and not vel and cfg.get("paper-global", "proxies.bungee-cord.online-mode") is not False:
         out.append(("WARNUNG", "online-mode=false ohne aktivierten Velocity-/BungeeCord-Proxy: Spieler koennen sich mit fremden Namen "
                                "anmelden (Konten-Spoofing). Nur hinter einem Proxy oder mit Auth-Plugin betreiben."))
