@@ -1324,9 +1324,13 @@ import spark_soak as _ss
 _clk = [1000.0]; _cl = _th.Lock()
 def _jetzt():
     return _clk[0]
+_hauptth = _th.current_thread()
 def _schlaf(sek):
-    with _cl: _clk[0] += sek / 2
-    _tm.sleep(0.0005)
+    if _th.current_thread() is _hauptth:          # nur der Haupt-Thread laesst die Fake-Uhr laufen (sonst ist das Ergebnis vom Scheduler abhaengig)
+        with _cl: _clk[0] += sek / 2
+        _tm.sleep(0.02)
+    else:
+        _tm.sleep(0.005)
 class _FApi:
     def __init__(self): self.n = 0
     def live_start(self, o): return {"ok": True}
