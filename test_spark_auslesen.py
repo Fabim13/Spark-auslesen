@@ -1309,6 +1309,14 @@ class _Zwei(_FakeRc):                 # zwei Antworten im Fenster (gleichzeitige
     def command(self, c): return "Profiler is now running! (async)\nProfiler is already running!" if "start" in c else ""
 _ok, _a2, _h2 = _rc.start_geprueft(_Zwei(False), 0, 3, sleep=lambda x: None)
 assert _ok is None and "Gleichzeitig" in _h2
+_dat = """[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡] TPS from last 5s, 10s, 1m, 5m, 15m:
+[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡]  20.0, 20.0, 20.0, *20.0, *20.0
+[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡] Tick durations (min/med/95%ile/max ms) from last 10s, 1m:
+[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡]  0.0/0.1/0.1/2.2;  0.0/0.1/0.2/2.3
+[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡] CPU usage from last 10s, 1m, 15m:
+[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡]  1%, 1%, 2%  (system)
+[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡]  1%, 0%, 2%  (process)"""
+assert _lv.spark_parse(_dat).get("tps1m") == 20.0 and _lv.spark_parse(_dat)["mspt_med"] == 0.1        # Dateiformat des Logs (latest.log)
 print("8t Profil-Sperre OK")
 
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest

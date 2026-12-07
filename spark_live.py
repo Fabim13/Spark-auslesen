@@ -6,7 +6,7 @@ import threading
 import time
 from collections import deque
 
-PREFIX = re.compile(r"^\[\d\d:\d\d:\d\d [A-Z]+\]:\s*(?:\[[^\]]{1,3}\]\s*)?")
+PREFIX = re.compile(r"^\[\d\d:\d\d:\d\d(?: [A-Z]+\]| \[[^\]]*/[A-Z]+\]|\] \[[^\]]*/[A-Z]+\]):\s*(?:\[[^\]]{1,3}\]\s*)?")
 MAX_PUNKTE = 720          # bei 10 s Abstand = 2 Stunden
 MAX_EREIGNISSE = 80
 

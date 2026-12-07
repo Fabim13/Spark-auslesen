@@ -84,10 +84,10 @@ class RealServer:
         self.lock = threading.Lock()
         self.befehle = []
 
-    @property
-    def log(self):
+    def log_von(self, datei):
+        """datei=True: logs/latest.log (Dateiformat), False: Konsolenausgabe (server.log, wie die Crafty-Konsole)."""
         try:
-            with open(os.path.join(self.dir, "logs", "latest.log"), encoding="utf-8", errors="replace") as f:
+            with open(os.path.join(self.dir, "logs", "latest.log") if datei else os.path.join(self.dir, "server.log"), encoding="utf-8", errors="replace") as f:
                 return f.read().splitlines()[-1500:]
         except OSError:
             return []
@@ -141,7 +141,8 @@ def starte(server):
                                                            "players": "['a', 'b', 'c']", "started": "2026-01-01", "crashed": False}})
             if "/logs" in self.path:
                 with server.lock:
-                    return self._send({"status": "ok", "data": list(server.log)})
+                    z = server.log_von("file=true" in self.path) if hasattr(server, "log_von") else list(server.log)
+                    return self._send({"status": "ok", "data": z})
             self._send({"status": "error", "error": "NOT_FOUND"}, 404)
 
         def do_POST(self):
