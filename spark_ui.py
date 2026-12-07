@@ -231,6 +231,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
   <div class="kpis" id="lv-kpis"></div>
   <div class="card" id="lv-bc" style="display:none"></div>
   <div class="card" id="lv-dauer" style="display:none"><h2>Verlauf der Last (Dauerkurve)</h2><div class="sub" id="lv-dsub"></div><div id="lv-dcharts"></div><div id="lv-dauff"></div></div>
+  <div class="card" id="lv-agentc" style="display:none"><h2>Plugin „SparkAuslesenAgent“ <span class="tag" id="lv-agtag"></span></h2><div class="sub" id="lv-agsub"></div><div id="lv-ag"></div></div>
   <div class="card" id="lv-lastc" style="display:none"><h2>Was verbraucht die meiste Last? <span class="sub" style="font-weight:400">(Durchschnitt der letzten Stunde)</span></h2><div class="sub" id="lv-lstat"></div><div id="lv-last"></div></div>
   <div class="card" id="lv-charts" style="display:none"></div>
   <div class="card" id="lv-evc" style="display:none"><h2>Ereignisse</h2><div id="lv-ev"></div></div>
@@ -640,7 +641,8 @@ function liveLast(st){
   const L=st.last||{};const card=$('lv-lastc');
   if(!L.aktiv&&!L.ergebnis){card.style.display='none';return}card.style.display='block';
   const e=L.ergebnis;let s=L.phase||'';if(L.naechste){const r=Math.max(0,Math.round(L.naechste-st.jetzt));s='Nächste Messung in '+r+' s'}
-  if(e)s+=(s?' · ':'')+'Stand '+e.zeit+' (Durchschnitt über '+e.fenster+' Minuten, Server-Auslastung '+(e.auslastung!=null?e.auslastung.toFixed(0)+' %':'–')+')';
+  if(e&&e.quelle==='plugin')s+=(s?' · ':'')+'Live vom Plugin, Stand '+e.zeit+' (letzte Messung ca. 10 s, Server-Auslastung '+(e.auslastung!=null?e.auslastung.toFixed(0)+' %':'–')+')';
+  else if(e)s+=(s?' · ':'')+'Stand '+e.zeit+' (Durchschnitt über '+e.fenster+' Minuten, Server-Auslastung '+(e.auslastung!=null?e.auslastung.toFixed(0)+' %':'–')+')';
   if(L.hinweis)s+=(s?' · ':'')+L.hinweis;$('lv-lstat').textContent=s;
   const box=$('lv-last');box.innerHTML='';if(!e){box.appendChild(el('div','meta','Hole die ersten Daten …'));return}
   const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
@@ -652,6 +654,20 @@ function liveLast(st){
   rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,6),' %',8));box.appendChild(g2)}
 }
 
+function liveAgent(st){
+  const a=st.agent||{};const card=$('lv-agentc');if(!a.vorhanden){card.style.display='none';return}card.style.display='block';
+  const tag=$('lv-agtag');tag.className='tag'+(a.aktiv?' ok':'');tag.textContent=a.aktiv?'liefert Live-Daten':'nicht gefunden';
+  const box=$('lv-ag');box.innerHTML='';
+  if(!a.aktiv){$('lv-agsub').textContent='Optional: ein kleines, rein passives Plugin liefert genauere Live-Daten (Last pro Plugin sekundengenau, Tick-Verteilung, Welten, Entity-Hotspots) – ohne Chat-Meldungen. Ohne Plugin nutzt die App Spark.'+(a.hinweis?' · '+a.hinweis:'');
+    const d=el('div','fix');['1. SparkAuslesenAgent.jar herunterladen (Knopf unten).','2. Im Crafty-Panel: Server → Dateien → Ordner plugins → Hochladen.','3. Server neu starten – nach etwa einer Minute erscheinen hier die Daten.'].forEach(x=>{const r=el('div',null,x);r.style.margin='4px 0';d.appendChild(r)});
+    const b=el('button','b sm cp','Download-Link kopieren');b.onclick=()=>{copyText(a.url);toast('Link kopiert')};d.appendChild(b);box.appendChild(d);return}
+  $('lv-agsub').textContent='Das Plugin schreibt nur eine Datei (live.json); die App liest sie über Crafty. Es hat keine Befehle und schreibt nichts in den Chat.';
+  const h=a.hotspots;const w=a.welten||[];
+  if(w.length){const t=el('div','meta',w.map(x=>x.name+': '+x.chunks+' Chunks, '+x.entities+' Entities, '+x.tiles+' Tile-Entities, '+x.spieler+' Spieler').join(' · '));t.style.marginBottom='8px';box.appendChild(t)}
+  if(h){const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
+    g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}),'',16));
+    g.appendChild(liveBars('Chunks mit den meisten Entities (Welt X Z)',Object.entries(h.chunks||{}),'',22));box.appendChild(g)}
+}
 let dauerV=-1,dauerRows=[];
 async function liveBc(){
   try{const b=await pywebview.api.live_broadcast();const c=$('lv-bc');c.style.display='block';c.innerHTML='';
@@ -676,7 +692,7 @@ async function liveDauer(st){
   const L=st.last||{};const card=$('lv-dauer');
   if(!L.aktiv&&!(L.dauer_v>0)){card.style.display='none';return}card.style.display='block';
   if(L.dauer_v!==dauerV){dauerV=L.dauer_v;try{const d=await pywebview.api.live_dauer();dauerRows=d.fenster||[]}catch(e){}
-    const n=dauerRows.length;$('lv-dsub').textContent=n?n+' Minuten Verlauf von Spark (Hintergrund-Profiler, Schnappschuss alle paar Minuten); das Fenster reicht rückwirkend bis zu einer Stunde.':'Warte auf die ersten Daten …';
+    const n=dauerRows.length;$('lv-dsub').textContent=n?(st.agent&&st.agent.aktiv?n+' Messpunkte vom Plugin (Abstand ca. 10 s).':n+' Minuten Verlauf von Spark (Hintergrund-Profiler, Schnappschuss alle paar Minuten); das Fenster reicht rückwirkend bis zu einer Stunde.'):'Warte auf die ersten Daten …';
     dauerCharts(dauerRows)}
   const au=$('lv-dauff');au.innerHTML='';const rows=st.auffaellig||[];
   if(rows.length){au.appendChild(el('h3',null,'Auffälligste Minuten und ihre Ursachen'));au.lastChild.style.cssText='margin:12px 0 6px;font-size:13px';
@@ -691,7 +707,7 @@ async function liveRefresh(){
     const a=st.alarme||[];liveAlarmText=a.map(x=>x.text).join(' · ');
     const d=$('n-live-dot');d.style.display=liveOn?'inline-block':'none';d.className='dot '+(a.length?'bad':'ok');
     const b=$('alarm');if(liveAlarmText){b.textContent='Live: '+liveAlarmText;b.classList.add('on')}else if(b.dataset.live){b.classList.remove('on')}b.dataset.live=liveAlarmText?'1':'';
-    if(view==='live'){liveDraw(st);liveLast(st);liveDauer(st)}}catch(e){}
+    if(view==='live'){liveDraw(st);liveLast(st);liveAgent(st);liveDauer(st)}}catch(e){}
 }
 async function liveToggle(){
   if(liveOn){await pywebview.api.live_stop();liveOn=false;liveRefresh();return}

@@ -712,7 +712,7 @@ class Api:
                 bc = ("?", f"Prüfung fehlgeschlagen: {e}")
             if bc[0] != "aus" and not o.get("trotzdem"):
                 snap = None
-        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep, snapshot=snap)
+        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep, snapshot=snap, agent=spark_live.agent_quelle(c))
         self._live.last["broadcast"] = bc[0]
         if o.get("last") and not snap:
             self._live.last["hinweis"] = ("Dauer-Analyse nicht gestartet: Spark meldet sonst jeden Schnappschuss an alle Admins im Chat. "
@@ -735,7 +735,7 @@ class Api:
         for a in d["alarme"]:
             a["text"] = schoener(a["text"])
         d["last"] = dict(d["last"])
-        if d["last"].get("ergebnis") and d["last"]["ergebnis"].get("einstiege"):
+        if d["last"].get("ergebnis") and d["last"]["ergebnis"].get("einstiege") and d["last"]["ergebnis"].get("quelle") != "plugin":
             d["last"]["ergebnis"] = dict(d["last"]["ergebnis"], einstiege={k: [[round(p, 1), pl, schoener(me)] for p, pl, me in v] for k, v in d["last"]["ergebnis"]["einstiege"].items()})
         return d
 

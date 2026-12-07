@@ -61,7 +61,7 @@ jobs:
           done
           sleep 12
           echo "=== server.log (Ende) ==="; tail -n 40 server.log
-          echo "=== live.json ==="; cat plugins/SparkAuslesenAgent/live.json || true
+          echo "=== live.json ==="; head -c 3000 plugins/SparkAuslesenAgent/live.json || true; echo
           pkill -f paper.jar || true
           [ "$ok" = 1 ] || { echo "live.json fehlt"; exit 1; }
           python3 - <<'PY'

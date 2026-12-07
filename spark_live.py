@@ -57,12 +57,18 @@ def _spieler(s):
 
 
 class Live:
-    def __init__(self, stats=None, spark=None, senden=None, piepen=None, jetzt=time.time, snapshot=None):
+    def __init__(self, stats=None, spark=None, senden=None, piepen=None, jetzt=time.time, snapshot=None, agent=None):
         """stats() -> dict (Crafty-Status) | None; spark() -> Text der '/spark tps'-Antwort | None;
         snapshot() -> (SamplerData | None, Hinweis): Schnappschuss des Spark-Hintergrund-Profilers fuer die Last-Analyse."""
         import spark_dauer
         self.stats, self.spark, self.senden, self.piepen, self.jetzt = stats, spark, senden, piepen, jetzt
         self.snapshot = snapshot
+        self.agent = agent            # agent() -> dict aus live.json | None (Plugin SparkAuslesenAgent)
+        self._agent_t = None
+        self._agent_neu = 0
+        self._agent_hist = 0
+        self._agent_d = None
+        self.agent_info = {"aktiv": False, "hinweis": ""}
         self.dauer = spark_dauer.Dauer()
         self.last = {"aktiv": False, "phase": "", "hinweis": "", "ergebnis": None, "naechste": 0, "dauer_v": 0}
         self._last_gemeldet = {}
@@ -119,6 +125,55 @@ class Live:
             except Exception:
                 pass
 
+    def _regeln(self, d):
+        g = float(self.cfg.get("waechter_tps") or 17)
+        if "tps1m" in d:
+            self._regel("tps", d["tps1m"] < g or d.get("tps10s", 20) < g - 3, "KRITISCH" if d["tps1m"] < 12 else "WARNUNG",
+                        f"TPS nur {d.get('tps10s', d['tps1m']):.1f} (aktuell) / {d['tps1m']:.1f} (1 min), Grenze {g:g} – Lag-Profil aufnehmen!", 2)
+        self._regel("mspt", d.get("mspt_med", 0) > float(self.cfg.get("live_mspt") or 45), "WARNUNG",
+                    f"Tick-Dauer im Median {d.get('mspt_med', 0):.0f} ms (Grenze 50 ms) – kaum noch Reserve", 2)
+        if d.get("mspt_max", 0) > 250:
+            self._ereignis("WARNUNG", f"Lag-Spitze: ein Tick dauerte {d['mspt_max']:.0f} ms")
+        self._regel("cpu", (d.get("cpu_proc") or 0) >= 90, "WARNUNG", f"Prozessor-Last {d.get('cpu_proc') or 0:.0f} %", 3)
+
+    def _agent_lesen(self, now):
+        """Frische Daten des Plugins oder None (nicht installiert / haengt) -> dann gilt der Spark-Weg."""
+        import spark_agent
+        try:
+            d = self.agent()
+        except Exception as e:
+            d = None
+            self.agent_info["hinweis"] = f"Plugin: {e}"
+        if d and d.get("t") != self._agent_t:
+            self._agent_t = d.get("t")
+            self._agent_neu = now
+            if not self.agent_info["aktiv"]:
+                self._ereignis("INFO", "Plugin „SparkAuslesenAgent“ liefert Live-Daten")
+            if not self._agent_hist:           # erster Kontakt: Verlauf des Plugins uebernehmen
+                for h in d.get("verlauf") or []:
+                    q = spark_agent.punkt({"tps": [h.get("tps") or 0] * 3, "mspt": {"med": h.get("med"), "p95": h.get("p95"), "max": h.get("max")},
+                                           "jvm": {"cpu_proc": h.get("cpu", -1)}, "spieler": {"online": h.get("sp")}})
+                    q["t"] = (h.get("t") or 0) / 1000.0
+                    q["quelle"] = "plugin"
+                    self.punkte.append(q)
+            rows = spark_agent.fenster(d, self._agent_hist)
+            if rows:
+                self.dauer.aufnehmen(rows)
+                self._agent_hist = max(r["start"] for r in rows)
+            erg = spark_agent.last(d)
+            if erg:
+                self.last["ergebnis"] = erg
+                self._last_warnen(erg)
+            self._agent_d = d
+        frisch = bool(d) and now - self._agent_neu < max(45.0, 4 * float(self.cfg.get("live_intervall") or 10))
+        if not frisch and self._agent_neu and self.agent_info["aktiv"]:
+            self._ereignis("WARNUNG", "Plugin liefert keine neuen Daten mehr – Rückfall auf Spark-Abfragen")
+        self.agent_info["aktiv"] = frisch
+        if frisch:
+            self.agent_info["hinweis"] = ""
+            return self._agent_d
+        return None
+
     # ---- ein Messschritt
     def schritt(self):
         now = self.jetzt()
@@ -152,7 +207,14 @@ class Live:
         else:
             self._regel("offline", self._nicht_erreichbar >= 2 and self.stats is not None, "KRITISCH", "Server/Panel nicht erreichbar", 1, "Verbindung wieder da")
         laeuft = p.get("running") is not False
-        if self.spark and laeuft and now - self._spark_zeit >= float(self.cfg.get("live_spark_alle") or 30):
+        d = self._agent_lesen(now) if (self.agent and laeuft) else None
+        if d:
+            import spark_agent
+            pa = spark_agent.punkt(d)
+            p.update(pa)
+            p["quelle"] = "plugin"
+            self._regeln(pa)
+        elif self.spark and laeuft and now - self._spark_zeit >= float(self.cfg.get("live_spark_alle") or 30):
             self._spark_zeit = now
             try:
                 d = spark_parse(self.spark() or "")
@@ -161,14 +223,7 @@ class Live:
                 self.fehler = f"/spark tps fehlgeschlagen: {e}"
             if d:
                 p.update(d)
-                g = float(self.cfg.get("waechter_tps") or 17)
-                self._regel("tps", d["tps1m"] < g or d["tps10s"] < g - 3, "KRITISCH" if d["tps1m"] < 12 else "WARNUNG",
-                            f"TPS nur {d['tps10s']:.1f} (10 s) / {d['tps1m']:.1f} (1 min), Grenze {g:g} – Lag-Profil aufnehmen!", 2)
-                self._regel("mspt", d.get("mspt_med", 0) > float(self.cfg.get("live_mspt") or 45), "WARNUNG",
-                            f"Tick-Dauer im Median {d.get('mspt_med', 0):.0f} ms (Grenze 50 ms) – kaum noch Reserve", 2)
-                if d.get("mspt_max", 0) > 250:
-                    self._ereignis("WARNUNG", f"Lag-Spitze: ein Tick dauerte {d['mspt_max']:.0f} ms")
-                self._regel("cpu", (d.get("cpu_proc") or 0) >= 90, "WARNUNG", f"Prozessor-Last {d.get('cpu_proc'):.0f} %", 3)
+                self._regeln(d)
         self.punkte.append(p)
         self.letzte = {k: v for k, v in p.items()}
         return p
@@ -201,6 +256,10 @@ class Live:
         pause = max(30, min(1800, int(self.cfg.get("live_last_pause") or 300)))
         self.last["aktiv"] = True
         while not self._stop.is_set():
+            if self.agent_info["aktiv"]:
+                self.last["phase"] = "Plugin liefert live"
+                self._stop.wait(10)
+                continue
             self.last["phase"] = "Hole Daten …"
             self.last["naechste"] = 0
             try:
@@ -230,12 +289,16 @@ class Live:
                "bereiche": [(k, v) for k, v in sorted((m.get("kategorien") or {}).items(), key=lambda kv: -kv[1]) if v >= 1][:8],
                "einstiege": {k: v[:4] for k, v in (m.get("einstiege") or {}).items()}}
         self.last["ergebnis"] = erg
+        self._last_warnen(erg)
+        return erg
+
+    def _last_warnen(self, erg):
+        pl = erg["plugins"]
         for name, p in pl[:3]:
             if p >= 25 and (erg["auslastung"] or 0) >= 35 and name.lower() not in ("minecraft", "java", "paper", "spigot", "bukkit", "fabric", "forge") \
                     and self.jetzt() - self._last_gemeldet.get(name, 0) > 1800:
                 self._last_gemeldet[name] = self.jetzt()
                 self._ereignis("WARNUNG", f"Plugin „{name}“ verbraucht im Schnitt {p:.0f} % der aktiven Server-Zeit")
-        return erg
 
     def stop(self):
         self._stop.set()
@@ -253,7 +316,7 @@ class Live:
     def status(self, seit=None):
         pts = [p for p in self.punkte if seit is None or p["t"] > seit]
         return {"laeuft": self.laeuft, "fehler": self.fehler, "alarme": list(self.alarme.values()), "ereignisse": list(self.ereignisse)[:40],
-                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
+                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "agent": dict(self.agent_info, vorhanden=self.agent is not None, url=__import__("spark_agent").RELEASE_URL, hotspots=(self._agent_d or {}).get("hotspots") if self.agent_info["aktiv"] else None, welten=(self._agent_d or {}).get("welten") if self.agent_info["aktiv"] else None), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
 
 
 def quellen(cfg):
@@ -287,3 +350,13 @@ def quellen(cfg):
         return None, spark
     return None, None
 
+
+
+def agent_quelle(cfg):
+    """agent() fuer das Plugin SparkAuslesenAgent (nur ueber Crafty lesbar) oder None."""
+    import spark_agent
+    import spark_crafty
+    if not spark_crafty.use_crafty(cfg):
+        return None
+    cl = spark_crafty.from_settings(cfg)
+    return lambda: spark_agent.lesen(cl)

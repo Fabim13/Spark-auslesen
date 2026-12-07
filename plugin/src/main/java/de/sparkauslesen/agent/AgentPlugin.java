@@ -152,6 +152,7 @@ public final class AgentPlugin extends JavaPlugin {
             j.kv("hotspots_ms", hotspotsMs);
 
             Map<String, Double> plProz = new HashMap<>();
+            double aktivProz = 0;
             if (sampler != null) {
                 Sampler.Fenster f = sampler.abholen();
                 j.key("sampler").obj().kv("n", f.n).kv("aktiv", f.aktiv);
@@ -159,13 +160,14 @@ public final class AgentPlugin extends JavaPlugin {
                 j.numMap("einstiege", top(f.einstiege, 10));
                 j.numMap("heiss", top(f.heiss, 10));
                 j.endObj();
+                if (f.n > 0) aktivProz = f.aktiv * 100.0 / f.n;
                 if (f.n > 0) for (var e : top(f.plugins, 6).entrySet()) plProz.put(e.getKey(), Math.round(e.getValue() * 1000.0 / f.n) / 10.0);
             }
 
             // Verlaufspunkt (klein halten)
             Json h = new Json().obj().kv("t", jetzt).kv("tps", tps[0]).kv("med", med).kv("p95", p95).kv("max", max)
                     .kv("ram", heapMax > 0 ? heapBelegt * 100.0 / heapMax : 0).kv("cpu", cpuProz).kv("sp", spieler.size())
-                    .kv("gc_ms", dGcMs).numMap("pl", plProz).endObj();
+                    .kv("gc_ms", dGcMs).kv("ak", aktivProz).numMap("pl", plProz).endObj();
             verlauf.addLast(h.toString());
             while (verlauf.size() > verlaufMax) verlauf.removeFirst();
             j.key("verlauf").raw("[" + String.join(",", verlauf) + "]");

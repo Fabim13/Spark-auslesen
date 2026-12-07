@@ -1129,5 +1129,52 @@ finally:
 assert "-Dspark.disableResponseBroadcast=true" in _sd.anleitung()["flag"]
 print("8q Last-Analyse/Dauerkurve OK")
 
+# ---- 8r Plugin SparkAuslesenAgent (live.json)
+import json as _json
+import spark_agent as _ag
+_doc = {"v": 1, "t": 1000000, "tps": [19.5, 19.8, 20.0], "mspt": {"avg": 30.0, "med": 28.0, "p95": 41.0, "max": 60.0},
+        "jvm": {"heap_used": 4 * 1024 ** 3, "heap_max": 12 * 1024 ** 3, "cpu_proc": 35.0, "cpu_sys": 40.0, "gc_n": 1, "gc_ms": 12},
+        "spieler": {"online": 7, "max": 50, "ping_avg": 40, "ping_max": 90},
+        "welten": [{"name": "world", "chunks": 900, "entities": 1200, "tiles": 300, "spieler": 7}],
+        "hotspots": {"t": 1, "typen": {"zombie": 90}, "chunks": {"world 160 320": 70}},
+        "sampler": {"n": 100, "aktiv": 50, "plugins": {"BigPlugin": 30, "Small": 5}, "einstiege": {"BigPlugin: Ev.onMove": 25}, "heiss": {"Foo.bar": 20}},
+        "verlauf": [{"t": 990000, "tps": 19.9, "med": 25, "p95": 40, "max": 55, "ram": 30, "cpu": 20, "sp": 6, "gc_ms": 0, "ak": 40, "pl": {"BigPlugin": 20}},
+                    {"t": 1000000, "tps": 19.5, "med": 28, "p95": 41, "max": 60, "ram": 33, "cpu": 35, "sp": 7, "gc_ms": 12, "ak": 50, "pl": {"BigPlugin": 30}}]}
+assert _ag.parse("kaputt") is None and _ag.parse('{"v":2}') is None and _ag.parse(_json.dumps(_doc))["v"] == 1
+_pt = _ag.punkt(_doc)
+assert _pt["tps1m"] == 19.5 and _pt["mspt_med"] == 28.0 and _pt["spieler"] == 7 and abs(_pt["heap_pct"] - 33.333) < 0.1 and _pt["cpu_proc"] == 35.0
+assert abs(_pt["tps10s"] - 20.0) < 0.01            # 1000/30 -> auf 20 begrenzt
+_er = _ag.last(_doc)
+assert _er["auslastung"] == 50.0 and _er["plugins"][0][0] == "BigPlugin" and abs(_er["plugins"][0][1] - 60.0) < 0.01, _er
+assert _er["einstiege"]["Einstieg"][0][1:] == ["BigPlugin", "Ev.onMove"]
+_rows = _ag.fenster(_doc)
+assert len(_rows) == 2 and _rows[1]["plugins"][0] == ["BigPlugin", 60.0] and _ag.fenster(_doc, 990000)[0]["start"] == 1000000
+_dd = dict(_doc)
+_ags = {"d": _dd}
+_zt = [5000.0]
+_LA = _lv.Live(None, lambda: "SPARK-SOLLTE-NICHT-GEFRAGT-WERDEN", None, None, lambda: _zt[0], agent=lambda: _ags["d"])
+_LA.cfg = {"live_intervall": 10}
+_called = []
+_LA.spark = lambda: _called.append(1)
+_LA.schritt()
+_sa = _LA.status()
+assert _sa["agent"]["aktiv"] and not _called and _sa["letzte"]["quelle"] == "plugin" and len(_sa["punkte"]) == 3   # 2 aus dem Verlauf + 1 live
+assert _sa["last"]["ergebnis"]["quelle"] == "plugin" and _sa["last"]["dauer_v"] > 0 and _sa["agent"]["welten"][0]["name"] == "world"
+assert any("liefert Live-Daten" in e["text"] for e in _sa["ereignisse"])
+# haengende Daten (t aendert sich nicht) -> Rueckfall auf Spark
+_zt[0] += 200
+_LA.spark = lambda: (_called.append(1) or "")
+_LA.schritt()
+assert not _LA.status()["agent"]["aktiv"] and _called and any("Rückfall" in e["text"] for e in _LA.status()["ereignisse"])
+# Plugin nicht installiert
+_LB = _lv.Live(None, lambda: "", None, None, lambda: _zt[0], agent=lambda: None); _LB.cfg = {}
+_LB.schritt(); assert not _LB.status()["agent"]["aktiv"] and _LB.status()["agent"]["vorhanden"]
+# Alarm ueber Plugin-Daten
+_bad = dict(_doc, t=2000000, tps=[8.0, 12.0, 15.0], mspt={"avg": 90, "med": 80, "p95": 120, "max": 400})
+_ags["d"] = _bad; _zt[0] += 10
+_LA.schritt(); _zt[0] += 10; _ags["d"] = dict(_bad, t=2000001); _LA.schritt()
+assert any(a["stufe"] == "KRITISCH" for a in _LA.status()["alarme"]), _LA.status()["alarme"]
+print("8r Plugin-Anbindung OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

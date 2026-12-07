@@ -53,6 +53,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);
+    check(await pg.locator('#lv-ag').innerText().then(x => /Entities nach Typ/.test(x) && /zombie/.test(x) && /900 Chunks/.test(x)), `${tag}: Plugin-Daten (Hotspots, Welten)`);
     check(await pg.locator('#lv-dcharts svg').count() >= 3, `${tag}: Dauerkurve Diagramme`);
     check(await pg.locator('#lv-dauff .it').count() >= 1, `${tag}: Auffaelligste Minuten`);
     check(await pg.locator('#lv-bc').innerText().then(x => /Chat-Meldungen/.test(x) && /Startparameter kopieren/.test(x)), `${tag}: Anleitung Chat-Meldungen`);

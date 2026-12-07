@@ -17,10 +17,15 @@ final class Json {
     Json arr() { sep(); sb.append('['); first = true; return this; }
     Json endArr() { sb.append(']'); first = false; return this; }
 
-    Json key(String k) { sep(); str(k); sb.append(':'); first = true; return this; }
+    Json key(String k) { sep(); quote(k); sb.append(':'); first = true; return this; }
 
     Json str(String s) {
         sep();
+        quote(s);
+        return this;
+    }
+
+    private void quote(String s) {
         sb.append('"');
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -37,7 +42,6 @@ final class Json {
             }
         }
         sb.append('"');
-        return this;
     }
 
     Json num(double d) {
