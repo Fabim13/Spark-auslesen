@@ -204,4 +204,8 @@ Jede Person nutzt ihre eigene Programm-Kopie mit eigenen Einstellungen; der Serv
 - **Ohne Plugin** fragt jede Kopie Spark selbst ab (`/spark tps` erscheint pro Person in der Konsole).
 - **Discord:** Jede Kopie meldet Alarme selbst. Damit sie nicht mehrfach ankommen, unter Live „Discord-Meldungen von diesem PC senden“ nur auf einem PC angekreuzt lassen.
 - **Lag-Profile / Messreihe – Profil-Sperre:** Mit dem Plugin vergibt der Server eine Sperre (`/sparkagent lock`, wer zuerst kommt, gewinnt). Startet jemand ein Profil oder eine Messreihe, sehen die anderen „<PC-Name> hat gerade ein Profil gestartet (noch ca. X Min)“ und können nicht starten oder abholen; nach dem Abholen oder spätestens nach Ablauf der Zeit wird die Sperre frei. Ohne Plugin gibt es diese Sperre nicht – aber ein bereits laufender Profiler wird nie mehr automatisch beendet, ein zweiter Start wird mit Hinweis abgelehnt.
+- **Profil-Links:** Beim Abholen eines Profils zählt nur ein fertiges Profil – Live-Viewer-, Heap- und Health-Links (z. B. von der Live-Überwachung einer anderen Person) werden nicht mehr verwechselt.
+- **Lag-Wächter:** Mit Plugin liest er die TPS aus der `live.json` statt `/spark tps` in die Konsole zu schicken; sein Discord-Alarm folgt demselben Haken wie die Live-Überwachung.
+- **Crafty:** Läuft der Login ab (Benutzer/Passwort), meldet sich das Programm selbst neu an; bei Überlastung (mehrere PCs) wird kurz gewartet und wiederholt.
+- **Nicht geteilt (pro PC):** Verlauf, Maßnahmen, Messreihen-Ergebnisse, gespeicherte Konfigurationen und Einstellungen liegen lokal auf jedem PC.
 - Intern: Dateien werden atomar geschrieben und bei Lesen-Ändern-Schreiben gesperrt; die Live-Daten sind gegen gleichzeitiges Lesen und Schreiben gesichert.

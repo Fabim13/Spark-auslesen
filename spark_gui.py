@@ -379,7 +379,7 @@ class Api:
                 sok, stext = sp.erwerben(mins * 60 + 150 if auto else max(1800, mins * 60 + 150))
                 if not sok:
                     return classify("[WARNUNG] " + stext)
-                vorher = cl.snapshot() if auto else None
+                vorher = cl.snapshot("profil") if auto else None
                 ok, ans, hint = spark_rcon.start_geprueft(cl, cfg["ticks_over"], mins, timeout=auto)
                 if ok is False:
                     sp.freigeben()
@@ -494,7 +494,7 @@ class Api:
             if fr and not sp.gehalten:
                 return classify("[WARNUNG] Abholen nicht möglich: " + fr)
             if auto and lag and lag.get("vorher") is not None:
-                code = lag["cl"].wait_new_link(lag["vorher"], 90)           # Spark hat selbst beendet und hochgeladen
+                code = lag["cl"].wait_new_link(lag["vorher"], 90, art="profil")           # Spark hat selbst beendet und hochgeladen
                 ans = ""
                 if not code:
                     code, hint = spark_crafty.stop_and_fetch(lag["cl"], wait_s=60)

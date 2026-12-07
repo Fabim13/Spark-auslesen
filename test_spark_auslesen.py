@@ -1259,6 +1259,52 @@ _b2 = _sp.Sperre(_Cl(_srv), "bbbb", "PC-Ben", schlafen=lambda x: None, jetzt=lam
 _b2.cl.command = lambda c: None; _srv.lock = {"v": 1, "owner": "", "name": "", "bis": 0}
 assert _b2.erwerben(60, warte=2)[1].startswith("Hinweis")      # Plugin bestaetigt nicht (alte Version)
 _srv.da = False; assert _a.erwerben(60) == (True, "") and _a.fremd() == ""                  # ohne Plugin: keine Sperre, kein Fehler
+import spark_crafty as _sc
+_LL = ["[10:00:00 INFO]: [⚡] Profiler live viewer:", "[10:00:00 INFO]: [⚡] https://spark.lucko.me/LIVE111",
+       "[10:01:00 INFO]: [⚡] Profiler stopped & upload complete!", "[10:01:00 INFO]: [⚡] https://spark.lucko.me/PROF222",
+       "[10:02:00 INFO]: [⚡] Heap dump summary:", "[10:02:00 INFO]: [⚡] https://spark.lucko.me/HEAP333"]
+assert _sc.links_in(_LL, "profil") == ["PROF222"] and "HEAP333" not in _sc.links_in(_LL, "live") and len(_sc.links_in(_LL)) == 3
+# Wächter: mit Plugin keine Konsolen-Befehle
+import spark_extras as _xe, spark_agent as _xa
+_real = _xa.lesen; _xa.lesen = lambda cl: {"t": _tm.time() * 1000, "tps": [18.5, 19, 19]}
+_cmds = []
+class _CC:
+    def command(self, c): _cmds.append(c)
+_o1, _o2 = _sc.from_settings, _sc.use_crafty
+_sc.from_settings = lambda cfg: _CC(); _sc.use_crafty = lambda cfg: True
+try:
+    assert _xe.tps_abfragen({}) == 18.5 and not _cmds
+finally:
+    _sc.from_settings, _sc.use_crafty, _xa.lesen = _o1, _o2, _real
+_sent = []
+_W = _xe.Waechter()
+_cf = {"waechter": True, "waechter_min": 5, "waechter_tps": 17, "discord_url": "https://discord.com/api/webhooks/1/x", "live_discord": False}
+_W.schritt(_cf, 1000, lambda c: 10.0, lambda u, t: _sent.append(t)); _W._naechste = 0; _W.schritt(_cf, 2000, lambda c: 10.0, lambda u, t: _sent.append(t))
+assert _W.alarm and not _sent                                        # Alarm in der App, aber kein Discord von diesem PC
+# Crafty: abgelaufener Login und Ueberlastung (429) werden abgefangen
+class _Cx(_sc.CraftyClient):
+    def __init__(self, folge, **kw):
+        super().__init__("http://127.0.0.1:1", **kw); self.folge = list(folge); self.n = 0
+    def _request(self, method, path, body=None, ctype="application/json", auth=True):
+        if path.endswith("/auth/login"):
+            return {"data": {"token": "NEU"}}
+        self.n += 1
+        w = self.folge.pop(0)
+        if isinstance(w, int):
+            raise _sc._fehler("x", w)
+        return w
+_slp = _sc.time.sleep; _sc.time.sleep = lambda x: None
+try:
+    c = _Cx([401, {"ok": 1}], token="ALT", user="u", password="p"); assert c._auth_request("GET", "/x") == {"ok": 1} and c.token == "NEU"
+    c = _Cx([429, 503, {"ok": 2}], token="T"); assert c._auth_request("GET", "/x") == {"ok": 2} and c.n == 3
+    c = _Cx([401, 401], token="T")                                   # API-Schluessel: kein Relogin moeglich -> Fehler bleibt
+    try: c._auth_request("GET", "/x"); raise AssertionError("kein Fehler")
+    except _sc.CraftyError: pass
+    c = _Cx([429, 429, 429], token="T")
+    try: c._auth_request("GET", "/x"); raise AssertionError("kein Fehler")
+    except _sc.CraftyError: assert c.n == 3
+finally:
+    _sc.time.sleep = _slp
 print("8t Profil-Sperre OK")
 
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest

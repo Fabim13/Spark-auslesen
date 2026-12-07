@@ -174,6 +174,10 @@ def tps_abfragen(cfg):
     import spark_rcon
     if spark_crafty.use_crafty(cfg):
         cl = spark_crafty.from_settings(cfg)
+        import spark_agent
+        d = spark_agent.lesen(cl)           # Plugin vorhanden: Datei lesen statt Befehl in die Konsole zu schicken (mehrere PCs!)
+        if d and abs(time.time() - (d.get("t") or 0) / 1000.0) < 300 and d.get("tps"):
+            return float(d["tps"][0])
         cl.command("spark tps")
         for _ in range(5):
             time.sleep(2)
@@ -231,7 +235,7 @@ class Waechter:
             if self._niedrig >= 2:      # zweimal hintereinander -> Alarm
                 neu = not self.alarm
                 self.alarm = f"TPS nur {v:.1f} (Grenze {float(cfg.get('waechter_tps') or 17):.0f}) – Lag-Profil aufnehmen!"
-                if neu and cfg.get("discord_url"):
+                if neu and cfg.get("discord_url") and cfg.get("live_discord", True):
                     try:
                         senden(cfg["discord_url"], "⚠️ " + self.alarm)
                     except Exception as e:

@@ -19,6 +19,12 @@ MAX_LINES = 400_000
 LINK = re.compile(r"https://spark\.lucko\.me/([A-Za-z0-9]{6,})")
 
 
+def _fehler(text, status):
+    e = CraftyError(text)
+    e.status = status
+    return e
+
+
 class CraftyError(RuntimeError):
     pass
 
@@ -78,9 +84,9 @@ class CraftyClient:
         except ValueError:
             data = {}
         if r.status in (401, 403) or (isinstance(data, dict) and data.get("error") in ("NOT_AUTHORIZED", "NOT_LOGGED_IN")):
-            raise CraftyError("Crafty hat den Zugriff verweigert - API-Schluessel/Login und Rechte (Logs, Befehle) pruefen.")
+            raise _fehler("Crafty hat den Zugriff verweigert - API-Schluessel/Login und Rechte (Logs, Befehle) pruefen.", r.status)
         if r.status >= 400 or (isinstance(data, dict) and data.get("status") == "error"):
-            raise CraftyError(f"Crafty-Fehler {r.status}: {(data.get('error') or data.get('error_data') or raw[:120]) if isinstance(data, dict) else raw[:120]}")
+            raise _fehler(f"Crafty-Fehler {r.status}: {(data.get('error') or data.get('error_data') or raw[:120]) if isinstance(data, dict) else raw[:120]}", r.status)
         return data
 
     def login(self):
@@ -92,9 +98,24 @@ class CraftyClient:
             raise CraftyError("Crafty-Login fehlgeschlagen (kein Token erhalten; 2FA?). API-Schluessel verwenden.")
 
     def _auth_request(self, *a, **k):
+        """Mit Wiederholung: abgelaufener Login (nur bei Benutzer/Passwort) -> neu anmelden; Crafty ueberlastet (429/5xx, z. B. wenn mehrere
+        Programme gleichzeitig fragen) -> kurz warten und noch einmal."""
         if not self.token:
             self.login()
-        return self._request(*a, **k)
+        relogin, pausen = False, [2.0, 5.0]
+        while True:
+            try:
+                return self._request(*a, **k)
+            except CraftyError as e:
+                st = getattr(e, "status", 0)
+                if st in (401, 403) and self.user and self.password and not relogin:
+                    relogin = True
+                    self.token = ""
+                    self.login()
+                elif st in (429, 502, 503, 504) and pausen:
+                    time.sleep(pausen.pop(0))
+                else:
+                    raise
 
     # ---- API
     def servers(self):
@@ -152,20 +173,21 @@ class CraftyClient:
     def size(self):
         return self.read()[1]
 
-    def snapshot(self):
-        """Alle bisher bekannten Spark-Codes (stdout und Datei)."""
+    def snapshot(self, art=None):
+        """Alle bisher bekannten Spark-Codes (stdout und Datei). art: None = alle, 'profil' = nur fertige Profile (keine Live-Viewer-,
+        Heap- oder Health-Links - die koennen von anderen Personen/Programmen stammen), 'live' = alles ausser Heap/Health (fuer 'profiler open')."""
         codes = set()
         for fl in (True, False):
             try:
-                codes |= set(LINK.findall("\n".join(self.log_lines(fl))))
+                codes |= set(links_in(self.log_lines(fl), art))
             except CraftyError:
                 pass
         return codes
 
-    def wait_new_link(self, before, wait_s=60, poll=3.0):
+    def wait_new_link(self, before, wait_s=60, poll=3.0, art=None):
         end = time.time() + wait_s
         while True:
-            now = self.snapshot()
+            now = self.snapshot(art)
             new = now - before
             if new:
                 return [c for c in self._order(now) if c in new][-1]
@@ -177,6 +199,24 @@ class CraftyClient:
         text = "\n".join(self.log_lines(True)) + "\n".join(self.log_lines(False))
         pos = {c: text.rfind(c) for c in codes}
         return sorted(codes, key=lambda c: pos[c])
+
+
+_NICHT_PROFIL = re.compile(r"live viewer|heap|health", re.I)
+_HEAP_HEALTH = re.compile(r"heap|health", re.I)
+
+
+def links_in(zeilen, art=None):
+    """Spark-Codes aus Logzeilen; die Art des Links wird an der Zeile und der Zeile davor erkannt."""
+    out = []
+    for i, z in enumerate(zeilen):
+        for code in LINK.findall(z):
+            ctx = (zeilen[i - 1] if i else "") + " " + z
+            if art == "profil" and _NICHT_PROFIL.search(ctx):
+                continue
+            if art == "live" and _HEAP_HEALTH.search(ctx):
+                continue
+            out.append(code)
+    return out
 
 
 def from_settings(cfg):
@@ -193,9 +233,9 @@ def from_settings(cfg):
 
 def stop_and_fetch(cl, wait_s=90):
     """Profiler beenden, neuen Spark-Link aus dem Server-Log holen. Rueckgabe: (code|None, hinweis)."""
-    before = cl.snapshot()
+    before = cl.snapshot("profil")
     cl.command("spark profiler stop")
-    code = cl.wait_new_link(before, wait_s)
+    code = cl.wait_new_link(before, wait_s, art="profil")
     if code:
         return code, ""
     # Profiler lief evtl. schon per --timeout ab: dann steht der Link bereits im Log

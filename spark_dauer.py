@@ -127,12 +127,12 @@ def snapshot_quelle(cfg):
     def snapshot():
         if crafty:
             cl = spark_crafty.from_settings(cfg)
-            vorher = cl.snapshot()
+            vorher = cl.snapshot("live")
             ans = spark_rcon._antwort(cl, "spark profiler open", wait_s=10.0)
             if re.search(r"isn't running|not running", ans, re.I):
                 return None, ("Der Hintergrund-Profiler von Spark läuft nicht. Er startet automatisch mit dem Server – "
                               "prüfe, dass „backgroundProfiler“ nicht abgeschaltet ist (-Dspark.backgroundProfiler=true), und starte den Server neu.")
-            code = cl.wait_new_link(vorher, 40)
+            code = cl.wait_new_link(vorher, 40, art="live")
         else:
             with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
                 ans = rc.command("spark profiler open") or ""
