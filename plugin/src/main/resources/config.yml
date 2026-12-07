@@ -15,5 +15,6 @@ sampler:
 
 hotspots:
   # Zaehlt in grossen Abstaenden Entities nach Typ und Chunk (findet Mob-Farmen & Item-Haufen).
+  # Die Arbeit ist auf viele Ticks verteilt (hoechstens ca. 1 ms pro Tick), es gibt keinen Lag-Spike.
   aktiv: true
   intervall_sek: 60

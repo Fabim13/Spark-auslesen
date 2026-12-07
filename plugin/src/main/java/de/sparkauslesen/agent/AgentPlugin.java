@@ -81,6 +81,7 @@ public final class AgentPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (task != null) task.cancel();
+        if (scanTask != null) scanTask.cancel();
         if (sampler != null) sampler.stop();
         if (samplerThread != null) samplerThread.interrupt();
         if (schreiber != null) schreiber.shutdown();
@@ -142,11 +143,8 @@ public final class AgentPlugin extends JavaPlugin {
             }
             j.endArr();
 
-            if (hotspotsAktiv && jetzt - letzteHotspots >= hotspotsInterval * 1000L) {
-                letzteHotspots = jetzt;
-                long t0 = System.nanoTime();
-                hotspotsJson = hotspots(jetzt);
-                hotspotsMs = (System.nanoTime() - t0) / 1_000_000;
+            if (hotspotsAktiv && scanTask == null && jetzt - letzteHotspots >= hotspotsInterval * 1000L) {
+                scanStarten(jetzt);
             }
             j.key("hotspots").raw(hotspotsJson);
             j.kv("hotspots_ms", hotspotsMs);
@@ -186,21 +184,52 @@ public final class AgentPlugin extends JavaPlugin {
         return out;
     }
 
-    /** Entities nach Typ und Chunk zaehlen (selten ausgefuehrt). */
-    private String hotspots(long jetzt) {
-        Map<String, Integer> typen = new HashMap<>();
-        Map<String, Integer> chunks = new HashMap<>();
-        for (World w : Bukkit.getWorlds()) {
-            for (Entity e : w.getEntities()) {
-                typen.merge(e.getType().name().toLowerCase(), 1, Integer::sum);
-                Chunk c = e.getChunk();
-                chunks.merge(w.getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16), 1, Integer::sum);
+    // ---- Entity-Hotspots: auf viele Ticks verteilt, hoechstens ~1 ms pro Tick (kein Lag-Spike)
+    private static final long BUDGET_NS = 1_000_000L;
+    private BukkitTask scanTask;
+    private final ArrayDeque<Chunk> scanChunks = new ArrayDeque<>();
+    private final Map<String, Integer> scanTypen = new HashMap<>();
+    private final Map<String, Integer> scanOrte = new HashMap<>();
+    private long scanStart, scanNs;
+
+    private void scanStarten(long jetzt) {
+        letzteHotspots = jetzt;
+        scanStart = jetzt;
+        scanNs = 0;
+        scanTypen.clear();
+        scanOrte.clear();
+        scanChunks.clear();
+        for (World w : Bukkit.getWorlds()) scanChunks.addAll(Arrays.asList(w.getLoadedChunks()));
+        scanTask = Bukkit.getScheduler().runTaskTimer(this, this::scanSchritt, 1L, 1L);
+    }
+
+    private void scanSchritt() {
+        long t0 = System.nanoTime();
+        try {
+            while (!scanChunks.isEmpty() && System.nanoTime() - t0 < BUDGET_NS) {
+                Chunk c = scanChunks.poll();
+                if (!c.isLoaded()) continue;
+                Entity[] es = c.getEntities();
+                if (es.length == 0) continue;
+                for (Entity e : es) scanTypen.merge(e.getType().name().toLowerCase(), 1, Integer::sum);
+                scanOrte.merge(c.getWorld().getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16), es.length, Integer::sum);
             }
+            scanNs += System.nanoTime() - t0;
+            if (scanChunks.isEmpty()) {
+                Json j = new Json().obj().kv("t", scanStart);
+                j.numMap("typen", top(scanTypen, 10));
+                j.numMap("chunks", top(scanOrte, 8));
+                hotspotsJson = j.endObj().toString();
+                hotspotsMs = scanNs / 1_000_000;
+                scanTask.cancel();
+                scanTask = null;
+            }
+        } catch (Throwable t) {
+            scanChunks.clear();
+            if (scanTask != null) scanTask.cancel();
+            scanTask = null;
+            getLogger().warning("Hotspot-Zaehlung fehlgeschlagen: " + t);
         }
-        Json j = new Json().obj().kv("t", jetzt);
-        j.numMap("typen", top(typen, 10));
-        j.numMap("chunks", top(chunks, 8));
-        return j.endObj().toString();
     }
 
     // ---- laeuft im Schreib-Thread

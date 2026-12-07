@@ -57,7 +57,7 @@ jobs:
           ok=0
           for i in $(seq 1 90); do
             sleep 4
-            if [ -f plugins/SparkAuslesenAgent/live.json ] && grep -q '"sampler"' plugins/SparkAuslesenAgent/live.json; then ok=1; break; fi
+            if [ -f plugins/SparkAuslesenAgent/live.json ] && grep -q '"sampler"' plugins/SparkAuslesenAgent/live.json && grep -q '"hotspots":{' plugins/SparkAuslesenAgent/live.json; then ok=1; break; fi
           done
           sleep 12
           echo "=== server.log (Ende) ==="; tail -n 40 server.log
@@ -71,6 +71,7 @@ jobs:
           assert d["sampler"]["n"] > 0, "Sampler hat keine Stichproben"
           assert d["welten"] and d["jvm"]["heap_max"] > 0
           assert len(d["verlauf"]) >= 1
+          assert isinstance(d["hotspots"], dict) and "typen" in d["hotspots"], "Hotspot-Zaehlung fehlt"
           print("OK:", d["server"], "TPS", d["tps"], "Stichproben", d["sampler"]["n"], "Verlauf", len(d["verlauf"]))
           PY
       - uses: actions/upload-artifact@v4
