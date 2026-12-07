@@ -4,7 +4,6 @@ Dann wird live.json auf Vollstaendigkeit und Plausibilitaet geprueft (BurnTest m
 Aufruf: leistung.py <paper.jar> <agent.jar> <burn.jar> <arbeitsordner>"""
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +45,8 @@ def lauf(name, paper, plugins, port, root, messdauer=70):
     t0 = time.time()
     while "Done (" not in log() and time.time() - t0 < 240:
         time.sleep(2)
+    senden("execute in minecraft:overworld run forceload add 0 0 64 64")      # ohne Spieler sind sonst keine Chunks geladen
+    time.sleep(8)
     for x in range(0, 66, 6):                       # 11 x 11 Positionen x 2 = 242 Entities in den Spawn-Chunks
         for z in range(0, 66, 6):
             for _ in range(2):

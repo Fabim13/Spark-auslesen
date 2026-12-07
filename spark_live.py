@@ -334,7 +334,7 @@ class Live:
     def _status(self, seit):
         pts = [p for p in self.punkte if seit is None or p["t"] > seit]
         return {"laeuft": self.laeuft, "fehler": self.fehler, "alarme": list(self.alarme.values()), "ereignisse": list(self.ereignisse)[:40],
-                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "agent": dict(self.agent_info, vorhanden=self.agent is not None, url=__import__("spark_agent").RELEASE_URL, hotspots=(self._agent_d or {}).get("hotspots") if self.agent_info["aktiv"] else None, welten=(self._agent_d or {}).get("welten") if self.agent_info["aktiv"] else None), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
+                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "agent": dict(self.agent_info, vorhanden=self.agent is not None, url=__import__("spark_agent").RELEASE_URL, selbst=((self._agent_d or {}).get("selbst"), ((self._agent_d or {}).get("sampler") or {}).get("pause_us_avg")) if self.agent_info["aktiv"] else None, hotspots=(self._agent_d or {}).get("hotspots") if self.agent_info["aktiv"] else None, welten=(self._agent_d or {}).get("welten") if self.agent_info["aktiv"] else None), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
 
 
 def quellen(cfg):

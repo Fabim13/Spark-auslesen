@@ -664,6 +664,7 @@ function liveAgent(st){
     const b=el('button','b sm cp','Download-Link kopieren');b.onclick=()=>{copyText(a.url);toast('Link kopiert')};d.appendChild(b);box.appendChild(d);return}
   $('lv-agsub').textContent='Das Plugin schreibt nur eine Datei (live.json); die App liest sie über Crafty. Es hat keine Befehle und schreibt nichts in den Chat.';
   const h=a.hotspots;const w=a.welten||[];
+  if(a.selbst&&a.selbst[0]){const s=a.selbst[0];const t=el('div','meta','Eigener Aufwand des Plugins: Messung '+(+s.messen_ms).toFixed(1)+' ms alle 10 s auf dem Haupt-Thread (max '+(+s.messen_ms_max).toFixed(1)+' ms), Stichprobe hält ihn ca. '+Math.round(a.selbst[1]||0)+' µs auf.');t.style.marginBottom='8px';box.appendChild(t)}
   if(w.length){const t=el('div','meta',w.map(x=>x.name+': '+x.chunks+' Chunks, '+x.entities+' Entities, '+x.tiles+' Tile-Entities, '+x.spieler+' Spieler').join(' · '));t.style.marginBottom='8px';box.appendChild(t)}
   if(h){const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
     g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}),'',16));
