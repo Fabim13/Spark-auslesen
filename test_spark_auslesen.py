@@ -1305,6 +1305,10 @@ try:
     except _sc.CraftyError: assert c.n == 3
 finally:
     _sc.time.sleep = _slp
+class _Zwei(_FakeRc):                 # zwei Antworten im Fenster (gleichzeitiger Start zweier PCs)
+    def command(self, c): return "Profiler is now running! (async)\nProfiler is already running!" if "start" in c else ""
+_ok, _a2, _h2 = _rc.start_geprueft(_Zwei(False), 0, 3, sleep=lambda x: None)
+assert _ok is None and "Gleichzeitig" in _h2
 print("8t Profil-Sperre OK")
 
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest

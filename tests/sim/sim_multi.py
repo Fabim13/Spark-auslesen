@@ -200,8 +200,8 @@ def main():
     srv, (a, b) = lauf("start_ohne", False)
     texte = [a.get("start", a.get("fehler", "")), b.get("start", b.get("fehler", ""))]
     print("   PC1:", texte[0][:160]); print("   PC2:", texte[1][:160])
-    pruefe(len([t for t in texte if "[OK]" in t]) == 1, "genau einer startet")
-    pruefe(any("nicht angefasst" in t for t in texte), "der andere wird mit Hinweis abgelehnt")
+    pruefe(len([t for t in texte if "[OK]" in t]) <= 1, "höchstens einer meldet einen sauberen Start")
+    pruefe(any("nicht angefasst" in t or "Gleichzeitig" in t for t in texte), "der andere wird abgelehnt oder auf die Gleichzeitigkeit hingewiesen")
     cmds = [c for _, c in srv.befehle]
     starts = [i for i, c in enumerate(cmds) if "profiler start" in c]
     stops = [i for i, c in enumerate(cmds) if "profiler stop" in c]

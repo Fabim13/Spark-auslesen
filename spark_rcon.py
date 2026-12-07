@@ -138,6 +138,10 @@ def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep, timeout=Tru
     Rueckgabe: (gestartet True/False/None=unklar, Antwort, Hinweis)."""
     ans = _antwort(rc, _startbefehl(ticks_over, minutes, timeout), sleep=sleep)
     hinweis = ""
+    if not ersetzen and ALREADY_RX.search(ans) and STARTED_RX.search(ans):
+        # Zwei Antworten im selben Log-Fenster: jemand anderes hat gleichzeitig gestartet - wessen Start gilt, ist aus dem Text nicht erkennbar
+        return None, ans, ("Gleichzeitig hat anscheinend jemand anderes ebenfalls einen Profiler gestartet. Bitte in der Server-Konsole mit "
+                           "/spark profiler info prüfen, bevor du weitermachst (mit dem Plugin SparkAuslesenAgent wird so etwas durch die Profil-Sperre verhindert).")
     if ersetzen and ALREADY_RX.search(ans) and not STARTED_RX.search(ans):
         alt = _antwort(rc, "spark profiler stop", wait_s=25.0, sleep=sleep)
         link = find_link(alt)
