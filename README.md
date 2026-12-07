@@ -197,3 +197,11 @@ Ein kleines, **rein passives** Paper-Plugin (Quelltext in `plugin/`). Es hat kei
 - **Installation:** `SparkAuslesenAgent.jar` aus dem neuesten Release herunterladen, im Crafty-Panel unter Dateien → `plugins` hochladen, Server neu starten. In der App: Live → Plugin-Karte zeigt „liefert Live-Daten“.
 - **Einstellungen:** `plugins/SparkAuslesenAgent/config.yml` (Intervall, Sampler-Abstand, Hotspots an/aus).
 - **Qualität:** Die CI baut das Plugin mit Java 25 gegen die Paper-API und startet einen echten Paper-Server, der `live.json` erzeugen muss.
+
+## Mehrere Personen gleichzeitig
+Jede Person nutzt ihre eigene Programm-Kopie mit eigenen Einstellungen; der Server wird gemeinsam abgefragt.
+- **Mit dem Plugin** (empfohlen) lesen alle nur dieselbe `live.json` – kein zusätzlicher Befehl auf dem Server, nichts im Chat, egal wie viele Personen zusehen.
+- **Ohne Plugin** fragt jede Kopie Spark selbst ab (`/spark tps` erscheint pro Person in der Konsole).
+- **Discord:** Jede Kopie meldet Alarme selbst. Damit sie nicht mehrfach ankommen, unter Live „Discord-Meldungen von diesem PC senden“ nur auf einem PC angekreuzt lassen.
+- **Lag-Profile:** Starten zwei Personen gleichzeitig ein Profil, kann eine Kopie den Spark-Link der anderen erwischen. Profile deshalb kurz absprechen.
+- Intern: Dateien werden atomar geschrieben und bei Lesen-Ändern-Schreiben gesperrt; die Live-Daten sind gegen gleichzeitiges Lesen und Schreiben gesichert.

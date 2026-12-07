@@ -15,11 +15,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import spark_io
 
 API = "https://api.github.com/"
 UA = {"User-Agent": "spark-auslesen/3.0", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 DEFAULTS = {"ziel_spieler": 0, "hw_cpu": "", "hw_kerne": 0, "hw_takt": 0, "hw_ram": 0, "hw_speicher": "", "hw_betrieb": "", "hw_cpu_fest": False, "owners": ["Fabim13"], "token": "", "zuordnung": "", "interval_h": 6,
-            "zugang": "", "logpfad": "", "crafty_url": "", "crafty_token": "", "crafty_user": "", "crafty_pass": "", "crafty_server": "", "crafty_fp": "", "log_url": "", "log_user": "", "log_pass": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "modus": "einfach", "theme": "dunkel", "sprache": "de", "letzte_version": "", "server_aktiv": "Standard", "server_profile": {}, "wizard": False, "waechter": False, "live_intervall": 10, "live_spark_alle": 30, "live_autostart": False, "live_last": False, "live_last_pause": 300, "live_mspt": 45, "live_ram": 92, "waechter_min": 30, "waechter_tps": 17.0, "discord_url": "", "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
+            "zugang": "", "logpfad": "", "crafty_url": "", "crafty_token": "", "crafty_user": "", "crafty_pass": "", "crafty_server": "", "crafty_fp": "", "log_url": "", "log_user": "", "log_pass": "", "rcon_host": "127.0.0.1", "rcon_port": 25575, "rcon_pass": "", "ticks_over": 100, "profil_minuten": 30, "modus": "einfach", "theme": "dunkel", "sprache": "de", "letzte_version": "", "server_aktiv": "Standard", "server_profile": {}, "wizard": False, "waechter": False, "live_intervall": 10, "live_spark_alle": 30, "live_autostart": False, "live_discord": True, "live_last": False, "live_last_pause": 300, "live_mspt": 45, "live_ram": 92, "waechter_min": 30, "waechter_tps": 17.0, "discord_url": "", "autoren": ["fabi", "fabim13", "newblockorder", "flonbo", "nbo"]}
 MAX_JAVA = 60
 MAX_BYTES = 300_000
 
@@ -114,6 +115,11 @@ def load_settings():
 
 
 def save_settings(**kw):
+    with spark_io.sperre(os.path.join(data_dir(), "einstellungen.json")):      # Lesen-Aendern-Schreiben nie parallel
+        return _save_settings(**kw)
+
+
+def _save_settings(**kw):
     s = load_settings()
     for k, v in kw.items():
         if v is not None:
@@ -125,8 +131,7 @@ def save_settings(**kw):
     out["crafty_token"] = _protect(s.get("crafty_token", ""))
     out["crafty_pass"] = _protect(s.get("crafty_pass", ""))
     out["discord_url"] = _protect(s.get("discord_url", ""))
-    with open(os.path.join(data_dir(), "einstellungen.json"), "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+    spark_io.schreibe_json(os.path.join(data_dir(), "einstellungen.json"), out, indent=1)
     return s
 
 
@@ -205,16 +210,12 @@ def state_path():
 
 
 def load_state():
-    try:
-        with open(state_path(), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {"repos": {}, "changes": [], "unread": 0, "stand": None}
+    st = spark_io.lies_json(state_path())
+    return st if isinstance(st, dict) else {"repos": {}, "changes": [], "unread": 0, "stand": None}
 
 
 def save_state(st):
-    with open(state_path(), "w", encoding="utf-8") as f:
-        json.dump(st, f, ensure_ascii=False, indent=1)
+    spark_io.schreibe_json(state_path(), st, indent=1)
 
 
 # ---------------------------------------------------------------------------

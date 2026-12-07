@@ -1176,5 +1176,42 @@ _LA.schritt(); _zt[0] += 10; _ags["d"] = dict(_bad, t=2000001); _LA.schritt()
 assert any(a["stufe"] == "KRITISCH" for a in _LA.status()["alarme"]), _LA.status()["alarme"]
 print("8r Plugin-Anbindung OK")
 
+# ---- 8s Gleichzeitiger Zugriff (mehrere Threads/Fenster)
+import spark_io as _io
+import threading as _th
+_dd = tempfile.mkdtemp(); _pf = os.path.join(_dd, "z.json")
+_io.schreibe_json(_pf, {"n": 0})
+def _inc():
+    for _ in range(25):
+        with _io.sperre(_pf):
+            d = _io.lies_json(_pf, {"n": 0}); d["n"] += 1; _io.schreibe_json(_pf, d)
+_ts = [_th.Thread(target=_inc) for _ in range(4)]
+[t.start() for t in _ts]; [t.join() for t in _ts]
+assert _io.lies_json(_pf)["n"] == 100, _io.lies_json(_pf)          # nichts verloren, nie halbe Datei
+assert _io.lies_json(os.path.join(_dd, "fehlt.json"), "x") == "x"
+open(os.path.join(_dd, "k.json"), "w").write("{kaputt"); assert _io.lies_json(os.path.join(_dd, "k.json"), []) == []
+assert not [n for n in os.listdir(_dd) if n.endswith(".tmp") or n.endswith(".lock")]
+_open_l = open(_pf + ".lock", "w"); _open_l.close(); os.utime(_pf + ".lock", (1, 1))
+with _io.sperre(_pf, timeout=1): pass                                 # verwaiste Sperre wird uebernommen
+# Live: Oberflaeche liest, waehrend der Mess-Thread schreibt
+import time as _tm; _LC = _lv.Live(None, None, None, None, _tm.time); _LC.cfg = {}
+_stopp = [False]; _fehler = []
+def _schreiber():
+    i = 0
+    while not _stopp[0]:
+        i += 1
+        _LC._ereignis("INFO", f"e{i}"); _LC._regel("k%d" % (i % 7), i % 2 == 0, "WARNUNG", "x")
+        with _LC._lock: _LC.punkte.append({"t": i})
+        _LC.dauer.aufnehmen([{"w": i, "start": i}])
+_w = _th.Thread(target=_schreiber); _w.start()
+try:
+    for _ in range(400):
+        _LC.status(); _LC.dauer.kurve()
+except Exception as e:
+    _fehler.append(repr(e))
+_stopp[0] = True; _w.join()
+assert not _fehler, _fehler
+print("8s Gleichzeitiger Zugriff OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

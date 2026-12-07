@@ -78,6 +78,7 @@ class Live:
         self.fehler = ""
         self.laeuft = False
         self.cfg = {}
+        self._lock = threading.RLock()   # schuetzt Messpunkte/Ereignisse/Alarme/Dauer gegen gleichzeitiges Lesen (Oberflaeche) und Schreiben (Mess-Thread)
         self._n = {}
         self._spark_zeit = 0
         self._gestartet = None
@@ -90,10 +91,18 @@ class Live:
 
     # ---- Ereignisse / Alarme
     def _ereignis(self, stufe, text):
+        with self._lock:
+            self._ereignis_(stufe, text)
+
+    def _ereignis_(self, stufe, text):
         self.ereignisse.appendleft({"zeit": time.strftime("%H:%M:%S", time.localtime(self.jetzt())), "stufe": stufe, "text": text})
 
     def _regel(self, key, bad, stufe, text, n_noetig=1, ok_text=""):
         """Alarm bei n_noetig aufeinanderfolgenden Verstoessen; Entwarnung beim ersten guten Wert."""
+        with self._lock:
+            self._regel_(key, bad, stufe, text, n_noetig, ok_text)
+
+    def _regel_(self, key, bad, stufe, text, n_noetig, ok_text):
         if bad:
             self._n[key] = self._n.get(key, 0) + 1
             if self._n[key] >= n_noetig and key not in self.alarme:
@@ -113,7 +122,7 @@ class Live:
         if t - self._gemeldet.get(key, 0) < 600:
             return
         self._gemeldet[key] = t
-        url = self.cfg.get("discord_url")
+        url = self.cfg.get("discord_url") if self.cfg.get("live_discord", True) else ""
         if url and self.senden:
             try:
                 self.senden(url, ("🔴 " if stufe == "KRITISCH" else "⚠️ ") + text)
@@ -155,10 +164,12 @@ class Live:
                                            "jvm": {"cpu_proc": h.get("cpu", -1)}, "spieler": {"online": h.get("sp")}})
                     q["t"] = (h.get("t") or 0) / 1000.0
                     q["quelle"] = "plugin"
-                    self.punkte.append(q)
+                    with self._lock:
+                        self.punkte.append(q)
             rows = spark_agent.fenster(d, self._agent_hist)
             if rows:
-                self.dauer.aufnehmen(rows)
+                with self._lock:
+                    self.dauer.aufnehmen(rows)
                 self._agent_hist = max(r["start"] for r in rows)
             erg = spark_agent.last(d)
             if erg:
@@ -224,7 +235,8 @@ class Live:
             if d:
                 p.update(d)
                 self._regeln(d)
-        self.punkte.append(p)
+        with self._lock:
+            self.punkte.append(p)
         self.letzte = {k: v for k, v in p.items()}
         return p
 
@@ -280,7 +292,8 @@ class Live:
         if not sd:
             return None
         rows = spark_dauer.fenster(sd)
-        self.dauer.aufnehmen(rows)
+        with self._lock:
+            self.dauer.aufnehmen(rows)
         m = spark_dauer.uebersicht(sd)
         pl = sorted((m.get("sources") or {}).items(), key=lambda kv: -kv[1])[:10]
         erg = {"zeit": time.strftime("%H:%M:%S", time.localtime(self.jetzt())), "t": self.jetzt(), "fenster": len(rows),
@@ -306,7 +319,8 @@ class Live:
         self._ereignis("INFO", "Live-Überwachung beendet")
 
     def zusammenfassung(self):
-        pts = list(self.punkte)
+        with self._lock:
+            pts = list(self.punkte)
         tps = [p["tps1m"] for p in pts if "tps1m" in p]
         ms = [p["mspt_med"] for p in pts if "mspt_med" in p]
         sp = [p["spieler"] for p in pts if p.get("spieler") is not None]
@@ -314,6 +328,10 @@ class Live:
                 "max_spieler": max(sp) if sp else None, "messungen": len(pts)}
 
     def status(self, seit=None):
+        with self._lock:
+            return self._status(seit)
+
+    def _status(self, seit):
         pts = [p for p in self.punkte if seit is None or p["t"] > seit]
         return {"laeuft": self.laeuft, "fehler": self.fehler, "alarme": list(self.alarme.values()), "ereignisse": list(self.ereignisse)[:40],
                 "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "agent": dict(self.agent_info, vorhanden=self.agent is not None, url=__import__("spark_agent").RELEASE_URL, hotspots=(self._agent_d or {}).get("hotspots") if self.agent_info["aktiv"] else None, welten=(self._agent_d or {}).get("welten") if self.agent_info["aktiv"] else None), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}

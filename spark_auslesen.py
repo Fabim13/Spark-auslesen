@@ -28,6 +28,7 @@ from collections import Counter, defaultdict
 
 import spark_config
 import spark_detail
+import spark_io
 
 USERCONTENT = "https://spark-usercontent.lucko.me/"
 UA = {"User-Agent": "spark-auslesen/2.0"}
@@ -367,14 +368,16 @@ def history_path():
 
 
 def history_load():
-    try:
-        with open(history_path(), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
+    h = spark_io.lies_json(history_path(), [])
+    return h if isinstance(h, list) else []
 
 
 def history_add(quelle, res):
+    with spark_io.sperre(history_path()):
+        _history_add(quelle, res)
+
+
+def _history_add(quelle, res):
     m = res.get("metrics", {})
     h = history_load()
     h.append({"zeit": time.strftime("%Y-%m-%d %H:%M"), "quelle": quelle, "typ": res.get("typ"),
@@ -384,8 +387,7 @@ def history_add(quelle, res):
               "gc": m.get("gc_share"),
               "top3": [k for k, _ in sorted((m.get("sources") or {}).items(), key=lambda kv: -kv[1])[:3]],
               "hot": [k for k, _ in sorted((m.get("hot") or {}).items(), key=lambda kv: -kv[1])[:5]]})
-    with open(history_path(), "w", encoding="utf-8") as f:
-        json.dump(h[-200:], f, ensure_ascii=False, indent=1)
+    spark_io.schreibe_json(history_path(), h[-200:], indent=1)
 
 
 # ---------------------------------------------------------------------------
@@ -409,16 +411,14 @@ def config_store(quelle, res, keep=30):
         if prev and prev.get("files") == flat:
             prev["zeit"] = time.strftime("%Y-%m-%d %H:%M")
             prev["quelle"] = str(quelle)[:200]
-            with open(os.path.join(config_dir(), last[0]["id"] + ".json"), "w", encoding="utf-8") as f:
-                json.dump(prev, f, ensure_ascii=False)
+            spark_io.schreibe_json(os.path.join(config_dir(), last[0]["id"] + ".json"), prev)
             return last[0]["id"]
     m = res.get("metrics", {})
-    cid = time.strftime("%Y%m%d-%H%M%S")
+    cid = time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid() % 1000:03d}"
     data = {"id": cid, "zeit": time.strftime("%Y-%m-%d %H:%M"), "quelle": str(quelle)[:200],
             "plattform": res.get("info", {}).get("plattform", ""), "tps": m.get("tps"), "mspt": m.get("mspt_median"),
             "files": flat}
-    with open(os.path.join(config_dir(), cid + ".json"), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
+    spark_io.schreibe_json(os.path.join(config_dir(), cid + ".json"), data)
     for old in config_list()[keep:]:
         try:
             os.remove(os.path.join(config_dir(), old["id"] + ".json"))
@@ -446,7 +446,7 @@ def config_list():
 
 
 def config_get(cid):
-    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}", str(cid)):
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}(-[0-9]{3})?", str(cid)):
         return None
     try:
         with open(os.path.join(config_dir(), cid + ".json"), encoding="utf-8") as f:
@@ -1605,8 +1605,7 @@ def analyse(sd, opts=None):
                 import spark_github
                 cl = spark_crafty.from_settings(spark_github.load_settings())
                 cache = os.path.join(spark_github.server_dir(), "server_latest.log")
-                with open(cache, "w", encoding="utf-8") as fh:
-                    fh.write("\n".join(cl.log_lines()) + "\n")
+                spark_io.schreibe_text(cache, "\n".join(cl.log_lines()) + "\n")
                 lpath = cache
                 if cl.warning:
                     notes.append(("WARNUNG", cl.warning))

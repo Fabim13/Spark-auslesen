@@ -4,6 +4,7 @@ Spark zeichnet (ab Version 1.10, auf Paper eingebaut) rund um die Uhr auf und te
 Dadurch gibt es keine Start-/Stopp-Meldungen im Chat - Voraussetzung: 'disableResponseBroadcast' ist an (sonst sehen Admins die Link-Meldung)."""
 import json
 import re
+import threading
 from collections import defaultdict
 
 import spark_auslesen as sa
@@ -91,16 +92,19 @@ class Dauer:
     def __init__(self):
         self.fenster = {}
         self.version = 0
+        self._lock = threading.RLock()
 
     def aufnehmen(self, rows):
-        for r in rows:
-            self.fenster[r["w"]] = r
-        for w in sorted(self.fenster)[:-MAX_FENSTER]:
-            del self.fenster[w]
-        self.version += 1
+        with self._lock:
+            for r in rows:
+                self.fenster[r["w"]] = r
+            for w in sorted(self.fenster)[:-MAX_FENSTER]:
+                del self.fenster[w]
+            self.version += 1
 
     def kurve(self):
-        return [self.fenster[w] for w in sorted(self.fenster)]
+        with self._lock:
+            return [self.fenster[w] for w in sorted(self.fenster)]
 
     def auffaellig(self, n=5):
         """Schlechteste Minuten (nach Tick-Dauer, sonst Auslastung) mit ihren Hauptverursachern."""

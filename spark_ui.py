@@ -221,6 +221,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <label class="sub">Status alle</label><select id="lv_iv" style="max-width:90px"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
    <label class="sub">TPS alle</label><select id="lv_sp" style="max-width:90px"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option></select>
    <label class="chip" style="width:max-content"><input type="checkbox" id="lv_auto"> beim Programmstart automatisch starten</label>
+   <label class="chip" style="width:max-content" title="Arbeiten mehrere Personen mit dem Programm, sollte nur ein PC Discord-Meldungen senden – sonst kommt jede Meldung mehrfach."><input type="checkbox" id="lv_dc" checked> Discord-Meldungen von diesem PC senden</label>
    <span class="msg" id="lv-msg"></span>
   </div>
   <div class="row" style="margin-top:8px">
@@ -711,10 +712,10 @@ async function liveRefresh(){
 }
 async function liveToggle(){
   if(liveOn){await pywebview.api.live_stop();liveOn=false;liveRefresh();return}
-  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,last:$('lv_last').checked,last_pause:$('lv_lp').value,trotzdem:$('lv_trotz').checked});
+  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,discord:$('lv_dc').checked,last:$('lv_last').checked,last_pause:$('lv_lp').value,trotzdem:$('lv_trotz').checked});
   $('lv-msg').textContent=r.msg;if(r.ok){liveData=[];liveSeit=0;liveRefresh()}}
 async function liveInit(){
-  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_last').checked=!!s.live_last;$('lv_lp').value=String(s.live_last_pause||300)}catch(e){}
+  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_dc').checked=s.live_discord!==false;$('lv_last').checked=!!s.live_last;$('lv_lp').value=String(s.live_last_pause||300)}catch(e){}
   liveBc();
   liveRefresh()}
 /* ---- Programm-Update */

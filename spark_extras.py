@@ -6,6 +6,7 @@ import time
 import urllib.request
 
 import spark_github
+import spark_io
 
 # ---------------------------------------------------------------------------
 # Fertige Config-Zeilen zum Kopieren
@@ -66,29 +67,27 @@ def _mpath():
 
 
 def massnahmen_laden():
-    try:
-        with open(_mpath(), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    d = spark_io.lies_json(_mpath(), {})
+    return d if isinstance(d, dict) else {}
 
 
 def _speichern(d):
-    with open(_mpath(), "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
+    spark_io.schreibe_json(_mpath(), d, indent=1)
 
 
 def massnahme_markieren(fix, tps):
-    d = massnahmen_laden()
-    d[fix["key"]] = {"fid": fix["fid"], "pfad": fix["pfad"], "wert": fix.get("wert"), "jetzt": fix.get("jetzt"),
-                     "markiert": time.strftime("%Y-%m-%d %H:%M"), "tps_vorher": tps, "status": "offen"}
-    _speichern(d)
+    with spark_io.sperre(_mpath()):
+        d = massnahmen_laden()
+        d[fix["key"]] = {"fid": fix["fid"], "pfad": fix["pfad"], "wert": fix.get("wert"), "jetzt": fix.get("jetzt"),
+                         "markiert": time.strftime("%Y-%m-%d %H:%M"), "tps_vorher": tps, "status": "offen"}
+        _speichern(d)
 
 
 def massnahme_entfernen(key):
-    d = massnahmen_laden()
-    d.pop(key, None)
-    _speichern(d)
+    with spark_io.sperre(_mpath()):
+        d = massnahmen_laden()
+        d.pop(key, None)
+        _speichern(d)
 
 
 def massnahmen_pruefen(res):
@@ -113,7 +112,10 @@ def massnahmen_pruefen(res):
                      umgesetzt=m.get("umgesetzt") or time.strftime("%Y-%m-%d %H:%M"))
             ch = True
     if ch:
-        _speichern(d)
+        with spark_io.sperre(_mpath()):
+            neu = massnahmen_laden()
+            neu.update(d)          # frischen Stand lesen, damit Markierungen anderer Fenster nicht verloren gehen
+            _speichern(neu)
     return d
 
 

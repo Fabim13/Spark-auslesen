@@ -10,6 +10,7 @@ import sys
 import time
 
 import spark_github
+import spark_io
 
 REPO = "Fabim13/Spark-auslesen"
 MAX_BYTES = 200_000
@@ -66,8 +67,7 @@ def aktualisieren(token="", get=spark_github._get):
         return False, f"Wissensbasis nicht aktualisiert: {e}"
     alt = laden()
     if neu["stand"] > alt["stand"]:
-        with open(_cache(), "w", encoding="utf-8") as f:
-            json.dump(neu, f, ensure_ascii=False)
+        spark_io.schreibe_json(_cache(), neu)
         return True, f"Wissensbasis aktualisiert (Stand {neu['stand']})."
     return True, f"Wissensbasis ist aktuell (Stand {alt['stand']})."
 
