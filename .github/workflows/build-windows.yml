@@ -251,17 +251,15 @@ jobs:
           if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "Selbsttest vorher: Zeitueberschreitung" }
           if ($p.ExitCode -ne 0) { Get-Content report_vorher.json.log; throw "Selbsttest vorher fehlgeschlagen" }
           "Selbsttest vorher OK"
-      - name: Paper holen und Server mit Plugin + Last starten
+      - name: Langzeittest (Paper-Server und zwei Programm-Kopien gleichzeitig, $MIN Minuten)
         run: |
           python tests\soak\paper_holen.py paper.jar
           $jar = (Get-ChildItem agent\plugin\target\SparkAuslesenAgent-*.jar | Select-Object -First 1).FullName
-          Start-Process python -ArgumentList 'tests\soak\host.py','paper.jar',"`"$jar`"",'agent\plugin\burn\target\BurnTest.jar','host_dir','port.txt' -RedirectStandardOutput host.log -RedirectStandardError host.err -NoNewWindow
+          $hostp = Start-Process python -ArgumentList 'tests\soak\host.py','paper.jar',"`"$jar`"",'agent\plugin\burn\target\BurnTest.jar','host_dir','port.txt' -RedirectStandardOutput host.log -RedirectStandardError host.err -NoNewWindow -PassThru
           foreach ($i in 1..90) { if (Test-Path port.txt) { break }; Start-Sleep 4 }
           if (-not (Test-Path port.txt)) { Get-Content host.log, host.err; throw "Server-Host kam nicht hoch" }
-          "Port: " + (Get-Content port.txt)
-      - name: Langzeittest (zwei Programm-Kopien gleichzeitig, $MIN Minuten)
-        run: |
           $port = Get-Content port.txt
+          "Port: $port"
           $procs = @()
           foreach ($n in 1,2) {
             $home1 = "$PWD\pc$n"; New-Item -ItemType Directory -Force $home1 | Out-Null
@@ -284,6 +282,8 @@ jobs:
             if ($p.ExitCode -ne 0) { $fail = 1 }
             Get-Content "soak_pc$n.json.log" -Tail 25
           }
+          Get-Content host_dir\server.log -Tail 40
+          Select-String -Path host_dir\server.log -Pattern "ERROR|Exception|Can't keep up|overloaded" | Select-Object -Last 20 | ForEach-Object { $_.Line }
           if ($fail) { throw "Langzeittest hat Kriterien verfehlt" }
       - name: Server-Zustand und erneuter Selbsttest der installierten App
         if: always()
