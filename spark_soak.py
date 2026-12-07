@@ -20,14 +20,24 @@ def prozess_werte():
                         ("WorkingSetSize", ctypes.c_size_t), ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
                         ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
                         ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
-        k, p = ctypes.windll.kernel32, ctypes.windll.psapi
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        p = ctypes.WinDLL("psapi", use_last_error=True)
         k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.GetCurrentProcess.argtypes = []
+        k.GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k.GetProcessHandleCount.restype = wintypes.BOOL
+        p.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+        p.GetProcessMemoryInfo.restype = wintypes.BOOL
         h = k.GetCurrentProcess()
         pm = PMC()
         pm.cb = ctypes.sizeof(pm)
-        p.GetProcessMemoryInfo(h, ctypes.byref(pm), pm.cb)
         n = wintypes.DWORD()
-        k.GetProcessHandleCount(h, ctypes.byref(n))
+        try:
+            p.GetProcessMemoryInfo(h, ctypes.byref(pm), pm.cb)
+            k.GetProcessHandleCount(h, ctypes.byref(n))
+        except Exception as e:
+            sys.stderr.write("prozess_werte: %r\n" % (e,))
+            return 0.0, threading.active_count(), 0
         return pm.WorkingSetSize / 1048576.0, threading.active_count(), int(n.value)
     rss = 0.0
     try:
@@ -124,6 +134,8 @@ def lauf(api, minuten, bericht, profil_alle=25, plugin=True, lag=True, takt=30, 
                 fehler_log.append(proben[-1]["fehler"])
         except Exception as e:
             fehler_log.append("Probe: " + repr(e))
+            if len(fehler_log) <= 3:
+                ausgabe(f"[{name}] Probe-Fehler: {e!r}")
         if jetzt() - letzter_ausdruck >= 300:
             letzter_ausdruck = jetzt()
             q = proben[-1] if proben else {}
