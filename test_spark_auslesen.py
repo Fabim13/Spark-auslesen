@@ -1319,5 +1319,36 @@ _dat = """[18:38:10] [Paper Async Task Handler Thread - 0/INFO]: [⚡] TPS from 
 assert _lv.spark_parse(_dat).get("tps1m") == 20.0 and _lv.spark_parse(_dat)["mspt_med"] == 0.1        # Dateiformat des Logs (latest.log)
 print("8t Profil-Sperre OK")
 
+# ---- 8u Langzeittest-Logik (spark_soak) mit Fake-Api und Fake-Uhr
+import spark_soak as _ss
+_clk = [1000.0]; _cl = _th.Lock()
+def _jetzt():
+    return _clk[0]
+def _schlaf(sek):
+    with _cl: _clk[0] += sek / 2
+    _tm.sleep(0.0005)
+class _FApi:
+    def __init__(self): self.n = 0
+    def live_start(self, o): return {"ok": True}
+    def live_stop(self): return True
+    def live_status(self):
+        self.n += 1
+        t = _clk[0]
+        alarm = [{"text": "x"}] if 40 * 60 < t - 1000 < 70 * 60 else []
+        ev = [{"text": "TPS nur 10 - Lag"}, {"text": "Wieder normal: TPS"}]
+        return {"letzte": {"t": t}, "punkte": [{"tps1m": 20.0}], "fehler": "", "agent": {"aktiv": True}, "alarme": alarm, "ereignisse": ev, "last": {"dauer_v": 3}}
+    def rcon_start(self, m): return [("OK", "Profiler über Crafty gestartet")]
+    def rcon_stop(self, o=None, auto=False): return [("OK", "Auswertung " * 20)]
+    def leitfaden_config(self, z): return [("OK", "Leitfaden")]
+_out = []
+_rc2 = _ss.lauf(_FApi(), 60, os.path.join(tempfile.mkdtemp(), "b.json"), profil_alle=10, jetzt=_jetzt, schlafen=_schlaf, ausgabe=lambda *a: _out.append(" ".join(map(str, a))))
+assert _rc2 == 0, "\n".join(_out[-15:])
+class _FApi2(_FApi):
+    def live_status(self):
+        d = super().live_status(); d["agent"] = {"aktiv": False}; d["fehler"] = "kaputt"; return d
+_clk[0] = 1000.0
+assert _ss.lauf(_FApi2(), 60, os.path.join(tempfile.mkdtemp(), "b.json"), profil_alle=10, jetzt=_jetzt, schlafen=_schlaf, ausgabe=lambda *a: None) == 1
+print("8u Langzeittest-Logik OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

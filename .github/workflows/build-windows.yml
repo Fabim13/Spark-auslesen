@@ -3,6 +3,11 @@ on:
   push:
     branches: [main, "claude/**"]
   workflow_dispatch:
+    inputs:
+      langzeit_minuten:
+        description: "Langzeittest auf Windows (Minuten, z. B. 180). Leer = kein Langzeittest"
+        required: false
+        default: ""
   release:
     types: [published]
 concurrency:
@@ -98,6 +103,7 @@ jobs:
           name: SparkAuslesenAgent-Plugin
           path: |
             plugin/target/SparkAuslesenAgent-*.jar
+            plugin/burn/target/BurnTest.jar
             srv/server.log
             sim_real.log
             leistung.log
@@ -132,7 +138,7 @@ jobs:
           "Plugin-Jar: $($j.Name)"
       - run: |
           python -m pip install pyinstaller pywebview paramiko
-          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --add-data "wissen.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_io --hidden-import spark_sperre --hidden-import spark_agent --hidden-import spark_live --hidden-import spark_dauer --hidden-import spark_update --hidden-import spark_ui --hidden-import spark_text --hidden-import spark_extras --hidden-import spark_wissen --hidden-import spark_bericht --hidden-import version spark_gui.py
+          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --add-data "wissen.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_soak --hidden-import spark_io --hidden-import spark_sperre --hidden-import spark_agent --hidden-import spark_live --hidden-import spark_dauer --hidden-import spark_update --hidden-import spark_ui --hidden-import spark_text --hidden-import spark_extras --hidden-import spark_wissen --hidden-import spark_bericht --hidden-import version spark_gui.py
       - run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$env:VERSION" installer\spark_auslesen.iss
@@ -217,3 +223,95 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw "Release konnte nicht erstellt/aktualisiert werden" }
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  langzeit:
+    # Nur bei manuellem Start mit Minutenangabe: komplette Windows-Installation, zwei Programm-Kopien (wie zwei PCs) gegen einen echten Paper-Server
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.langzeit_minuten != ''
+    needs: [build, plugin]
+    runs-on: windows-latest
+    timeout-minutes: 330
+    env:
+      MIN: ${{ github.event.inputs.langzeit_minuten }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/download-artifact@v4
+        with: { name: SparkAuslesen-Setup, path: setup }
+      - uses: actions/download-artifact@v4
+        with: { name: SparkAuslesenAgent-Plugin, path: agent }
+      - name: Installieren (silent) und Selbsttest der installierten App
+        run: |
+          Start-Process setup\SparkAuslesen-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\SparkTest','/TASKS=desktopicon,githubcheck' -Wait
+          if (-not (Test-Path C:\SparkTest\SparkAuslesen.exe)) { throw "Installation fehlgeschlagen" }
+          python test_spark_auslesen.py | Out-Null
+          $p = Start-Process C:\SparkTest\SparkAuslesen.exe -ArgumentList '--selftest',"$PWD\sample_profile.bin","$PWD\report_vorher.json" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "Selbsttest vorher: Zeitueberschreitung" }
+          if ($p.ExitCode -ne 0) { Get-Content report_vorher.json.log; throw "Selbsttest vorher fehlgeschlagen" }
+          "Selbsttest vorher OK"
+      - name: Paper holen und Server mit Plugin + Last starten
+        run: |
+          python tests\soak\paper_holen.py paper.jar
+          $jar = (Get-ChildItem agent\plugin\target\SparkAuslesenAgent-*.jar | Select-Object -First 1).FullName
+          Start-Process python -ArgumentList 'tests\soak\host.py','paper.jar',"`"$jar`"",'agent\plugin\burn\target\BurnTest.jar','host_dir','port.txt' -RedirectStandardOutput host.log -RedirectStandardError host.err -NoNewWindow
+          foreach ($i in 1..90) { if (Test-Path port.txt) { break }; Start-Sleep 4 }
+          if (-not (Test-Path port.txt)) { Get-Content host.log, host.err; throw "Server-Host kam nicht hoch" }
+          "Port: " + (Get-Content port.txt)
+      - name: Langzeittest (zwei Programm-Kopien gleichzeitig, $MIN Minuten)
+        run: |
+          $port = Get-Content port.txt
+          $procs = @()
+          foreach ($n in 1,2) {
+            $home1 = "$PWD\pc$n"; New-Item -ItemType Directory -Force $home1 | Out-Null
+            $env:SPARK_AUSLESEN_HOME = $home1
+            $env:SOAK_URL = "http://127.0.0.1:$port"; $env:SOAK_TOKEN = "TOKEN-PC$n"; $env:SOAK_NAME = "PC$n"
+            $env:SOAK_PLUGIN = "1"; $env:SOAK_LAG = "1"; $env:SOAK_PROFIL_ALLE = "25"; $env:SOAK_OFFSET = [string](($n - 1) * 12)
+            $procs += Start-Process C:\SparkTest\SparkAuslesen.exe -ArgumentList '--soak',$env:MIN,"$PWD\soak_pc$n.json" -PassThru
+          }
+          $ende = (Get-Date).AddMinutes([int]$env:MIN + 25)
+          while ((Get-Date) -lt $ende -and ($procs | Where-Object { -not $_.HasExited })) {
+            Start-Sleep 300
+            foreach ($n in 1,2) { if (Test-Path "soak_pc$n.json.log") { "--- PC$n ---"; Get-Content "soak_pc$n.json.log" -Tail 4 } }
+            "--- Server ---"; Get-Content host_dir\server.log -Tail 3
+          }
+          $fail = 0
+          foreach ($n in 1,2) {
+            $p = $procs[$n - 1]
+            if (-not $p.HasExited) { $p.Kill(); "PC$n : haengt (nicht fertig geworden)"; $fail = 1; continue }
+            "PC$n ExitCode: " + $p.ExitCode
+            if ($p.ExitCode -ne 0) { $fail = 1 }
+            Get-Content "soak_pc$n.json.log" -Tail 25
+          }
+          if ($fail) { throw "Langzeittest hat Kriterien verfehlt" }
+      - name: Server-Zustand und erneuter Selbsttest der installierten App
+        if: always()
+        run: |
+          Get-Content host_dir\server.log -Tail 40
+          Select-String -Path host_dir\server.log -Pattern "ERROR|Exception|Can't keep up|overloaded" | Select-Object -Last 20 | ForEach-Object { $_.Line }
+          Get-Process -Name java -ErrorAction SilentlyContinue | Stop-Process -Force
+          Remove-Item report_nachher.json,report_nachher.json.log -ErrorAction SilentlyContinue
+          $p = Start-Process C:\SparkTest\SparkAuslesen.exe -ArgumentList '--selftest',"$PWD\sample_profile.bin","$PWD\report_nachher.json" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "Selbsttest nachher: Zeitueberschreitung" }
+          if ($p.ExitCode -ne 0) { Get-Content report_nachher.json.log; throw "Selbsttest nachher fehlgeschlagen" }
+          "Selbsttest nachher OK"
+      - name: Deinstallieren
+        if: always()
+        run: |
+          Start-Process (Get-ChildItem C:\SparkTest\unins*.exe | Select -First 1).FullName -ArgumentList '/VERYSILENT' -Wait
+          Start-Sleep 3
+          if (Test-Path C:\SparkTest\SparkAuslesen.exe) { throw "Deinstallation fehlgeschlagen" }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Langzeittest
+          path: |
+            soak_pc*.json
+            soak_pc*.json.log
+            host.log
+            host.err
+            host_dir/server.log
+            report_vorher.json.log
+            report_nachher.json.log

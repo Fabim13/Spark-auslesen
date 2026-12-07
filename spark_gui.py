@@ -1199,6 +1199,9 @@ def main():
         import spark_github
         spark_github.run_headless()
         return
+    if len(sys.argv) >= 4 and sys.argv[1] == "--soak":          # Langzeittest ohne Fenster (CI)
+        import spark_soak
+        return sys.exit(spark_soak.main(sys.argv[2], sys.argv[3]))
     if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
