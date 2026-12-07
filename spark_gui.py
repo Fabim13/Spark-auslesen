@@ -136,7 +136,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "live_last": bool(c.get("live_last")), "live_last_dauer": c.get("live_last_dauer"), "live_last_pause": c.get("live_last_pause"), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -689,7 +689,13 @@ class Api:
             sp = max(15, min(300, int(o.get("spark_alle") or c.get("live_spark_alle") or 30)))
         except (TypeError, ValueError):
             return {"ok": False, "msg": "Bitte gültige Sekundenwerte eingeben."}
-        spark_github.save_settings(live_intervall=iv, live_spark_alle=sp, live_autostart=bool(o.get("autostart", c.get("live_autostart"))))
+        try:
+            ld = max(20, min(180, int(o.get("last_dauer") or c.get("live_last_dauer") or 45)))
+            lp = max(5, min(900, int(o.get("last_pause") or c.get("live_last_pause") or 60)))
+        except (TypeError, ValueError):
+            return {"ok": False, "msg": "Bitte gültige Sekundenwerte eingeben."}
+        spark_github.save_settings(live_intervall=iv, live_spark_alle=sp, live_autostart=bool(o.get("autostart", c.get("live_autostart"))),
+                                   live_last=bool(o.get("last", c.get("live_last"))), live_last_dauer=ld, live_last_pause=lp)
         c = spark_github.load_settings()
         stats, spark = spark_live.quellen(c)
         if not stats and not spark:
@@ -697,7 +703,8 @@ class Api:
         if self._live.laeuft:
             self._live.stop()
             time.sleep(0.2)
-        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep)
+        analyse = lambda code: sa.analyse_data(*sa.load(code), {})
+        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep, profil=spark_live.profil_quelle(c, analyse))
         self._live.start(c)
         return {"ok": True, "msg": "Live-Überwachung läuft."}
 
@@ -715,6 +722,9 @@ class Api:
         d = self._live.status(seit)
         for a in d["alarme"]:
             a["text"] = schoener(a["text"])
+        d["last"] = dict(d["last"])
+        if d["last"].get("ergebnis") and d["last"]["ergebnis"].get("einstiege"):
+            d["last"]["ergebnis"] = dict(d["last"]["ergebnis"], einstiege={k: [[round(p, 1), pl, schoener(me)] for p, pl, me in v] for k, v in d["last"]["ergebnis"]["einstiege"].items()})
         return d
 
     def live_autostart(self):

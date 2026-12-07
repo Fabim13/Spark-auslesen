@@ -222,8 +222,14 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <label class="sub">TPS alle</label><select id="lv_sp" style="max-width:90px"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option></select>
    <label class="chip" style="width:max-content"><input type="checkbox" id="lv_auto"> beim Programmstart automatisch starten</label>
    <span class="msg" id="lv-msg"></span>
+  </div>
+  <div class="row" style="margin-top:8px">
+   <label class="chip" style="width:max-content" title="Nimmt im Hintergrund laufend kurze Spark-Profile auf und zeigt, was gerade die meiste Last verbraucht. Jedes Profil wird (wie bei /spark profiler) auf spark.lucko.me hochgeladen."><input type="checkbox" id="lv_last"> Last-Analyse: zeigen, was die Last verbraucht</label>
+   <label class="sub">Messdauer</label><select id="lv_ld" style="max-width:90px"><option value="30">30 s</option><option value="45" selected>45 s</option><option value="90">90 s</option></select>
+   <label class="sub">Pause</label><select id="lv_lp" style="max-width:90px"><option value="15">15 s</option><option value="60" selected>1 min</option><option value="180">3 min</option><option value="300">5 min</option></select>
   </div></div>
   <div class="kpis" id="lv-kpis"></div>
+  <div class="card" id="lv-lastc" style="display:none"><h2>Was verbraucht gerade die meiste Last?</h2><div class="sub" id="lv-lstat"></div><div id="lv-last"></div></div>
   <div class="card" id="lv-charts" style="display:none"></div>
   <div class="card" id="lv-evc" style="display:none"><h2>Ereignisse</h2><div id="lv-ev"></div></div>
  </section>
@@ -584,12 +590,12 @@ $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
 /* ---- Live-Ueberwachung */
 let liveOn=false,liveData=[],liveSeit=0,liveTimer=null,liveAlarmText='';
 function liveLvl(v,warn,bad,hi){if(v==null)return '';return (hi?v>=bad:v<=bad)?'KRITISCH':(hi?v>=warn:v<=warn)?'WARNUNG':'OK'}
-function liveChart(title,series,o){
-  o=o||{};const W=620,H=96,P=26;const pts=liveData;if(pts.length<2)return null;
+function liveChart(title,series,o,pts0){
+  o=o||{};const W=620,H=96,P=26;const pts=pts0||liveData;if(pts.length<2)return null;
   const t0=pts[0].t,t1=pts[pts.length-1].t,span=Math.max(t1-t0,1);
   let lo=o.min!=null?o.min:Infinity,hi=o.max!=null?o.max:-Infinity;
   series.forEach(s=>pts.forEach(p=>{const v=p[s.k];if(v!=null){if(o.min==null)lo=Math.min(lo,v);if(o.max==null)hi=Math.max(hi,v)}}));
-  if(!isFinite(lo)||!isFinite(hi))return null;if(o.ref!=null)hi=Math.max(hi,Math.ceil(o.ref*1.2/10)*10);if(hi<=lo)hi=lo+1;
+  if(!isFinite(lo)||!isFinite(hi))return null;if(o.ref!=null&&o.max==null)hi=Math.max(hi,Math.ceil(o.ref*1.2/10)*10);if(hi<=lo)hi=lo+1;
   const X=t=>P+(W-P-4)*(t-t0)/span,Y=v=>H-14-(H-24)*(v-lo)/(hi-lo);
   let svg='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
   if(o.ref!=null)svg+='<line x1="'+P+'" x2="'+W+'" y1="'+Y(o.ref)+'" y2="'+Y(o.ref)+'" stroke="var(--warn)" stroke-dasharray="4 3" stroke-width="1"/>';
@@ -619,6 +625,36 @@ function liveDraw(st){
   const ev=$('lv-ev');ev.innerHTML='';(st.ereignisse||[]).forEach(e=>{const r=el('div','it '+(e.stufe==='INFO'?'txt':e.stufe));r.appendChild(el('span','bd '+e.stufe,e.zeit));r.appendChild(el('span','m',e.text));ev.appendChild(r)});
   $('lv-evc').style.display=(st.ereignisse||[]).length?'block':'none';
   const s=st.summe||{};$('lv-msg').textContent=st.fehler||(s.messungen?s.messungen+' Messungen'+(s.min_tps!=null?' · niedrigste TPS '+s.min_tps.toFixed(1):'')+(s.max_spieler!=null?' · max. '+s.max_spieler+' Spieler':''):'')}
+
+function liveBars(title,rows,unit,warn){
+  const c=el('div');c.style.cssText='flex:1;min-width:260px';c.appendChild(el('h3',null,title));c.lastChild.style.cssText='margin:6px 0;font-size:13px';
+  if(!rows.length){c.appendChild(el('div','meta','–'));return c}
+  const mx=Math.max(...rows.map(r=>r[1]),1);
+  rows.forEach(r=>{const w=el('div');w.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:8px;align-items:center;margin:3px 0;font-size:12.5px';
+    const l=el('div');l.style.cssText='min-width:0';const nm=el('div',null,r[0]);nm.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';nm.title=r[0];l.appendChild(nm);
+    const bar=el('div');bar.style.cssText='height:6px;border-radius:3px;margin-top:2px;background:'+(r[1]>=(warn||999)?'var(--warn)':'var(--acc)')+';width:'+Math.max(2,r[1]/mx*100)+'%';l.appendChild(bar);
+    w.appendChild(l);const v=el('b',null,r[1].toFixed(1)+unit);v.style.textAlign='right';w.appendChild(v);c.appendChild(w)});return c}
+function liveLast(st){
+  const L=st.last||{};const card=$('lv-lastc');
+  if(!L.aktiv&&!L.ergebnis){card.style.display='none';return}card.style.display='block';
+  const e=L.ergebnis;let s=L.phase||'';if(L.naechste){const r=Math.max(0,Math.round(L.naechste-st.jetzt));s='Nächste Messung in '+r+' s'}
+  if(e)s+=(s?' · ':'')+'Stand '+e.zeit+' ('+e.dauer+' s Profil, Server-Auslastung '+(e.auslastung!=null?e.auslastung.toFixed(0)+' %':'–')+')';
+  if(L.hinweis)s+=(s?' · ':'')+L.hinweis;$('lv-lstat').textContent=s;
+  const box=$('lv-last');box.innerHTML='';if(!e){box.appendChild(el('div','meta','Die erste Messung läuft … (dauert etwa eine Minute)'));return}
+  const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
+  g.appendChild(liveBars('Wofür geht die Zeit drauf (Bereiche, % der aktiven Zeit)',e.bereiche||[],' %',35));
+  g.appendChild(liveBars('Plugins / Mods (% der aktiven Zeit)',e.plugins||[],' %',15));
+  g.appendChild(liveBars('Heißeste Methoden (Eigenzeit)',(e.methoden||[]).map(m=>[m[0].replace(/^net\.minecraft\./,'').replace(/^(?:[a-z0-9_]+\.){2,}/,''),m[1]]),' %',8));
+  box.appendChild(g);
+  const ein=e.einstiege||{};const rows=[];Object.keys(ein).forEach(k=>ein[k].forEach(x=>rows.push([k+': '+x[2]+' ['+x[1]+']',x[0]])));
+  rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,6),' %',8));box.appendChild(g2)}
+  const v=(L.verlauf||[]);if(v.length>=2){const names=[];v.forEach(x=>Object.keys(x.plugins||{}).forEach(n=>{if(!names.includes(n))names.push(n)}));
+    const tot={};names.forEach(n=>tot[n]=v.reduce((a,x)=>a+((x.plugins||{})[n]||0),0));const top=names.sort((a,b)=>tot[b]-tot[a]).slice(0,3);
+    const pts=v.map(x=>{const o={t:x.t,auslastung:x.auslastung};top.forEach((n,i)=>o['p'+i]=(x.plugins||{})[n]||0);return o});
+    const col=['var(--acc)','var(--warn)','var(--ok)'];
+    const ch=liveChart('Verlauf: Server-Auslastung und größte Plugins (% je Messung)',[{k:'auslastung',c:'var(--muted)',l:'Auslastung gesamt'}].concat(top.map((n,i)=>({k:'p'+i,c:col[i],l:n}))),{min:0,max:100},pts);
+    if(ch){ch.style.marginTop='12px';box.appendChild(ch)}}
+}
 async function liveRefresh(){
   try{const st=await pywebview.api.live_status(liveSeit);
     liveOn=st.laeuft;(st.punkte||[]).forEach(p=>{liveData.push(p);liveSeit=Math.max(liveSeit,p.t)});if(liveData.length>720)liveData=liveData.slice(-720);
@@ -627,14 +663,14 @@ async function liveRefresh(){
     const a=st.alarme||[];liveAlarmText=a.map(x=>x.text).join(' · ');
     const d=$('n-live-dot');d.style.display=liveOn?'inline-block':'none';d.className='dot '+(a.length?'bad':'ok');
     const b=$('alarm');if(liveAlarmText){b.textContent='Live: '+liveAlarmText;b.classList.add('on')}else if(b.dataset.live){b.classList.remove('on')}b.dataset.live=liveAlarmText?'1':'';
-    if(view==='live')liveDraw(st)}catch(e){}
+    if(view==='live'){liveDraw(st);liveLast(st)}}catch(e){}
 }
 async function liveToggle(){
   if(liveOn){await pywebview.api.live_stop();liveOn=false;liveRefresh();return}
-  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked});
+  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,last:$('lv_last').checked,last_dauer:$('lv_ld').value,last_pause:$('lv_lp').value});
   $('lv-msg').textContent=r.msg;if(r.ok){liveData=[];liveSeit=0;liveRefresh()}}
 async function liveInit(){
-  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart}catch(e){}
+  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_last').checked=!!s.live_last;$('lv_ld').value=String(s.live_last_dauer||45);$('lv_lp').value=String(s.live_last_pause||60)}catch(e){}
   liveRefresh()}
 /* ---- Programm-Update */
 function upinst(){wrap(pywebview.api.update_install(),'Update')}

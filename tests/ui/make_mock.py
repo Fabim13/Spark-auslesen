@@ -21,6 +21,7 @@ LIVE=json.dumps({"laeuft":True,"fehler":"","alarme":[{"stufe":"WARNUNG","text":"
  "ereignisse":[{"zeit":"12:00:10","stufe":"WARNUNG","text":"TPS nur 15.2"},{"zeit":"11:59:00","stufe":"INFO","text":"Alex ist beigetreten"}],
  "punkte":[{"t":_n-300+i*10,"running":True,"cpu_jvm":20+i%7,"ram":44,"ram_gb":14.2,"spieler":2+i//10,"max":50,"tps1m":20-(i>25)*4,"tps10s":20-(i>25)*5,"mspt_med":12+(i>25)*30,"mspt_p95":18+(i>25)*30,"mspt_max":30,"cpu_proc":10+i%5} for i in range(30)],
  "letzte":{"t":_n,"running":True,"cpu_jvm":22,"ram":44,"ram_gb":14.2,"spieler":4,"max":50,"tps1m":16.1,"tps10s":15.2,"mspt_med":42,"mspt_p95":48,"mspt_max":90,"cpu_proc":14},
+ "last":{"aktiv":True,"phase":"Pause","hinweis":"","naechste":_n+40,"ergebnis":{"zeit":"12:00:00","t":_n,"dauer":45,"code":"abc","auslastung":62.0,"plugins":[["GravesX",18.5],["AuraSkills",6.1],["Essentials",3.0]],"methoden":[["net.minecraft.world.level.Level.tickBlockEntities",9.0],["net.minecraft.world.entity.Entity.tick",5.5]],"bereiche":[["Entities (Bewegung/Kollision/Tick)",22.0],["Chunks laden/generieren",20.3],["Block-Entities",18.6]],"einstiege":{"Event-Listener":[[7.5,"GravesX","de.x.Listener.onMove"]]}},"verlauf":[{"t":_n-120,"auslastung":50,"plugins":{"GravesX":10,"AuraSkills":5}},{"t":_n-60,"auslastung":55,"plugins":{"GravesX":14,"AuraSkills":6}},{"t":_n,"auslastung":62,"plugins":{"GravesX":18.5,"AuraSkills":6.1}}]},
  "summe":{"min_tps":16.1,"mspt_mittel":20,"max_spieler":4,"messungen":30},"jetzt":_n})
 html = spark_ui.PAGE
 mock = """<script>

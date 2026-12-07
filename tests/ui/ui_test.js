@@ -52,6 +52,8 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#lv-charts svg').count() >= 4, `${tag}: Live-Diagramme`);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
+    check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);
+    check(await pg.locator('#lv-last svg').count() >= 1, `${tag}: Last-Analyse Verlauf`);
     await pg.evaluate(() => nav('wissen')); await pg.fill('#lf_ziel', '25'); await pg.click('text=Konfig auslesen'); await pg.waitForTimeout(500);
     check(await pg.locator('#out .pcard').count() >= 3, `${tag}: Leitfaden zeigt Aenderungen`);
     check(await pg.locator('#out .pcard .fix .o').first().innerText().then(x => /Wo:.*(Zeile|Abschnitt)/.test(x)), `${tag}: Leitfaden nennt genaue Stelle`);

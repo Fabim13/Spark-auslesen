@@ -1089,5 +1089,26 @@ _ap2 = _gui.Api(); _ap2._live = _L
 assert _ap2.live_status(1e12)["punkte"] == [] and _ap2.live_start({"intervall": "x"})["ok"] is False
 print("8p Live-Ueberwachung OK")
 
+# --- Last-Analyse (Live)
+_calls = []
+def _prof(sek):
+    _calls.append(sek)
+    return ({"code": "abc", "auslastung": 60.0, "sources": {"GravesX": 40.0, "Essentials": 3.0, "minecraft": 50.0}, "hot": {"a.B.c": 12.0},
+             "kategorien": {"Chunks": 30.0, "Entities": 0.5}, "einstiege": {"Event-Listener": [(9.0, "GravesX", "x.Y.z")]},
+             "plugin_frames": {"GravesX": [(5.0, "x.Y", "z", 12)]}}, "")
+_zeit[0] = 100000.0
+_L3 = _lv.Live(None, None, None, None, lambda: _zeit[0], profil=_prof)
+_e = _L3.last_schritt(45)
+assert _calls == [45] and _e["plugins"][0] == ("minecraft", 50.0) and _e["bereiche"] == [("Chunks", 30.0)] and _e["einstiege"]["Event-Listener"][0][1] == "GravesX"
+assert any("GravesX" in x["text"] and "40" in x["text"] for x in _L3.ereignisse) and not any("minecraft" in x["text"].lower() for x in _L3.ereignisse)
+_n3 = len(_L3.ereignisse); _L3.last_schritt(45); assert len(_L3.ereignisse) == _n3, "Plugin-Meldung nicht wiederholen"
+assert len(_L3.last["verlauf"]) == 2 and _L3.status()["last"]["ergebnis"]["code"] == "abc"
+_L4 = _lv.Live(None, None, None, None, lambda: _zeit[0], profil=lambda s: (None, "Es läuft bereits ein anderes Profil – Messung übersprungen."))
+assert _L4.last_schritt(30) is None and "bereits" in _L4.last["hinweis"] and _L4.last["ergebnis"] is None
+_a3 = _gui.Api(); _a3._live = _L3
+_ls = _a3.live_status(1e12)["last"]["ergebnis"]["einstiege"]["Event-Listener"][0]
+assert _ls == [9.0, "GravesX", "x.Y.z"], _ls
+print("8q Last-Analyse OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")
