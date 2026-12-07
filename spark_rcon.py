@@ -132,12 +132,13 @@ def _startbefehl(ticks_over, minutes, timeout):
     return "spark profiler start" + (f" --timeout {int(minutes * 60)}" if timeout else "") + (f" --only-ticks-over {int(ticks_over)}" if ticks_over else "")
 
 
-def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep, timeout=True):
-    """Startet den Profiler und prueft die Server-Antwort. Laeuft schon einer, wird er beendet (Ergebnis wird hochgeladen) und neu gestartet.
+def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep, timeout=True, ersetzen=False):
+    """Startet den Profiler und prueft die Server-Antwort. Laeuft schon einer, wird er NICHT angefasst (koennte von jemand anderem stammen);
+    nur mit ersetzen=True wird er beendet (Ergebnis wird hochgeladen) und neu gestartet.
     Rueckgabe: (gestartet True/False/None=unklar, Antwort, Hinweis)."""
     ans = _antwort(rc, _startbefehl(ticks_over, minutes, timeout), sleep=sleep)
     hinweis = ""
-    if ALREADY_RX.search(ans) and not STARTED_RX.search(ans):
+    if ersetzen and ALREADY_RX.search(ans) and not STARTED_RX.search(ans):
         alt = _antwort(rc, "spark profiler stop", wait_s=25.0, sleep=sleep)
         link = find_link(alt)
         hinweis = "Es lief noch ein anderer Profiler - er wurde beendet" + (f" (sein Ergebnis: https://spark.lucko.me/{link})." if link else ".")
@@ -146,7 +147,7 @@ def start_geprueft(rc, ticks_over=100, minutes=30, sleep=time.sleep, timeout=Tru
     if STARTED_RX.search(ans):
         return True, ans, hinweis
     if ALREADY_RX.search(ans):
-        return False, ans, hinweis
+        return False, ans, "Es läuft bereits ein Profiler – möglicherweise von jemand anderem gestartet. Er wurde nicht angefasst." if not ersetzen else hinweis
     return (None if not ans.strip() else False), ans, hinweis
 
 

@@ -366,15 +366,27 @@ class Api:
         import spark_crafty
         import spark_github
         import spark_rcon
+        import spark_sperre
         cfg = spark_github.load_settings()
         try:
             auto = minuten is not None
             mins = float(minuten) if auto else cfg["profil_minuten"]
             self._lag = None
+            sp = None
             if spark_crafty.use_crafty(cfg):
                 cl = spark_crafty.from_settings(cfg)
+                sp = spark_sperre.Sperre(cl)
+                sok, stext = sp.erwerben(mins * 60 + 150 if auto else max(1800, mins * 60 + 150))
+                if not sok:
+                    return classify("[WARNUNG] " + stext)
                 vorher = cl.snapshot() if auto else None
                 ok, ans, hint = spark_rcon.start_geprueft(cl, cfg["ticks_over"], mins, timeout=auto)
+                if ok is False:
+                    sp.freigeben()
+                else:
+                    self._sp = sp
+                if stext:
+                    hint = (hint + " " if hint else "") + stext
                 if auto and ok is not False:
                     self._lag = {"cl": cl, "vorher": vorher}
                 via = "Crafty"
@@ -420,11 +432,25 @@ class Api:
         def st(i, total, phase, rest):
             z.update(i=i, phase=phase, rest=rest)
 
+        import spark_sperre
+        sp = spark_sperre.fuer(cfg)
+        if sp:
+            try:
+                sok, stext = sp.erwerben(n * (minuten * 60 + 150) + 60)
+            except RuntimeError as e:
+                sok, stext = False, str(e)
+            if not sok:
+                self._serie = None
+                return {"ok": False, "msg": stext}
+
         def job():
             try:
                 z["runs"], z["fehler"] = spark_serie.lauf(n, minuten, spark_serie.Steuerung(cfg), ana, st, lambda: z["abbruch"])
             except Exception as e:
                 z["fehler"].append(f"Fehler: {e!r}")
+            finally:
+                if sp:
+                    sp.freigeben()
             z["laeuft"], z["fertig"] = False, True
 
         threading.Thread(target=job, daemon=True).start()
@@ -459,7 +485,14 @@ class Api:
         cfg = spark_github.load_settings()
         hint = ""
         lag = getattr(self, "_lag", None)
+        sp = getattr(self, "_sp", None)
         try:
+            if not sp and spark_crafty.use_crafty(cfg):
+                import spark_sperre
+                sp = spark_sperre.Sperre(spark_crafty.from_settings(cfg))
+            fr = sp.fremd() if sp else ""
+            if fr and not sp.gehalten:
+                return classify("[WARNUNG] Abholen nicht möglich: " + fr)
             if auto and lag and lag.get("vorher") is not None:
                 code = lag["cl"].wait_new_link(lag["vorher"], 90)           # Spark hat selbst beendet und hochgeladen
                 ans = ""
@@ -473,6 +506,10 @@ class Api:
                     code, ans = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60, remote=spark_remote.from_settings(cfg))
         except RuntimeError as e:   # RconError, CraftyError, RemoteError
             return classify(f"[KRITISCH] {e}")
+        finally:
+            if sp:
+                sp.freigeben()
+            self._sp = None
         if not code:
             return classify("[WARNUNG] Kein Spark-Link erhalten. Antwort: " + (ans or "-")[:200] +
                             "\nTipp: Crafty einrichten oder Log-Pfad/FTP eintragen, dann wird der Link aus dem Log gelesen.")

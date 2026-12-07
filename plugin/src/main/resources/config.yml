@@ -1,5 +1,6 @@
 # SparkAuslesenAgent - passiver Live-Daten-Lieferant fuer "Spark Auslesen".
-# Das Plugin schreibt nur die Datei plugins/SparkAuslesenAgent/live.json (kein Chat, keine Befehle, kein offener Port).
+# Das Plugin schreibt nur plugins/SparkAuslesenAgent/live.json und lock.json (kein Chat, kein offener Port).
+# Einziger Befehl: /sparkagent lock|unlock (nur Konsole/OP) - die Profil-Sperre, damit nicht mehrere Programme gleichzeitig ein Spark-Profil starten.
 
 # Wie oft live.json aktualisiert wird (Sekunden, 2-60)
 intervall_sek: 10

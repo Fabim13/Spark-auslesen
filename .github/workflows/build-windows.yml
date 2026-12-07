@@ -53,13 +53,20 @@ jobs:
           cp ../plugin/target/SparkAuslesenAgent.jar plugins/
           echo "eula=true" > eula.txt
           printf 'online-mode=false\nview-distance=4\nsimulation-distance=4\nserver-port=25599\nlevel-type=minecraft\:flat\n' > server.properties
-          (sleep 3600 | java -Xmx1G -jar paper.jar --nogui > server.log 2>&1) &
+          mkfifo cmd
+          (tail -f cmd | java -Xmx1G -jar paper.jar --nogui > server.log 2>&1) &
           ok=0
           for i in $(seq 1 90); do
             sleep 4
             if [ -f plugins/SparkAuslesenAgent/live.json ] && grep -q '"sampler"' plugins/SparkAuslesenAgent/live.json && grep -q '"hotspots":{' plugins/SparkAuslesenAgent/live.json; then ok=1; break; fi
           done
           sleep 12
+          # Profil-Sperre: erster gewinnt, zweiter wird abgelehnt, Freigabe funktioniert
+          lockowner() { python3 -c "import json;print(json.load(open('plugins/SparkAuslesenAgent/lock.json'))['owner'])"; }
+          echo "sparkagent lock ci1 60 CI-Test" > cmd; sleep 3; echo "sparkagent lock ci2 60 Zweiter" > cmd; sleep 3
+          [ "$(lockowner)" = "ci1" ] || { echo "Sperre: erwartet ci1, ist '$(lockowner)'"; ok=0; }
+          echo "sparkagent unlock ci1" > cmd; sleep 3
+          [ -z "$(lockowner)" ] || { echo "Sperre nicht freigegeben"; ok=0; }
           echo "=== server.log (Ende) ==="; tail -n 40 server.log
           echo "=== live.json ==="; head -c 3000 plugins/SparkAuslesenAgent/live.json || true; echo
           pkill -f paper.jar || true
@@ -108,7 +115,7 @@ jobs:
         run: Copy-Item agent-dl\plugin\target\SparkAuslesenAgent.jar SparkAuslesenAgent.jar
       - run: |
           python -m pip install pyinstaller pywebview paramiko
-          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --add-data "wissen.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_io --hidden-import spark_agent --hidden-import spark_live --hidden-import spark_dauer --hidden-import spark_update --hidden-import spark_ui --hidden-import spark_text --hidden-import spark_extras --hidden-import spark_wissen --hidden-import spark_bericht --hidden-import version spark_gui.py
+          python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --add-data "wissen.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_io --hidden-import spark_sperre --hidden-import spark_agent --hidden-import spark_live --hidden-import spark_dauer --hidden-import spark_update --hidden-import spark_ui --hidden-import spark_text --hidden-import spark_extras --hidden-import spark_wissen --hidden-import spark_bericht --hidden-import version spark_gui.py
       - run: |
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$env:VERSION" installer\spark_auslesen.iss

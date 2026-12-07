@@ -18,6 +18,8 @@ import java.util.concurrent.Executors;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -44,6 +46,56 @@ public final class AgentPlugin extends JavaPlugin {
     private int hotspotsInterval;
     private boolean hotspotsAktiv;
     private long vorherGcMs, vorherGcN;
+
+    // ---- Profil-Sperre: verhindert, dass mehrere Programme gleichzeitig einen Spark-Profiler starten.
+    // Befehle kommen nacheinander auf dem Haupt-Thread an -> wer zuerst kommt, bekommt die Sperre.
+    private String sperreId = "";
+    private String sperreName = "";
+    private long sperreBis;
+
+    private boolean sperreAktiv(long jetzt) { return !sperreId.isEmpty() && sperreBis > jetzt; }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] a) {
+        long jetzt = System.currentTimeMillis();
+        if (a.length >= 2 && a[0].equalsIgnoreCase("lock")) {
+            String id = a[1];
+            long sek = 1800;
+            if (a.length >= 3) {
+                try { sek = Long.parseLong(a[2]); } catch (NumberFormatException ignored) { }
+            }
+            sek = Math.max(30, Math.min(7200, sek));
+            String name = a.length >= 4 ? String.join(" ", Arrays.copyOfRange(a, 3, a.length)) : id;
+            if (!sperreAktiv(jetzt) || sperreId.equals(id)) {
+                sperreId = id;
+                sperreName = name.length() > 40 ? name.substring(0, 40) : name;
+                sperreBis = jetzt + sek * 1000L;
+                getLogger().info("Profil-Sperre fuer " + sperreName + " (" + sek + " s)");
+            } else {
+                getLogger().info("Profil-Sperre abgelehnt fuer " + name + " - belegt von " + sperreName);
+            }
+            sperreSchreiben(jetzt);
+            return true;
+        }
+        if (a.length >= 2 && a[0].equalsIgnoreCase("unlock")) {
+            if (a[1].equals("*") || a[1].equals(sperreId)) {
+                if (!sperreId.isEmpty()) getLogger().info("Profil-Sperre freigegeben (" + sperreName + ")");
+                sperreId = "";
+                sperreName = "";
+                sperreBis = 0;
+            }
+            sperreSchreiben(jetzt);
+            return true;
+        }
+        return false;
+    }
+
+    private void sperreSchreiben(long jetzt) {
+        Json j = new Json().obj().kv("v", FORMAT).kv("t", jetzt).kv("owner", sperreAktiv(jetzt) ? sperreId : "")
+                .kv("name", sperreAktiv(jetzt) ? sperreName : "").kv("bis", sperreAktiv(jetzt) ? sperreBis : 0).endObj();
+        final String text = j.toString();
+        schreiber.execute(() -> schreiben(datei.resolveSibling("lock.json"), text));
+    }
 
     @Override
     public void onEnable() {
@@ -74,6 +126,7 @@ public final class AgentPlugin extends JavaPlugin {
                 sampler.pluginsErfassen();
             }
         });
+        sperreSchreiben(System.currentTimeMillis());
         task = Bukkit.getScheduler().runTaskTimer(this, this::messen, 40L, sek * 20L);
         getLogger().info("Live-Daten aktiv (alle " + sek + " s) -> " + datei);
     }
@@ -146,6 +199,8 @@ public final class AgentPlugin extends JavaPlugin {
             if (hotspotsAktiv && scanTask == null && jetzt - letzteHotspots >= hotspotsInterval * 1000L) {
                 scanStarten(jetzt);
             }
+            j.key("sperre").obj().kv("owner", sperreAktiv(jetzt) ? sperreId : "").kv("name", sperreAktiv(jetzt) ? sperreName : "")
+                    .kv("bis", sperreAktiv(jetzt) ? sperreBis : 0).endObj();
             j.key("hotspots").raw(hotspotsJson);
             j.kv("hotspots_ms", hotspotsMs);
 
@@ -172,7 +227,7 @@ public final class AgentPlugin extends JavaPlugin {
             j.endObj();
 
             final String text = j.toString();
-            schreiber.execute(() -> schreiben(text));
+            schreiber.execute(() -> schreiben(datei, text));
         } catch (Throwable t) {
             getLogger().warning("Messung fehlgeschlagen: " + t);
         }
@@ -233,18 +288,18 @@ public final class AgentPlugin extends JavaPlugin {
     }
 
     // ---- laeuft im Schreib-Thread
-    private void schreiben(String text) {
+    private void schreiben(Path ziel, String text) {
         try {
-            Files.createDirectories(datei.getParent());
-            Path tmp = datei.resolveSibling("live.json.tmp");
+            Files.createDirectories(ziel.getParent());
+            Path tmp = ziel.resolveSibling(ziel.getFileName() + ".tmp");
             Files.write(tmp, text.getBytes(StandardCharsets.UTF_8));
             try {
-                Files.move(tmp, datei, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(tmp, ziel, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, datei, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmp, ziel, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (Exception e) {
-            getLogger().warning("live.json konnte nicht geschrieben werden: " + e);
+            getLogger().warning(ziel.getFileName() + " konnte nicht geschrieben werden: " + e);
         }
     }
 }

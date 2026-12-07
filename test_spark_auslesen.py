@@ -833,8 +833,11 @@ class _FakeRc:                       # RCON-artig: command() liefert die Antwort
             self.laeuft = False; return "Profiler stopped & upload complete!\nhttps://spark.lucko.me/AbCdEf1234"
         return ""
 _f = _FakeRc(True)
-_ok, _ans, _h = _rc.start_geprueft(_f, 100, 30, sleep=lambda x: None)
+_ok, _ans, _h = _rc.start_geprueft(_f, 100, 30, sleep=lambda x: None, ersetzen=True)
 assert _ok is True and "AbCdEf1234" in _h and [c.split()[2] for c in _f.cmds] == ["start", "stop", "start"], (_ok, _h, _f.cmds)
+_f = _FakeRc(True)                  # fremder Profiler laeuft: wird standardmaessig NICHT beendet
+_ok, _ans, _h = _rc.start_geprueft(_f, 100, 30, sleep=lambda x: None)
+assert _ok is False and not any("stop" in c for c in _f.cmds) and "nicht angefasst" in _h, (_ok, _h, _f.cmds)
 _f = _FakeRc(False); assert _rc.start_geprueft(_f, 0, 3, sleep=lambda x: None)[0] is True and len(_f.cmds) == 1
 class _Stuck(_FakeRc):
     def command(self, c): return "Profiler is already running!" if "start" in c else ""
@@ -853,7 +856,7 @@ class _FakeCrafty:                   # Crafty-artig: Antworten nur ueber das Log
             self.laeuft = False; self.log += ["[10:00:02 INFO]: Profiler stopped", "[10:00:02 INFO]: https://spark.lucko.me/ZzZzZz9999"]
         return ""
 _c = _FakeCrafty(True)
-_ok, _a, _h = _rc.start_geprueft(_c, 100, 30, sleep=lambda x: None)
+_ok, _a, _h = _rc.start_geprueft(_c, 100, 30, sleep=lambda x: None, ersetzen=True)
 assert _ok is True and "ZzZzZz9999" in _h, (_ok, _a, _h)
 _f = _FakeRc(False); _rc.start_geprueft(_f, 100, 30, sleep=lambda x: None, timeout=False)
 assert _f.cmds == ["spark profiler start --only-ticks-over 100"], _f.cmds
@@ -1212,6 +1215,51 @@ except Exception as e:
 _stopp[0] = True; _w.join()
 assert not _fehler, _fehler
 print("8s Gleichzeitiger Zugriff OK")
+
+# ---- 8t Profil-Sperre (Plugin-Befehl, mehrere Programme)
+import json as _j2
+import spark_sperre as _sp
+
+
+class _Srv:                          # simuliert Plugin: Befehle nacheinander, wer zuerst kommt, gewinnt
+    def __init__(self): self.lock = {"v": 1, "owner": "", "name": "", "bis": 0}; self.da = True; self.cmds = []; self.jetzt = 1000.0
+    def cmd(self, c):
+        self.cmds.append(c); a = c.split()
+        if a[1] == "lock":
+            if not self.lock["owner"] or self.lock["bis"] / 1000 <= self.jetzt or self.lock["owner"] == a[2]:
+                self.lock = {"v": 1, "owner": a[2], "name": " ".join(a[4:]), "bis": (self.jetzt + int(a[3])) * 1000}
+        elif a[1] == "unlock" and a[2] in (self.lock["owner"], "*"):
+            self.lock = {"v": 1, "owner": "", "name": "", "bis": 0}
+
+
+class _Cl:
+    def __init__(self, srv): self.srv = srv
+    def read_file(self, p):
+        if not self.srv.da: raise RuntimeError("nicht da")
+        return _j2.dumps(self.srv.lock)
+    def command(self, c): self.srv.cmd(c)
+
+
+_srv = _Srv()
+_a = _sp.Sperre(_Cl(_srv), "aaaa", "PC-Anna", schlafen=lambda x: None, jetzt=lambda: _srv.jetzt)
+_b = _sp.Sperre(_Cl(_srv), "bbbb", "PC-Ben", schlafen=lambda x: None, jetzt=lambda: _srv.jetzt)
+assert _a.erwerben(300) == (True, "") and _a.gehalten
+_ok, _t = _b.erwerben(300)
+assert not _ok and "PC-Anna" in _t and "Min" in _t and len(_srv.cmds) == 1, (_ok, _t)       # B sendet gar nicht erst
+assert _b.fremd() and not _a.fremd()
+_a.freigeben(); assert _b.erwerben(60)[0] and _srv.lock["owner"] == "bbbb"
+_b.freigeben(); _b.freigeben()
+_srv.jetzt += 400; assert _a.erwerben(60)[0]                                                  # abgelaufene Sperre ist frei
+_a.freigeben()
+# gleichzeitiger Start: beide pruefen "frei", beide senden - der Server vergibt nur einmal
+_srv.lock = {"v": 1, "owner": "", "name": "", "bis": 0}
+_srv.cmd("sparkagent lock aaaa 300 PC-Anna"); _srv.cmd("sparkagent lock bbbb 300 PC-Ben")
+assert _srv.lock["owner"] == "aaaa"
+_b2 = _sp.Sperre(_Cl(_srv), "bbbb", "PC-Ben", schlafen=lambda x: None, jetzt=lambda: _srv.jetzt)
+_b2.cl.command = lambda c: None; _srv.lock = {"v": 1, "owner": "", "name": "", "bis": 0}
+assert _b2.erwerben(60, warte=2)[1].startswith("Hinweis")      # Plugin bestaetigt nicht (alte Version)
+_srv.da = False; assert _a.erwerben(60) == (True, "") and _a.fremd() == ""                  # ohne Plugin: keine Sperre, kein Fehler
+print("8t Profil-Sperre OK")
 
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

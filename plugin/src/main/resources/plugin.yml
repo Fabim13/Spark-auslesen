@@ -2,6 +2,15 @@ name: SparkAuslesenAgent
 version: '${project.version}'
 main: de.sparkauslesen.agent.AgentPlugin
 api-version: '1.21'
-description: Passiver Live-Daten-Lieferant fuer das Programm "Spark Auslesen". Keine Befehle, keine Chat-Ausgabe, kein offener Port.
+description: Passiver Live-Daten-Lieferant fuer das Programm "Spark Auslesen". Keine Chat-Ausgabe, kein offener Port; einziger Befehl ist die interne Profil-Sperre.
 authors: [Spark-Auslesen]
 website: https://github.com/Fabim13/Spark-auslesen
+commands:
+  sparkagent:
+    description: Interne Abstimmung der Spark-Auslesen-Programme (Profil-Sperre). Nicht fuer Spieler gedacht.
+    usage: /sparkagent lock <id> <sekunden> [name] | unlock <id>
+    permission: sparkauslesen.admin
+permissions:
+  sparkauslesen.admin:
+    description: Darf die Profil-Sperre setzen/loesen
+    default: op
