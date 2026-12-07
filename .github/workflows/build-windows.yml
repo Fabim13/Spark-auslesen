@@ -69,6 +69,9 @@ jobs:
           [ "$(lockowner)" = "ci1" ] || { echo "Sperre: erwartet ci1, ist '$(lockowner)'"; ok=0; }
           echo "sparkagent unlock ci1" > cmd; sleep 3
           [ -z "$(lockowner)" ] || { echo "Sperre nicht freigegeben"; ok=0; }
+          # Zwei Programm-Kopien gegen den ECHTEN Server (echtes Plugin, echtes Spark; Crafty wird nachgebildet)
+          SIM_REAL_DIR="$PWD" python3 ../tests/sim/sim_multi.py > ../sim_real.log 2>&1 || { echo "Simulation mit echtem Server fehlgeschlagen"; ok=0; }
+          cat ../sim_real.log
           echo "=== server.log (Ende) ==="; tail -n 40 server.log
           echo "=== live.json ==="; head -c 3000 plugins/SparkAuslesenAgent/live.json || true; echo
           pkill -f paper.jar || true
@@ -90,6 +93,7 @@ jobs:
           path: |
             plugin/target/SparkAuslesenAgent.jar
             srv/server.log
+            sim_real.log
             srv/plugins/SparkAuslesenAgent/live.json
   build:
     needs: [ui-tests, plugin]

@@ -75,6 +75,48 @@ class Server:
         return None
 
 
+class RealServer:
+    """Gleiche Schnittstelle wie Server, aber hinter dem Fake-Crafty laeuft ein ECHTER Paper-Server (mit echtem Spark und echtem Plugin):
+    Befehle gehen in dessen Konsole (FIFO), das Log kommt aus logs/latest.log, Dateien von der Platte."""
+
+    def __init__(self, verzeichnis, plugin_sichtbar=True):
+        self.dir, self.plugin = verzeichnis, plugin_sichtbar
+        self.lock = threading.Lock()
+        self.befehle = []
+
+    @property
+    def log(self):
+        try:
+            with open(os.path.join(self.dir, "logs", "latest.log"), encoding="utf-8", errors="replace") as f:
+                return f.read().splitlines()[-1500:]
+        except OSError:
+            return []
+
+    def befehl(self, tok, cmd):
+        with self.lock:
+            self.befehle.append((tok, cmd))
+        with open(os.path.join(self.dir, "cmd"), "w", encoding="utf-8") as f:
+            f.write(cmd + "\n")
+
+    def datei(self, pfad):
+        if not self.plugin and "SparkAuslesenAgent" in pfad:
+            return None
+        try:
+            with open(os.path.join(self.dir, pfad), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    @property
+    def sperre(self):
+        try:
+            return json.loads(self.datei("plugins/SparkAuslesenAgent/lock.json") or self.__class__._leer)
+        except ValueError:
+            return json.loads(self._leer)
+
+    _leer = '{"owner": ""}'
+
+
 def starte(server):
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -150,11 +192,15 @@ def worker(szenario, port, token, startat):
 
 
 # ----------------------------------------------------------------------------------------------- Szenarien
+REAL = os.environ.get("SIM_REAL_DIR", "")
+
+
 def lauf(szenario, plugin, anzahl=2, extra_env=None):
-    srv = Server(plugin)
+    srv = RealServer(REAL, plugin) if REAL else Server(plugin)
     http_srv = starte(srv)
     port = http_srv.server_address[1]
     startat = time.time() + 6
+    extra_env = dict(extra_env or {}, **({"SIM_LIVE": "28", "SIM_WARTE": "4"} if REAL else {}))
     procs = []
     for i in range(anzahl):
         env = dict(os.environ, SPARK_AUSLESEN_HOME=tempfile.mkdtemp(prefix=f"pc{i}_"), PYTHONIOENCODING="utf-8", **(extra_env or {}))
@@ -192,8 +238,11 @@ def main():
     pruefe(any("hat gerade ein Profil gestartet" in t for t in texte), "der andere bekommt die Sperr-Meldung (wer hat es gestartet)")
     pruefe(len(zaehle(srv, "profiler start")) == 1, "am Server kommt nur ein 'profiler start' an")
     pruefe(any("Abholen nicht möglich" in x.get("stop", "") for x in (a, b)), "der Zweite kann das fremde Profil nicht abholen/stoppen")
-    pruefe(any("ANALYSE PROF" in x.get("stop", "") for x in (a, b)) and not any("ANALYSE LIVE" in x.get("stop", "") for x in (a, b)),
-           "der Starter bekommt sein eigenes Profil (Link PROF…)")
+    if REAL:
+        pruefe(any(re.search(r"ANALYSE [A-Za-z0-9]{6,}", x.get("stop", "")) for x in (a, b)), "der Starter bekommt einen Spark-Link seines Profils")
+    else:
+        pruefe(any("ANALYSE PROF" in x.get("stop", "") for x in (a, b)) and not any("ANALYSE LIVE" in x.get("stop", "") for x in (a, b)),
+               "der Starter bekommt sein eigenes Profil (Link PROF…)")
     pruefe(srv.sperre["owner"] == "", "Sperre ist nach dem Abholen wieder frei")
 
     print("== 2. Wie 1, aber OHNE Plugin (nur Spark-Schutz)")
