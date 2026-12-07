@@ -21,6 +21,7 @@ import spark_update  # noqa: E402
 import spark_extras  # noqa: E402
 import spark_wissen  # noqa: E402
 import spark_wo  # noqa: E402
+import spark_live  # noqa: E402
 
 
 # Befund-Thema -> passende Konfig-Empfehlungen (Pfad-Regex)
@@ -54,6 +55,7 @@ class Api:
         self._gh_lock = threading.Lock()
         self._gh_err = []
         self._waechter = spark_extras.Waechter()
+        self._live = spark_live.Live()
         self._selftest = False
 
     def _gh_run(self):
@@ -134,7 +136,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "ziel_spieler": int(c.get("ziel_spieler") or 0), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -677,13 +679,61 @@ class Api:
             return classify("[WARNUNG] Keine TPS-Antwort. Ist Spark installiert und der Server-Zugang (Crafty/RCON) eingerichtet?")
         return classify(f"[OK] Aktuelle TPS (letzte Minute): {v:.1f}")
 
+    # ---- Live-Ueberwachung
+    def live_start(self, opts=None):
+        import spark_github
+        c = spark_github.load_settings()
+        o = opts or {}
+        try:
+            iv = max(5, min(120, int(o.get("intervall") or c.get("live_intervall") or 10)))
+            sp = max(15, min(300, int(o.get("spark_alle") or c.get("live_spark_alle") or 30)))
+        except (TypeError, ValueError):
+            return {"ok": False, "msg": "Bitte gültige Sekundenwerte eingeben."}
+        spark_github.save_settings(live_intervall=iv, live_spark_alle=sp, live_autostart=bool(o.get("autostart", c.get("live_autostart"))))
+        c = spark_github.load_settings()
+        stats, spark = spark_live.quellen(c)
+        if not stats and not spark:
+            return {"ok": False, "msg": "Kein Server-Zugang eingerichtet. Unter Einstellungen Crafty (empfohlen) oder RCON eintragen."}
+        if self._live.laeuft:
+            self._live.stop()
+            time.sleep(0.2)
+        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep)
+        self._live.start(c)
+        return {"ok": True, "msg": "Live-Überwachung läuft."}
+
+    @staticmethod
+    def _piep():
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBeep(0x30)
+
+    def live_stop(self):
+        self._live.stop()
+        return True
+
+    def live_status(self, seit=None):
+        d = self._live.status(seit)
+        for a in d["alarme"]:
+            a["text"] = schoener(a["text"])
+        return d
+
+    def live_autostart(self):
+        import spark_github
+        c = spark_github.load_settings()
+        if c.get("live_autostart") and not self._live.laeuft:
+            try:
+                self.live_start({"autostart": True})
+            except Exception as e:
+                spark_extras.log(f"Live-Autostart: {e!r}")
+
     def waechter_background(self):
         import spark_github
 
         def loop():
             while True:
                 try:
-                    self._waechter.schritt(spark_github.load_settings())
+                    if not self._live.laeuft:      # die Live-Ueberwachung liefert die TPS bereits
+                        self._waechter.schritt(spark_github.load_settings())
                 except Exception as e:
                     self._waechter.fehler = repr(e)
                 time.sleep(30)
@@ -691,6 +741,8 @@ class Api:
 
     # ---- Server-Profile
     def _srv_reset(self):
+        if self._live.laeuft:
+            self._live.stop()
         self._last = None
         self._cfg = None
         self._waechter = spark_extras.Waechter()
@@ -1079,7 +1131,13 @@ def main():
         return selftest(sys.argv[2], sys.argv[3])
     api = Api()
     api._main = webview.create_window("Spark Auslesen " + __import__("spark_update").current_version(), html=PAGE, js_api=api, width=1180, height=800, min_size=(760, 520), text_select=True)
-    webview.start()
+    def hintergrund():
+        for fn in (api.gh_background, api.update_background, api.waechter_background, api.live_autostart):
+            try:
+                fn()
+            except Exception as e:
+                spark_extras.log(f"Hintergrund-Start {fn.__name__}: {e!r}")
+    webview.start(hintergrund)
 
 
 if __name__ == "__main__":

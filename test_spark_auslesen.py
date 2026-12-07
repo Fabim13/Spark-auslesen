@@ -1053,5 +1053,41 @@ _tx4 = sa.render_text(_hp["report"])
 assert "Speicher nach Plugin" in _tx4 and "Chunk-Objekte" in _tx4, _tx4
 print("8o Allocation, Kontext, Heap-Plugins OK")
 
+# --- Live-Ueberwachung
+import spark_live as _lv
+_tpstxt = lambda a, b: ("[11:36:53 INFO]: [x] TPS from last 5s, 10s, 1m, 5m, 15m:\n[11:36:53 INFO]: [x]  *%s, *%s, *%s, *20.0, *20.0\n"
+                        "[11:36:53 INFO]: [x] Tick durations (min/med/95%%ile/max ms) from last 10s, 1m:\n[11:36:53 INFO]: [x]  5.1/%s/13.8/25.8;  5.0/11.6/14.5/30.6\n"
+                        "[11:36:53 INFO]: [x] CPU usage from last 10s, 1m, 15m:\n[11:36:53 INFO]: [x]  3%%, 4%%, 3%%  (system)\n[11:36:53 INFO]: [x]  7%%, 4%%, 3%%  (process)\n") % (a, a, a, b)
+_pp = _lv.spark_parse(_tpstxt("19.5", "11.5"))
+assert _pp["tps1m"] == 19.5 and _pp["mspt_med"] == 11.5 and _pp["mspt_max"] == 25.8 and _pp["cpu_proc"] == 7 and _pp["cpu_sys"] == 3, _pp
+assert _lv.spark_parse("nichts") == {}
+_zeit = [1000.0]
+_st = {"running": True, "cpu": 5.0, "mem_percent": 44.0, "mem": 14e9, "online": 2, "max": 50, "players": "['A', 'B']", "started": "s1", "crashed": False}
+_sp = {"txt": _tpstxt("20.0", "11")}
+_sent = []
+_L = _lv.Live(lambda: dict(_st), lambda: _sp["txt"], lambda u, t: _sent.append(t), None, lambda: _zeit[0])
+_L.cfg = {"waechter_tps": 17, "live_spark_alle": 30, "discord_url": "https://discord.com/api/webhooks/1/x"}
+def _tick(dt=30):
+    _zeit[0] += dt
+    return _L.schritt()
+_tick(); assert not _L.alarme and _L.punkte[-1]["tps1m"] == 20.0
+_sp["txt"] = _tpstxt("11.0", "58")
+_tick(); assert "tps" not in _L.alarme                      # erst beim zweiten Mal
+_tick(); assert _L.alarme["tps"]["stufe"] == "KRITISCH" and "mspt" in _L.alarme and _sent, (_L.alarme, _sent)
+_n = len(_sent); _tick(); assert len(_sent) == _n, "Alarm nicht wiederholt melden"
+_sp["txt"] = _tpstxt("20.0", "11"); _tick(); assert "tps" not in _L.alarme and any("Wieder normal" in e["text"] for e in _L.ereignisse)
+_st.update(players="['A', 'C']", started="s2"); _tick(10)
+_tx = " ".join(e["text"] for e in _L.ereignisse)
+assert "C ist beigetreten" in _tx and "B hat verlassen" in _tx and "neu gestartet" in _tx, _tx
+_st.update(running=False, crashed=True); _tick(10); assert _L.alarme["offline"]["stufe"] == "KRITISCH" and "abgestürzt" in _L.alarme["offline"]["text"]
+_st.update(running=True, crashed=False); _tick(10); assert "offline" not in _L.alarme
+def _boom(): raise RuntimeError("weg")
+_L2 = _lv.Live(_boom, None, None, None, lambda: _zeit[0]); _L2.cfg = {}
+_L2.schritt(); assert "offline" not in _L2.alarme; _L2.schritt(); assert "offline" in _L2.alarme and _L2.fehler
+stt = _L.status(); assert stt["punkte"] and stt["summe"]["min_tps"] == 11.0 and stt["summe"]["max_spieler"] == 2
+_ap2 = _gui.Api(); _ap2._live = _L
+assert _ap2.live_status(1e12)["punkte"] == [] and _ap2.live_start({"intervall": "x"})["ok"] is False
+print("8p Live-Ueberwachung OK")
+
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

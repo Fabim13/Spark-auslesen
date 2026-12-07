@@ -123,6 +123,10 @@ class CraftyClient:
         lines = d.get("data") or []
         return [str(x) for x in lines][-MAX_LINES:]
 
+    def stats(self):
+        """Laufender Zustand: running, cpu, mem_percent, online, max, players, started, crashed."""
+        return self._auth_request("GET", f"/api/v2/servers/{self.server_id()}/stats").get("data") or {}
+
     def server_info(self):
         return self._auth_request("GET", f"/api/v2/servers/{self.server_id()}").get("data") or {}
 

@@ -47,6 +47,11 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
       check(await pg.evaluate(() => { const o = document.getElementById('out'); return o.offsetHeight > 0 && o.innerText.length > 40 && !o.innerText.includes('Noch keine Auswertung'); }), `${tag}: ${fn} zeigt Inhalt auf Seite ${v}`);
     }
     check(await pg.evaluate(() => ['h1', '#out', '.k', 'summary', '.chip', 'nav button', 'aside small'].every(q => { const e = document.querySelector(q); return !e || getComputedStyle(e).userSelect === 'text'; })), `${tag}: Texte markierbar`);
+    await pg.evaluate(() => nav('live')); await pg.waitForTimeout(600);
+    check(await pg.locator('#lv-kpis .k').count() >= 4, `${tag}: Live-Kennzahlen`);
+    check(await pg.locator('#lv-charts svg').count() >= 4, `${tag}: Live-Diagramme`);
+    check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
+    check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     await pg.evaluate(() => nav('wissen')); await pg.fill('#lf_ziel', '25'); await pg.click('text=Konfig auslesen'); await pg.waitForTimeout(500);
     check(await pg.locator('#out .pcard').count() >= 3, `${tag}: Leitfaden zeigt Aenderungen`);
     check(await pg.locator('#out .pcard .fix .o').first().innerText().then(x => /Wo:.*(Zeile|Abschnitt)/.test(x)), `${tag}: Leitfaden nennt genaue Stelle`);

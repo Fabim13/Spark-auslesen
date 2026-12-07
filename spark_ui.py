@@ -22,7 +22,7 @@ nav button.on{background:var(--sel);color:var(--text);box-shadow:inset 3px 0 0 v
 .spacer{flex:1}
 .status{padding:10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:5px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#46507a;margin-right:7px}
-.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
 /* Hauptbereich */
 main{flex:1;display:flex;flex-direction:column;min-width:0}
 #upbar{display:none;align-items:center;gap:12px;padding:8px 18px;background:var(--upbg);border-bottom:1px solid var(--upbd)}
@@ -151,6 +151,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
  <nav>
   <button id="n-auswerten" class="on" onclick="nav('auswerten')"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="t">Auswerten</span></button>
   <button class="xp" id="n-vergleichen" onclick="nav('vergleichen')"><span class="i"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M7 7l-4 8a4 4 0 0 0 8 0zM17 7l-4 8a4 4 0 0 0 8 0zM7 7h10"/></svg></span><span class="t">Vergleichen</span></button>
+  <button id="n-live" onclick="nav('live')"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span><span class="t">Live</span><span class="dot" id="n-live-dot" style="display:none"></span></button>
   <button id="n-verlauf" onclick="nav('verlauf')"><span class="i"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="t">Verlauf</span></button>
   <button class="xp" id="n-wissen" onclick="nav('wissen')"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M9 7h6"/></svg></span><span class="t">Wissen</span></button>
   <button id="n-konfigs" onclick="nav('konfigs')"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="t">Server-Configs</span></button>
@@ -210,6 +211,21 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <label>Nachher</label><input type="text" id="in2" placeholder="Link, Code oder Datei"><button class="b" onclick="pick('in2')">Datei …</button>
   </div><div class="actions"><button class="b p" onclick="cmp()">Vergleichen</button></div></div>
   <div class="out-wrap" id="ow-vergleichen"></div>
+ </section>
+
+ <!-- Live -->
+ <section class="page" id="p-live">
+  <div><h1>Live-Überwachung <span class="tag" id="lv-tag">aus</span></h1><div class="sub">Fragt den laufenden Server regelmäßig ab (Status über Crafty, TPS und Tick-Dauer über /spark tps), zeichnet den Verlauf auf und meldet Probleme sofort – im Programm und optional per Discord (Einstellungen → Lag-Wächter).</div></div>
+  <div class="card"><div class="row">
+   <button class="b p" id="lv-btn" onclick="liveToggle()">Überwachung starten</button>
+   <label class="sub">Status alle</label><select id="lv_iv" style="max-width:90px"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+   <label class="sub">TPS alle</label><select id="lv_sp" style="max-width:90px"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option></select>
+   <label class="chip" style="width:max-content"><input type="checkbox" id="lv_auto"> beim Programmstart automatisch starten</label>
+   <span class="msg" id="lv-msg"></span>
+  </div></div>
+  <div class="kpis" id="lv-kpis"></div>
+  <div class="card" id="lv-charts" style="display:none"></div>
+  <div class="card" id="lv-evc" style="display:none"><h2>Ereignisse</h2><div id="lv-ev"></div></div>
  </section>
 
  <!-- Verlauf -->
@@ -369,6 +385,7 @@ function nav(v){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id==='n-'+v));
   if(v==='einstellungen'){loadSettings();return}
   if(v==='konfigs'){loadConfigs();return}
+  if(v==='live'){liveInit();return}
   document.querySelectorAll('[id^="ow-"]').forEach(w=>{if(w.id!=='ow-'+v)w.innerHTML=''});   // nur ein Ausgabe-Block (#out) gleichzeitig, sonst schreiben Funktionen in den unsichtbaren
   $('ow-'+v).innerHTML=BAR.replace('@X@',v==='auswerten'?BAR_X:'');
   if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
@@ -563,6 +580,62 @@ async function pick(id){const p=await pywebview.api.pick_file();if(p){$(id).valu
 async function pickInto(id){const p=await pywebview.api.pick_file();if(p)$(id).value=p}
 function viewer(){pywebview.api.open_viewer($('in').value.trim())}
 $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+
+/* ---- Live-Ueberwachung */
+let liveOn=false,liveData=[],liveSeit=0,liveTimer=null,liveAlarmText='';
+function liveLvl(v,warn,bad,hi){if(v==null)return '';return (hi?v>=bad:v<=bad)?'KRITISCH':(hi?v>=warn:v<=warn)?'WARNUNG':'OK'}
+function liveChart(title,series,o){
+  o=o||{};const W=620,H=96,P=26;const pts=liveData;if(pts.length<2)return null;
+  const t0=pts[0].t,t1=pts[pts.length-1].t,span=Math.max(t1-t0,1);
+  let lo=o.min!=null?o.min:Infinity,hi=o.max!=null?o.max:-Infinity;
+  series.forEach(s=>pts.forEach(p=>{const v=p[s.k];if(v!=null){if(o.min==null)lo=Math.min(lo,v);if(o.max==null)hi=Math.max(hi,v)}}));
+  if(!isFinite(lo)||!isFinite(hi))return null;if(o.ref!=null)hi=Math.max(hi,Math.ceil(o.ref*1.2/10)*10);if(hi<=lo)hi=lo+1;
+  const X=t=>P+(W-P-4)*(t-t0)/span,Y=v=>H-14-(H-24)*(v-lo)/(hi-lo);
+  let svg='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
+  if(o.ref!=null)svg+='<line x1="'+P+'" x2="'+W+'" y1="'+Y(o.ref)+'" y2="'+Y(o.ref)+'" stroke="var(--warn)" stroke-dasharray="4 3" stroke-width="1"/>';
+  svg+='<text x="0" y="'+(Y(hi)+8)+'" font-size="9" fill="var(--muted)">'+hi.toFixed(o.dec||0)+'</text><text x="0" y="'+Y(lo)+'" font-size="9" fill="var(--muted)">'+lo.toFixed(o.dec||0)+'</text>';
+  series.forEach(s=>{let d='';pts.forEach(p=>{const v=p[s.k];if(v==null)return;d+=(d?'L':'M')+X(p.t).toFixed(1)+' '+Y(v).toFixed(1)});if(d)svg+='<path d="'+d+'" fill="none" stroke="'+s.c+'" stroke-width="1.6"/>'});
+  const f=t=>new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  svg+='<text x="'+P+'" y="'+(H-2)+'" font-size="9" fill="var(--muted)">'+f(t0)+'</text><text x="'+(W-4)+'" y="'+(H-2)+'" font-size="9" text-anchor="end" fill="var(--muted)">'+f(t1)+'</text></svg>';
+  const c=el('div');c.style.marginBottom='10px';const h=el('div','sub',title+'  ');h.style.cssText='margin:0 0 2px;font-size:12px';
+  series.forEach(s=>{const i=el('span',null,'■ '+s.l+'  ');i.style.color=s.c;h.appendChild(i)});c.appendChild(h);
+  const d=document.createElement('div');d.innerHTML=svg;c.appendChild(d);return c}
+function liveDraw(st){
+  const l=st.letzte||{};const g=$('lv-kpis');g.innerHTML='';
+  const k=(lab,val,sub,lvl)=>{const t=el('div','k '+(lvl||''));t.appendChild(el('small',null,lab));t.appendChild(el('b',null,val));if(sub)t.appendChild(el('i',null,sub));g.appendChild(t)};
+  if(l.running===false)k('Server','AUS','läuft nicht','KRITISCH');else if(l.running)k('Server','online','','OK');
+  if(l.tps1m!=null)k('TPS (1 min)',l.tps1m.toFixed(1),'10 s: '+(l.tps10s!=null?l.tps10s.toFixed(1):'–'),liveLvl(l.tps1m,19,15,false));
+  if(l.mspt_med!=null)k('Tick-Dauer (Median)',l.mspt_med.toFixed(0)+' ms','95 %: '+(l.mspt_p95!=null?l.mspt_p95.toFixed(0):'–')+' · max '+(l.mspt_max!=null?l.mspt_max.toFixed(0):'–'),liveLvl(l.mspt_med,35,50,true));
+  const cp=l.cpu_proc!=null?l.cpu_proc:l.cpu_jvm;if(cp!=null)k('Prozessor',cp.toFixed(0)+' %','Server-Prozess',liveLvl(cp,70,90,true));
+  if(l.ram!=null)k('Arbeitsspeicher',l.ram.toFixed(0)+' %',(l.ram_gb?l.ram_gb.toFixed(1)+' GB belegt':''),liveLvl(l.ram,80,92,true));
+  if(l.spieler!=null)k('Spieler',l.spieler+(l.max?' / '+l.max:''),'');
+  const cc=$('lv-charts');cc.innerHTML='';
+  [liveChart('TPS',[{k:'tps1m',c:'var(--acc)',l:'1 min'},{k:'tps10s',c:'var(--ok)',l:'10 s'}],{min:0,max:20,ref:19,dec:0}),
+   liveChart('Tick-Dauer in ms (50 ms = Limit)',[{k:'mspt_med',c:'var(--acc)',l:'Median'},{k:'mspt_p95',c:'var(--warn)',l:'95 %'}],{min:0,ref:50}),
+   liveChart('Prozessor in %',[{k:'cpu_proc',c:'var(--acc)',l:'Spark'},{k:'cpu_jvm',c:'var(--muted)',l:'Crafty'}],{min:0,max:100}),
+   liveChart('Arbeitsspeicher in %',[{k:'ram',c:'var(--acc)',l:'Server-Prozess'}],{min:0,max:100}),
+   liveChart('Spieler',[{k:'spieler',c:'var(--ok)',l:'online'}],{min:0})].forEach(x=>{if(x)cc.appendChild(x)});
+  cc.style.display=cc.children.length?'block':'none';
+  const ev=$('lv-ev');ev.innerHTML='';(st.ereignisse||[]).forEach(e=>{const r=el('div','it '+(e.stufe==='INFO'?'txt':e.stufe));r.appendChild(el('span','bd '+e.stufe,e.zeit));r.appendChild(el('span','m',e.text));ev.appendChild(r)});
+  $('lv-evc').style.display=(st.ereignisse||[]).length?'block':'none';
+  const s=st.summe||{};$('lv-msg').textContent=st.fehler||(s.messungen?s.messungen+' Messungen'+(s.min_tps!=null?' · niedrigste TPS '+s.min_tps.toFixed(1):'')+(s.max_spieler!=null?' · max. '+s.max_spieler+' Spieler':''):'')}
+async function liveRefresh(){
+  try{const st=await pywebview.api.live_status(liveSeit);
+    liveOn=st.laeuft;(st.punkte||[]).forEach(p=>{liveData.push(p);liveSeit=Math.max(liveSeit,p.t)});if(liveData.length>720)liveData=liveData.slice(-720);
+    $('lv-btn').textContent=liveOn?'Überwachung beenden':'Überwachung starten';$('lv-btn').classList.toggle('p',!liveOn);
+    $('lv-tag').textContent=liveOn?'läuft':'aus';$('lv-tag').className='tag'+(liveOn?' ok':'');
+    const a=st.alarme||[];liveAlarmText=a.map(x=>x.text).join(' · ');
+    const d=$('n-live-dot');d.style.display=liveOn?'inline-block':'none';d.className='dot '+(a.length?'bad':'ok');
+    const b=$('alarm');if(liveAlarmText){b.textContent='Live: '+liveAlarmText;b.classList.add('on')}else if(b.dataset.live){b.classList.remove('on')}b.dataset.live=liveAlarmText?'1':'';
+    if(view==='live')liveDraw(st)}catch(e){}
+}
+async function liveToggle(){
+  if(liveOn){await pywebview.api.live_stop();liveOn=false;liveRefresh();return}
+  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked});
+  $('lv-msg').textContent=r.msg;if(r.ok){liveData=[];liveSeit=0;liveRefresh()}}
+async function liveInit(){
+  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart}catch(e){}
+  liveRefresh()}
 /* ---- Programm-Update */
 function upinst(){wrap(pywebview.api.update_install(),'Update')}
 async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('s_update').textContent=u.text}catch(e){}}
@@ -760,9 +833,9 @@ async function refreshStatus(){
    $('live-sub').textContent=s.live_hint;
    if(!newsShown){newsShown=true;showWhatsNew()}
    if(!s.server_ok&&!s.wizard&&!wizShown){wizShown=true;setupWizard()}
-   try{const w=await pywebview.api.waechter_status();const a=$('alarm');if(w.alarm){a.textContent=w.alarm;a.classList.add('on')}else a.classList.remove('on')}catch(e){}
+   try{const w=await pywebview.api.waechter_status();const a=$('alarm');if(liveAlarmText){}else if(w.alarm){a.textContent=w.alarm;a.classList.add('on')}else a.classList.remove('on')}catch(e){}
   }catch(e){}
 }
-window.addEventListener('pywebviewready',()=>{refreshStatus();upload();setInterval(refreshStatus,60000);setInterval(upload,300000)});
+window.addEventListener('pywebviewready',()=>{refreshStatus();upload();liveRefresh();setInterval(liveRefresh,4000);setInterval(refreshStatus,60000);setInterval(upload,300000)});
 document.addEventListener('DOMContentLoaded',()=>nav('auswerten'));
 </script></body></html>"""
