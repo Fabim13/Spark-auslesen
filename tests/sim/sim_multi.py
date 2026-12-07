@@ -188,6 +188,11 @@ def worker(szenario, port, token, startat):
         out["live"] = {"ok": r.get("ok"), "agent": st["agent"].get("aktiv"), "punkte": len(st["punkte"]), "quelle": (st["letzte"] or {}).get("quelle"),
                        "tps": max([p.get("tps1m") or 0 for p in st["punkte"]] or [0]), "fehler": st["fehler"]}
         api.live_stop()
+        if not st["agent"].get("aktiv"):                      # Diagnose: Spark-Weg direkt probieren
+            import spark_live, spark_github
+            _, sp = spark_live.quellen(spark_github.load_settings())
+            t = sp()
+            out["diag"] = {"antwort": (t or "")[-400:], "parse": spark_live.spark_parse(t or "")}
     print("RESULT " + json.dumps(out, ensure_ascii=False), flush=True)
 
 
