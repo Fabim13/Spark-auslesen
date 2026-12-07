@@ -15,7 +15,7 @@ public final class BurnTest extends JavaPlugin {
     void burn() {
         // Alle 30 Minuten (nach der Uhr) 3 Minuten lang Lag: Ticks von ca. 80 ms -> TPS faellt auf etwa 12
         long minute = (System.currentTimeMillis() / 60000L) % 30L;
-        long ende = System.nanoTime() + (minute >= 20 && minute <= 22 ? 80_000_000L : 8_000_000L);
+        long ende = System.nanoTime() + (!Boolean.getBoolean("burn.keinlag") && minute >= 20 && minute <= 22 ? 80_000_000L : 8_000_000L);
         double x = 1;
         while (System.nanoTime() < ende) {
             for (int i = 0; i < 200; i++) x += Math.sqrt(x + i);

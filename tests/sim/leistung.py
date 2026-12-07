@@ -33,7 +33,7 @@ def lauf(name, paper, plugins, port, root, messdauer=70):
     open(os.path.join(d, "server.properties"), "w").write(
         f"online-mode=false\nview-distance=4\nsimulation-distance=4\nserver-port={port}\nlevel-type=minecraft\\:flat\n")
     logf = open(os.path.join(d, "server.log"), "w")
-    p = subprocess.Popen(["java", "-Xmx1G", "-jar", "paper.jar", "--nogui"], cwd=d, stdin=subprocess.PIPE, stdout=logf, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(["java", "-Xmx1G", "-Dburn.keinlag=true", "-jar", "paper.jar", "--nogui"], cwd=d, stdin=subprocess.PIPE, stdout=logf, stderr=subprocess.STDOUT, text=True)
 
     def senden(c):
         p.stdin.write(c + "\n")
