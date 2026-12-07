@@ -31,8 +31,58 @@ jobs:
         with:
           name: UI-Screenshots
           path: ui-shots
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - name: Plugin bauen (Version 1.0.<Anzahl Commits>)
+        run: |
+          mvn -B -q -f plugin/pom.xml -Dagent.version=1.0.$(git rev-list --count HEAD) package
+          ls -l plugin/target/SparkAuslesenAgent.jar
+      - name: Mit echtem Paper-Server testen (live.json muss entstehen)
+        run: |
+          UA="spark-auslesen-ci/1.0 (https://github.com/Fabim13/Spark-auslesen)"
+          VER=$(curl -fsS -H "User-Agent: $UA" https://fill.papermc.io/v3/projects/paper | jq -r '.versions | to_entries[0] | .value[0]')
+          URL=$(curl -fsS -H "User-Agent: $UA" "https://fill.papermc.io/v3/projects/paper/versions/$VER/builds" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // first(.[] | .downloads."server:default".url)')
+          echo "Paper $VER: $URL"
+          mkdir -p srv/plugins && cd srv
+          curl -fsSL -H "User-Agent: $UA" -o paper.jar "$URL"
+          cp ../plugin/target/SparkAuslesenAgent.jar plugins/
+          echo "eula=true" > eula.txt
+          printf 'online-mode=false\nview-distance=4\nsimulation-distance=4\nserver-port=25599\nlevel-type=minecraft\:flat\n' > server.properties
+          (sleep 3600 | java -Xmx1G -jar paper.jar --nogui > server.log 2>&1) &
+          ok=0
+          for i in $(seq 1 90); do
+            sleep 4
+            if [ -f plugins/SparkAuslesenAgent/live.json ] && grep -q '"sampler"' plugins/SparkAuslesenAgent/live.json; then ok=1; break; fi
+          done
+          sleep 12
+          echo "=== server.log (Ende) ==="; tail -n 40 server.log
+          echo "=== live.json ==="; cat plugins/SparkAuslesenAgent/live.json || true
+          pkill -f paper.jar || true
+          [ "$ok" = 1 ] || { echo "live.json fehlt"; exit 1; }
+          python3 - <<'PY'
+          import json
+          d = json.load(open("plugins/SparkAuslesenAgent/live.json"))
+          assert d["v"] == 1 and len(d["tps"]) == 3, d
+          assert d["sampler"]["n"] > 0, "Sampler hat keine Stichproben"
+          assert d["welten"] and d["jvm"]["heap_max"] > 0
+          assert len(d["verlauf"]) >= 1
+          print("OK:", d["server"], "TPS", d["tps"], "Stichproben", d["sampler"]["n"], "Verlauf", len(d["verlauf"]))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SparkAuslesenAgent-Plugin
+          path: |
+            plugin/target/SparkAuslesenAgent.jar
+            srv/server.log
+            srv/plugins/SparkAuslesenAgent/live.json
   build:
-    needs: ui-tests
+    needs: [ui-tests, plugin]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -51,6 +101,10 @@ jobs:
       - run: |
           python -m pip install pyftpdlib
           python test_spark_auslesen.py
+      - uses: actions/download-artifact@v4
+        with: { name: SparkAuslesenAgent-Plugin, path: agent-dl }
+      - name: Plugin-Jar fuer das Release bereitlegen
+        run: Copy-Item agent-dl\plugin\target\SparkAuslesenAgent.jar SparkAuslesenAgent.jar
       - run: |
           python -m pip install pyinstaller pywebview paramiko
           python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --add-data "wissen.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_update --hidden-import spark_ui --hidden-import spark_text --hidden-import spark_extras --hidden-import spark_wissen --hidden-import spark_bericht --hidden-import version spark_gui.py
@@ -116,7 +170,7 @@ jobs:
           name: SparkAuslesen-Setup
           path: Output/SparkAuslesen-Setup.exe
       - if: github.event_name == 'release'
-        run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe SparkAuslesenAgent.jar --clobber
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
       - name: main nachziehen (nur Fast-Forward, nach gruenen Tests)
         if: startsWith(github.ref, 'refs/heads/claude/') && github.event_name == 'push'
@@ -132,9 +186,9 @@ jobs:
         run: |
           gh release view "v$env:VERSION" 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "v$env:VERSION" Output/SparkAuslesen-Setup.exe --clobber
+            gh release upload "v$env:VERSION" Output/SparkAuslesen-Setup.exe SparkAuslesenAgent.jar --clobber
           } else {
-            gh release create "v$env:VERSION" Output/SparkAuslesen-Setup.exe --target "${{ github.sha }}" --title "Spark Auslesen $env:VERSION" --notes-file RELEASE_NOTES.md --generate-notes
+            gh release create "v$env:VERSION" Output/SparkAuslesen-Setup.exe SparkAuslesenAgent.jar --target "${{ github.sha }}" --title "Spark Auslesen $env:VERSION" --notes-file RELEASE_NOTES.md --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw "Release konnte nicht erstellt/aktualisiert werden" }
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }

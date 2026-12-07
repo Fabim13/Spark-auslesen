@@ -1,0 +1,19 @@
+# SparkAuslesenAgent - passiver Live-Daten-Lieferant fuer "Spark Auslesen".
+# Das Plugin schreibt nur die Datei plugins/SparkAuslesenAgent/live.json (kein Chat, keine Befehle, kein offener Port).
+
+# Wie oft live.json aktualisiert wird (Sekunden, 2-60)
+intervall_sek: 10
+
+# Verlauf in live.json (Anzahl Messpunkte; bei 10 s Abstand: 180 = 30 Minuten)
+verlauf_punkte: 180
+
+sampler:
+  # Misst, welches Plugin den Haupt-Thread gerade beschaeftigt ("was verbraucht Last").
+  aktiv: true
+  # Abstand der Stichproben in Millisekunden (10-100). Kleiner = genauer, aber etwas mehr Aufwand.
+  intervall_ms: 20
+
+hotspots:
+  # Zaehlt in grossen Abstaenden Entities nach Typ und Chunk (findet Mob-Farmen & Item-Haufen).
+  aktiv: true
+  intervall_sek: 60

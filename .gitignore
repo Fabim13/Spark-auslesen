@@ -4,3 +4,5 @@ dist/
 build/
 *.spec
 __pycache__/
+plugin/target/
+srv/

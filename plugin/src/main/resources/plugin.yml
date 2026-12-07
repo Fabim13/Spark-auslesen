@@ -1,0 +1,7 @@
+name: SparkAuslesenAgent
+version: '${project.version}'
+main: de.sparkauslesen.agent.AgentPlugin
+api-version: '1.21'
+description: Passiver Live-Daten-Lieferant fuer das Programm "Spark Auslesen". Keine Befehle, keine Chat-Ausgabe, kein offener Port.
+authors: [Spark-Auslesen]
+website: https://github.com/Fabim13/Spark-auslesen
