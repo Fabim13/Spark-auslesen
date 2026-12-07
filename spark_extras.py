@@ -178,10 +178,14 @@ def tps_abfragen(cfg):
         d = spark_agent.lesen(cl)           # Plugin vorhanden: Datei lesen statt Befehl in die Konsole zu schicken (mehrere PCs!)
         if d and abs(time.time() - (d.get("t") or 0) / 1000.0) < 300 and d.get("tps"):
             return float(d["tps"][0])
+        vor = sum(1 for z in cl.log_lines(file=False) if "TPS from last" in z)
         cl.command("spark tps")
         for _ in range(5):
             time.sleep(2)
-            v = tps_parse("\n".join(cl.log_lines(file=False)[-40:]))
+            zeilen = cl.log_lines(file=False)
+            if sum(1 for z in zeilen if "TPS from last" in z) == vor:      # noch keine neue Antwort (alte nicht als aktuell lesen)
+                continue
+            v = tps_parse("\n".join(zeilen[-40:]))
             if v is not None:
                 return v
         return None

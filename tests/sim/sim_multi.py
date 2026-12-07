@@ -28,7 +28,7 @@ class Server:
 
     def add(self, *zeilen):
         for z in zeilen:
-            self.log.append(f"[10:{len(self.log) // 60:02d}:{len(self.log) % 60:02d} INFO]: [⚡] {z}")
+            self.log.append(f"[{time.strftime('%H:%M:%S')} INFO]: [⚡] {z}")      # echte Sekunden: gleiche Zeilen moeglich
 
     def befehl(self, tok, cmd):
         with self.lock:

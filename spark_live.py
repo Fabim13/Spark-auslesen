@@ -348,16 +348,17 @@ def quellen(cfg):
             return cl.stats()
 
         def spark():
-            def letzter():
-                t = "\n".join(cl.log_lines(file=False)[-60:])
-                z = [l for l in t.splitlines() if "TPS from last" in l]
-                return t, (z[-1] if z else "")
-            _, vor = letzter()
+            def stand():
+                zeilen = cl.log_lines(file=False)
+                # Neue Antwort erkennen ueber die ANZAHL der Antworten (nicht ueber den Zeilentext: zwei PCs koennen in derselben Sekunde
+                # dieselbe Zeile erzeugen)
+                return "\n".join(zeilen[-60:]), sum(1 for z in zeilen if "TPS from last" in z)
+            _, vor = stand()
             cl.command("spark tps")
             for _ in range(6):
                 time.sleep(1.5)
-                t, nach = letzter()
-                if nach and nach != vor:
+                t, nach = stand()
+                if nach > vor or (nach != vor and nach > 0):
                     return t
             return None
         return stats, spark
