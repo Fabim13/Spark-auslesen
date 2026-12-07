@@ -20,7 +20,7 @@ import org.bukkit.plugin.Plugin;
 final class Sampler implements Runnable {
     /** Ergebnis eines Zeitfensters. */
     static final class Fenster {
-        long n, aktiv;
+        long n, aktiv, pauseSumNs, pauseMaxNs;
         final Map<String, Integer> plugins = new HashMap<>();
         final Map<String, Integer> einstiege = new HashMap<>();
         final Map<String, Integer> heiss = new HashMap<>();
@@ -101,7 +101,9 @@ final class Sampler implements Runnable {
                 Thread.sleep(intervallMs);
                 Thread t = haupt;
                 if (t == null || !t.isAlive()) continue;
+                long p0 = System.nanoTime();
                 StackTraceElement[] st = t.getStackTrace();
+                long pause = System.nanoTime() - p0;      // so lange hat die Stichprobe den Haupt-Thread aufgehalten (inkl. Warten auf den Safepoint)
                 boolean idle = leerlauf(st);
                 String hot = null, einstieg = null;
                 List<String> gefunden = new ArrayList<>(4);
@@ -118,6 +120,8 @@ final class Sampler implements Runnable {
                 synchronized (lock) {
                     Fenster f = fenster;
                     f.n++;
+                    f.pauseSumNs += pause;
+                    if (pause > f.pauseMaxNs) f.pauseMaxNs = pause;
                     if (idle) continue;
                     f.aktiv++;
                     for (String p : gefunden) f.plugins.merge(p, 1, Integer::sum);

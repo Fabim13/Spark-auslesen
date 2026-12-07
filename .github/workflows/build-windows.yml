@@ -44,6 +44,8 @@ jobs:
         run: |
           mvn -B -q -f plugin/pom.xml -Dagent.version=1.0.$(git rev-list --count HEAD) package
           ls -l plugin/target/SparkAuslesenAgent.jar
+          mvn -B -q -f plugin/burn/pom.xml package
+          ls -l plugin/burn/target/BurnTest.jar
       - name: Mit echtem Paper-Server testen (live.json muss entstehen)
         run: |
           UA="spark-auslesen-ci/1.0 (https://github.com/Fabim13/Spark-auslesen)"
@@ -75,6 +77,10 @@ jobs:
           echo "=== server.log (Ende) ==="; tail -n 40 server.log
           echo "=== live.json ==="; head -c 3000 plugins/SparkAuslesenAgent/live.json || true; echo
           pkill -f paper.jar || true
+          sleep 3
+          # Leistung + Vollstaendigkeit: zwei Laeufe mit gleicher Last (ohne/mit Agent) und Pruefung der live.json
+          python3 ../tests/sim/leistung.py paper.jar ../plugin/target/SparkAuslesenAgent.jar ../plugin/burn/target/BurnTest.jar leistung > ../leistung.log 2>&1 || { echo "Leistungstest fehlgeschlagen"; ok=0; }
+          cat ../leistung.log
           [ "$ok" = 1 ] || { echo "live.json fehlt"; exit 1; }
           python3 - <<'PY'
           import json
@@ -94,6 +100,7 @@ jobs:
             plugin/target/SparkAuslesenAgent.jar
             srv/server.log
             sim_real.log
+            leistung.log
             srv/plugins/SparkAuslesenAgent/live.json
   build:
     needs: [ui-tests, plugin]

@@ -1,0 +1,122 @@
+"""Leistung und Vollstaendigkeit des Plugins SparkAuslesenAgent auf einem ECHTEN Paper-Server.
+Zwei Laeufe mit gleicher Last (BurnTest: ~8 ms pro Tick, 240 Entities): A ohne Agent, B mit Agent. Verglichen wird die Tick-Dauer laut Spark.
+Dann wird live.json auf Vollstaendigkeit und Plausibilitaet geprueft (BurnTest muss als groesster Verbraucher erkannt werden).
+Aufruf: leistung.py <paper.jar> <agent.jar> <burn.jar> <arbeitsordner>"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HIER, "..", ".."))
+import spark_live  # noqa: E402
+
+FAILS = []
+
+
+def pruefe(bed, text):
+    print(("  ok:   " if bed else "  FAIL: ") + text, flush=True)
+    if not bed:
+        FAILS.append(text)
+
+
+def lauf(name, paper, plugins, port, root, messdauer=70):
+    d = os.path.join(root, name)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(os.path.join(d, "plugins"))
+    shutil.copy(paper, os.path.join(d, "paper.jar"))
+    for p in plugins:
+        shutil.copy(p, os.path.join(d, "plugins"))
+    open(os.path.join(d, "eula.txt"), "w").write("eula=true\n")
+    open(os.path.join(d, "server.properties"), "w").write(
+        f"online-mode=false\nview-distance=4\nsimulation-distance=4\nserver-port={port}\nlevel-type=minecraft\\:flat\n")
+    logf = open(os.path.join(d, "server.log"), "w")
+    p = subprocess.Popen(["java", "-Xmx1G", "-jar", "paper.jar", "--nogui"], cwd=d, stdin=subprocess.PIPE, stdout=logf, stderr=subprocess.STDOUT, text=True)
+
+    def senden(c):
+        p.stdin.write(c + "\n")
+        p.stdin.flush()
+
+    def log():
+        with open(os.path.join(d, "server.log"), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    t0 = time.time()
+    while "Done (" not in log() and time.time() - t0 < 240:
+        time.sleep(2)
+    for x in range(0, 66, 6):                       # 11 x 11 Positionen x 2 = 242 Entities in den Spawn-Chunks
+        for z in range(0, 66, 6):
+            for _ in range(2):
+                senden(f"execute in minecraft:overworld run summon minecraft:armor_stand {x}.5 100 {z}.5")
+    time.sleep(20)                                   # Einschwingen
+    time.sleep(messdauer)
+    senden("spark tps")
+    time.sleep(4)
+    senden("spark tps")
+    time.sleep(4)
+    text = log()
+    m = spark_live.spark_parse(text)
+    live = None
+    try:
+        live = json.load(open(os.path.join(d, "plugins", "SparkAuslesenAgent", "live.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    senden("stop")
+    try:
+        p.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        p.kill()
+    return m, live
+
+
+def main(paper, agent, burn, root):
+    print("== Lauf A: nur BurnTest (ohne Agent)", flush=True)
+    a, _ = lauf("A", paper, [burn], 25611, root)
+    print("   ", {k: a.get(k) for k in ("tps1m", "mspt_med", "mspt_p95", "mspt_max", "cpu_proc")})
+    print("== Lauf B: BurnTest + SparkAuslesenAgent", flush=True)
+    b, live = lauf("B", paper, [burn, agent], 25612, root)
+    print("   ", {k: b.get(k) for k in ("tps1m", "mspt_med", "mspt_p95", "mspt_max", "cpu_proc")})
+
+    print("== Leistung: Mehraufwand durch den Agent (gleiche Last)")
+    pruefe(bool(a) and bool(b), "Spark-Tickwerte beider Läufe gelesen")
+    if a and b:
+        dm, dp = b["mspt_med"] - a["mspt_med"], b["mspt_p95"] - a["mspt_p95"]
+        print(f"   Median: {a['mspt_med']:.2f} -> {b['mspt_med']:.2f} ms ({dm:+.2f}); 95 %: {a['mspt_p95']:.2f} -> {b['mspt_p95']:.2f} ms ({dp:+.2f})")
+        pruefe(dm <= 1.5, f"Tick-Median steigt höchstens um 1,5 ms ({dm:+.2f})")
+        pruefe(dp <= 4.0, f"95-%-Tick steigt höchstens um 4 ms ({dp:+.2f})")
+        pruefe(b["tps1m"] >= 19.0, f"TPS bleibt bei {b['tps1m']}")
+
+    print("== Vollständigkeit und Plausibilität der live.json")
+    pruefe(live is not None, "live.json vorhanden und gültig")
+    if live:
+        s, sa_, j = live["sampler"], live["selbst"], live["jvm"]
+        pruefe(len(live["tps"]) == 3 and all(isinstance(x, (int, float)) for x in live["tps"]), f"TPS (1m/5m/15m): {live['tps']}")
+        pruefe(5 <= live["mspt"]["med"] <= 40 and live["mspt"]["p95"] >= live["mspt"]["med"] and live["mspt"]["max"] >= live["mspt"]["p95"],
+               f"Tick-Dauer plausibel zur Last (Median {live['mspt']['med']:.1f}, 95 % {live['mspt']['p95']:.1f}, max {live['mspt']['max']:.1f} ms)")
+        pruefe(j["heap_max"] > 0 and 0 < j["heap_used"] <= j["heap_max"] and j["cpu_proc"] >= 0, f"JVM: Heap {j['heap_used'] >> 20}/{j['heap_max'] >> 20} MB, CPU {j['cpu_proc']:.0f} %")
+        w = {x["name"]: x for x in live["welten"]}
+        ow = w.get("world")
+        pruefe(ow is not None and ow["entities"] >= 200 and ow["chunks"] > 0, f"Welt-Zähler: {ow}")
+        h = live["hotspots"] or {}
+        pruefe((h.get("typen") or {}).get("armor_stand", 0) >= 200, f"Entity-Hotspots nach Typ: {h.get('typen')}")
+        pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
+        anteil = s["plugins"].get("BurnTest", 0) / max(1, s["aktiv"])
+        pruefe(s["n"] > 100 and 0.05 <= s["aktiv"] / s["n"] <= 0.6, f"Stichproben {s['n']}, davon aktiv {s['aktiv']} ({100 * s['aktiv'] / max(1, s['n']):.0f} %)")
+        pruefe(anteil >= 0.5 and max(s["plugins"], key=s["plugins"].get) == "BurnTest", f"BurnTest als größter Verbraucher erkannt ({100 * anteil:.0f} % der aktiven Zeit): {s['plugins']}")
+        pruefe(any(k.startswith("BurnTest: ") and "burn" in k for k in s["einstiege"]), f"Einstiegspunkt erkannt: {s['einstiege']}")
+        pruefe(len(s["heiss"]) >= 1, f"heißeste Methoden: {s['heiss']}")
+        pruefe(any("BurnTest" in (v.get("pl") or {}) for v in live["verlauf"]), f"Verlauf enthält Plugin-Anteile ({len(live['verlauf'])} Punkte)")
+        print(f"   Eigener Aufwand: Messung {sa_['messen_ms']:.2f} ms (max {sa_['messen_ms_max']:.2f}), Hotspot-Zählung {sa_['hotspot_ms']:.0f} ms gesamt auf viele Ticks verteilt, "
+              f"Stichprobe hält den Haupt-Thread {s['pause_us_avg']:.0f} µs (max {s['pause_us_max']:.0f} µs) auf")
+        pruefe(sa_["messen_ms"] < 5 and sa_["messen_ms_max"] < 25, "Messung auf dem Haupt-Thread kostet unter 5 ms (max unter 25 ms)")
+        pruefe(s["pause_us_avg"] < 500, "eine Stichprobe hält den Haupt-Thread im Schnitt unter 0,5 ms auf")
+        pruefe(sa_["hotspot_ms"] < 300, "Entity-Zählung insgesamt unter 300 ms")
+        print("   Server:", live["server"])
+    print("\nERGEBNIS:", "ALLES OK" if not FAILS else f"{len(FAILS)} FEHLER")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*[os.path.abspath(x) for x in sys.argv[1:5]]))

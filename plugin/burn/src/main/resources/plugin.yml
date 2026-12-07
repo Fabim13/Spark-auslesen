@@ -1,0 +1,5 @@
+name: BurnTest
+version: '${project.version}'
+main: de.sparkauslesen.burn.BurnTest
+api-version: '1.21'
+description: NUR FUER DIE CI - verbraucht absichtlich Rechenzeit, um die Messung des Agents zu pruefen.

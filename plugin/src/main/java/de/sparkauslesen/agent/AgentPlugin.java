@@ -141,7 +141,10 @@ public final class AgentPlugin extends JavaPlugin {
     }
 
     // ---- laeuft auf dem Haupt-Thread (Welt-Zaehler brauchen ihn)
+    private double messenMsLetzte, messenMsMax;
+
     private void messen() {
+        final long m0 = System.nanoTime();
         try {
             long jetzt = System.currentTimeMillis();
             double[] tps = Bukkit.getTPS();
@@ -208,7 +211,8 @@ public final class AgentPlugin extends JavaPlugin {
             double aktivProz = 0;
             if (sampler != null) {
                 Sampler.Fenster f = sampler.abholen();
-                j.key("sampler").obj().kv("n", f.n).kv("aktiv", f.aktiv);
+                j.key("sampler").obj().kv("n", f.n).kv("aktiv", f.aktiv)
+                        .kv("pause_us_avg", f.n > 0 ? f.pauseSumNs / 1000.0 / f.n : 0).kv("pause_us_max", f.pauseMaxNs / 1000.0);
                 j.numMap("plugins", top(f.plugins, 12));
                 j.numMap("einstiege", top(f.einstiege, 10));
                 j.numMap("heiss", top(f.heiss, 10));
@@ -224,10 +228,13 @@ public final class AgentPlugin extends JavaPlugin {
             verlauf.addLast(h.toString());
             while (verlauf.size() > verlaufMax) verlauf.removeFirst();
             j.key("verlauf").raw("[" + String.join(",", verlauf) + "]");
+            j.key("selbst").obj().kv("messen_ms", messenMsLetzte).kv("messen_ms_max", messenMsMax).kv("hotspot_ms", hotspotsMs).endObj();
             j.endObj();
 
             final String text = j.toString();
             schreiber.execute(() -> schreiben(datei, text));
+            messenMsLetzte = (System.nanoTime() - m0) / 1_000_000.0;
+            if (messenMsLetzte > messenMsMax) messenMsMax = messenMsLetzte;
         } catch (Throwable t) {
             getLogger().warning("Messung fehlgeschlagen: " + t);
         }
