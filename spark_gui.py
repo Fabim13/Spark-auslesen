@@ -22,6 +22,7 @@ import spark_extras  # noqa: E402
 import spark_wissen  # noqa: E402
 import spark_wo  # noqa: E402
 import spark_live  # noqa: E402
+import spark_dauer  # noqa: E402
 
 
 # Befund-Thema -> passende Konfig-Empfehlungen (Pfad-Regex)
@@ -136,7 +137,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "live_last": bool(c.get("live_last")), "live_last_dauer": c.get("live_last_dauer"), "live_last_pause": c.get("live_last_pause"), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "live_last": bool(c.get("live_last")), "live_last_pause": c.get("live_last_pause"), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -690,12 +691,11 @@ class Api:
         except (TypeError, ValueError):
             return {"ok": False, "msg": "Bitte gültige Sekundenwerte eingeben."}
         try:
-            ld = max(20, min(180, int(o.get("last_dauer") or c.get("live_last_dauer") or 45)))
-            lp = max(5, min(900, int(o.get("last_pause") or c.get("live_last_pause") or 60)))
+            lp = max(30, min(1800, int(o.get("last_pause") or c.get("live_last_pause") or 300)))
         except (TypeError, ValueError):
             return {"ok": False, "msg": "Bitte gültige Sekundenwerte eingeben."}
         spark_github.save_settings(live_intervall=iv, live_spark_alle=sp, live_autostart=bool(o.get("autostart", c.get("live_autostart"))),
-                                   live_last=bool(o.get("last", c.get("live_last"))), live_last_dauer=ld, live_last_pause=lp)
+                                   live_last=bool(o.get("last", c.get("live_last"))), live_last_pause=lp)
         c = spark_github.load_settings()
         stats, spark = spark_live.quellen(c)
         if not stats and not spark:
@@ -703,8 +703,20 @@ class Api:
         if self._live.laeuft:
             self._live.stop()
             time.sleep(0.2)
-        analyse = lambda code: sa.analyse_data(*sa.load(code), {})
-        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep, profil=spark_live.profil_quelle(c, analyse))
+        snap = spark_dauer.snapshot_quelle(c)
+        bc = ("?", "")
+        if o.get("last", c.get("live_last")) and snap:
+            try:
+                bc = spark_dauer.broadcast_status(c)
+            except Exception as e:
+                bc = ("?", f"Prüfung fehlgeschlagen: {e}")
+            if bc[0] != "aus" and not o.get("trotzdem"):
+                snap = None
+        self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep, snapshot=snap)
+        self._live.last["broadcast"] = bc[0]
+        if o.get("last") and not snap:
+            self._live.last["hinweis"] = ("Dauer-Analyse nicht gestartet: Spark meldet sonst jeden Schnappschuss an alle Admins im Chat. "
+                                          "Erst die Meldungen abschalten (Anleitung unten) – oder „trotzdem“ wählen.")
         self._live.start(c)
         return {"ok": True, "msg": "Live-Überwachung läuft."}
 
@@ -726,6 +738,19 @@ class Api:
         if d["last"].get("ergebnis") and d["last"]["ergebnis"].get("einstiege"):
             d["last"]["ergebnis"] = dict(d["last"]["ergebnis"], einstiege={k: [[round(p, 1), pl, schoener(me)] for p, pl, me in v] for k, v in d["last"]["ergebnis"]["einstiege"].items()})
         return d
+
+    def live_dauer(self):
+        """Verlauf der Zeitfenster (je ca. 1 Minute) aus dem Spark-Hintergrund-Profiler."""
+        return {"v": self._live.dauer.version, "fenster": self._live.dauer.kurve()[-720:]}
+
+    def live_broadcast(self):
+        """Werden Spark-Meldungen an Admins im Chat gesendet? + Anleitung zum Abschalten."""
+        import spark_github
+        try:
+            st, txt = spark_dauer.broadcast_status(spark_github.load_settings())
+        except Exception as e:
+            st, txt = "?", f"Prüfung fehlgeschlagen: {e}"
+        return dict(spark_dauer.anleitung(), status=st, text=txt)
 
     def live_autostart(self):
         import spark_github

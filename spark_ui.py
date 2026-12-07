@@ -224,12 +224,14 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <span class="msg" id="lv-msg"></span>
   </div>
   <div class="row" style="margin-top:8px">
-   <label class="chip" style="width:max-content" title="Nimmt im Hintergrund laufend kurze Spark-Profile auf und zeigt, was gerade die meiste Last verbraucht. Jedes Profil wird (wie bei /spark profiler) auf spark.lucko.me hochgeladen."><input type="checkbox" id="lv_last"> Last-Analyse: zeigen, was die Last verbraucht</label>
-   <label class="sub">Messdauer</label><select id="lv_ld" style="max-width:90px"><option value="30">30 s</option><option value="45" selected>45 s</option><option value="90">90 s</option></select>
-   <label class="sub">Pause</label><select id="lv_lp" style="max-width:90px"><option value="15">15 s</option><option value="60" selected>1 min</option><option value="180">3 min</option><option value="300">5 min</option></select>
+   <label class="chip" style="width:max-content" title="Liest den Hintergrund-Profiler, den Spark ohnehin dauerhaft mitlaufen lässt (/spark profiler open). Es wird kein Profil gestartet oder gestoppt."><input type="checkbox" id="lv_last"> Dauer-Analyse: Verlauf und Last-Verbraucher</label>
+   <label class="sub">Daten holen alle</label><select id="lv_lp" style="max-width:90px"><option value="60">1 min</option><option value="180">3 min</option><option value="300" selected>5 min</option><option value="600">10 min</option></select>
+   <label class="chip" style="width:max-content" title="Nur wählen, wenn du die Chat-Meldungen von Spark in Kauf nimmst."><input type="checkbox" id="lv_trotz"> trotzdem (Admins sehen Meldungen)</label>
   </div></div>
   <div class="kpis" id="lv-kpis"></div>
-  <div class="card" id="lv-lastc" style="display:none"><h2>Was verbraucht gerade die meiste Last?</h2><div class="sub" id="lv-lstat"></div><div id="lv-last"></div></div>
+  <div class="card" id="lv-bc" style="display:none"></div>
+  <div class="card" id="lv-dauer" style="display:none"><h2>Verlauf der Last (Dauerkurve)</h2><div class="sub" id="lv-dsub"></div><div id="lv-dcharts"></div><div id="lv-dauff"></div></div>
+  <div class="card" id="lv-lastc" style="display:none"><h2>Was verbraucht die meiste Last? <span class="sub" style="font-weight:400">(Durchschnitt der letzten Stunde)</span></h2><div class="sub" id="lv-lstat"></div><div id="lv-last"></div></div>
   <div class="card" id="lv-charts" style="display:none"></div>
   <div class="card" id="lv-evc" style="display:none"><h2>Ereignisse</h2><div id="lv-ev"></div></div>
  </section>
@@ -638,9 +640,9 @@ function liveLast(st){
   const L=st.last||{};const card=$('lv-lastc');
   if(!L.aktiv&&!L.ergebnis){card.style.display='none';return}card.style.display='block';
   const e=L.ergebnis;let s=L.phase||'';if(L.naechste){const r=Math.max(0,Math.round(L.naechste-st.jetzt));s='Nächste Messung in '+r+' s'}
-  if(e)s+=(s?' · ':'')+'Stand '+e.zeit+' ('+e.dauer+' s Profil, Server-Auslastung '+(e.auslastung!=null?e.auslastung.toFixed(0)+' %':'–')+')';
+  if(e)s+=(s?' · ':'')+'Stand '+e.zeit+' (Durchschnitt über '+e.fenster+' Minuten, Server-Auslastung '+(e.auslastung!=null?e.auslastung.toFixed(0)+' %':'–')+')';
   if(L.hinweis)s+=(s?' · ':'')+L.hinweis;$('lv-lstat').textContent=s;
-  const box=$('lv-last');box.innerHTML='';if(!e){box.appendChild(el('div','meta','Die erste Messung läuft … (dauert etwa eine Minute)'));return}
+  const box=$('lv-last');box.innerHTML='';if(!e){box.appendChild(el('div','meta','Hole die ersten Daten …'));return}
   const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
   g.appendChild(liveBars('Wofür geht die Zeit drauf (Bereiche, % der aktiven Zeit)',e.bereiche||[],' %',35));
   g.appendChild(liveBars('Plugins / Mods (% der aktiven Zeit)',e.plugins||[],' %',15));
@@ -648,13 +650,39 @@ function liveLast(st){
   box.appendChild(g);
   const ein=e.einstiege||{};const rows=[];Object.keys(ein).forEach(k=>ein[k].forEach(x=>rows.push([k+': '+x[2]+' ['+x[1]+']',x[0]])));
   rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,6),' %',8));box.appendChild(g2)}
-  const v=(L.verlauf||[]);if(v.length>=2){const names=[];v.forEach(x=>Object.keys(x.plugins||{}).forEach(n=>{if(!names.includes(n))names.push(n)}));
-    const tot={};names.forEach(n=>tot[n]=v.reduce((a,x)=>a+((x.plugins||{})[n]||0),0));const top=names.sort((a,b)=>tot[b]-tot[a]).slice(0,3);
-    const pts=v.map(x=>{const o={t:x.t,auslastung:x.auslastung};top.forEach((n,i)=>o['p'+i]=(x.plugins||{})[n]||0);return o});
-    const col=['var(--acc)','var(--warn)','var(--ok)'];
-    const ch=liveChart('Verlauf: Server-Auslastung und größte Plugins (% je Messung)',[{k:'auslastung',c:'var(--muted)',l:'Auslastung gesamt'}].concat(top.map((n,i)=>({k:'p'+i,c:col[i],l:n}))),{min:0,max:100},pts);
-    if(ch){ch.style.marginTop='12px';box.appendChild(ch)}}
 }
+
+let dauerV=-1,dauerRows=[];
+async function liveBc(){
+  try{const b=await pywebview.api.live_broadcast();const c=$('lv-bc');c.style.display='block';c.innerHTML='';
+    const h=el('h2',null,'Chat-Meldungen von Spark ');h.appendChild(el('span','tag'+(b.status==='aus'?' ok':''),b.status==='aus'?'abgeschaltet':b.status==='an'?'aktiv – Admins sehen sie':'unbekannt'));c.appendChild(h);
+    c.appendChild(el('div','sub',b.text));
+    if(b.status!=='aus'){const d=el('div','fix');d.appendChild(el('b',null,'So schaltest du sie ab (einmalig, danach Server neu starten)'));
+      b.schritte.forEach((x,i)=>{const r=el('div',null,(i+1)+'. '+x);r.style.margin='4px 0';d.appendChild(r)});
+      [['Startparameter kopieren',b.flag],['config.json-Inhalt kopieren',b.config]].forEach(p=>{const bt=el('button','b sm cp',p[0]);bt.onclick=()=>{copyText(p[1]);toast('Kopiert: '+p[1])};d.appendChild(bt)});c.appendChild(d)}
+  }catch(e){}}
+function dauerCharts(rows){
+  const box=$('lv-dcharts');box.innerHTML='';if(rows.length<2){box.appendChild(el('div','meta','Noch zu wenig Daten.'));return}
+  const names=(key)=>{const t={};rows.forEach(r=>(r[key]||[]).forEach(x=>t[x[0]]=(t[x[0]]||0)+x[1]));return Object.keys(t).sort((a,b)=>t[b]-t[a]).slice(0,4)};
+  const pb=names('bereiche'),pp=names('plugins');
+  const pts=rows.map(r=>{const o={t:r.start/1000,auslastung:r.auslastung,mspt_med:r.mspt_med,mspt_max:r.mspt_max,tps:r.tps,spieler:r.spieler};
+    pb.forEach((n,i)=>o['b'+i]=((r.bereiche||[]).find(x=>x[0]===n)||[0,0])[1]);pp.forEach((n,i)=>o['p'+i]=((r.plugins||[]).find(x=>x[0]===n)||[0,0])[1]);return o});
+  const col=['var(--acc)','var(--warn)','var(--ok)','var(--bad)'];
+  [liveChart('Tick-Auslastung des Hauptthreads in % (100 % = keine Reserve)',[{k:'auslastung',c:'var(--acc)',l:'Auslastung'}],{min:0,max:100,ref:70},pts),
+   liveChart('Tick-Dauer pro Minute in ms (50 ms = Limit)',[{k:'mspt_med',c:'var(--acc)',l:'Median'},{k:'mspt_max',c:'var(--warn)',l:'Maximum'}],{min:0,ref:50},pts),
+   liveChart('Wofür geht die Zeit drauf (Bereiche, % der aktiven Zeit)',pb.map((n,i)=>({k:'b'+i,c:col[i],l:n})),{min:0},pts),
+   liveChart('Größte Plugins im Verlauf (% der aktiven Zeit)',pp.map((n,i)=>({k:'p'+i,c:col[i],l:n})),{min:0},pts)].forEach(x=>{if(x)box.appendChild(x)})}
+async function liveDauer(st){
+  const L=st.last||{};const card=$('lv-dauer');
+  if(!L.aktiv&&!(L.dauer_v>0)){card.style.display='none';return}card.style.display='block';
+  if(L.dauer_v!==dauerV){dauerV=L.dauer_v;try{const d=await pywebview.api.live_dauer();dauerRows=d.fenster||[]}catch(e){}
+    const n=dauerRows.length;$('lv-dsub').textContent=n?n+' Minuten Verlauf von Spark (Hintergrund-Profiler, Schnappschuss alle paar Minuten); das Fenster reicht rückwirkend bis zu einer Stunde.':'Warte auf die ersten Daten …';
+    dauerCharts(dauerRows)}
+  const au=$('lv-dauff');au.innerHTML='';const rows=st.auffaellig||[];
+  if(rows.length){au.appendChild(el('h3',null,'Auffälligste Minuten und ihre Ursachen'));au.lastChild.style.cssText='margin:12px 0 6px;font-size:13px';
+    rows.forEach(r=>{const t=new Date(r.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+      const ur=[].concat((r.bereiche||[]).slice(0,2).map(x=>x[0]+' '+x[1]+' %'),(r.plugins||[]).slice(0,2).map(x=>'Plugin '+x[0]+' '+x[1]+' %'));
+      const x=el('div','it txt',t+' Uhr – Auslastung '+(r.auslastung!=null?r.auslastung.toFixed(0)+' %':'–')+', Tick-Dauer '+(r.mspt_med!=null?r.mspt_med.toFixed(0):'–')+' ms (max '+(r.mspt_max!=null?r.mspt_max.toFixed(0):'–')+'), '+(r.spieler!=null?r.spieler+' Spieler':'')+(ur.length?' → '+ur.join(', '):''));au.appendChild(x)})}}
 async function liveRefresh(){
   try{const st=await pywebview.api.live_status(liveSeit);
     liveOn=st.laeuft;(st.punkte||[]).forEach(p=>{liveData.push(p);liveSeit=Math.max(liveSeit,p.t)});if(liveData.length>720)liveData=liveData.slice(-720);
@@ -663,14 +691,15 @@ async function liveRefresh(){
     const a=st.alarme||[];liveAlarmText=a.map(x=>x.text).join(' · ');
     const d=$('n-live-dot');d.style.display=liveOn?'inline-block':'none';d.className='dot '+(a.length?'bad':'ok');
     const b=$('alarm');if(liveAlarmText){b.textContent='Live: '+liveAlarmText;b.classList.add('on')}else if(b.dataset.live){b.classList.remove('on')}b.dataset.live=liveAlarmText?'1':'';
-    if(view==='live'){liveDraw(st);liveLast(st)}}catch(e){}
+    if(view==='live'){liveDraw(st);liveLast(st);liveDauer(st)}}catch(e){}
 }
 async function liveToggle(){
   if(liveOn){await pywebview.api.live_stop();liveOn=false;liveRefresh();return}
-  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,last:$('lv_last').checked,last_dauer:$('lv_ld').value,last_pause:$('lv_lp').value});
+  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,last:$('lv_last').checked,last_pause:$('lv_lp').value,trotzdem:$('lv_trotz').checked});
   $('lv-msg').textContent=r.msg;if(r.ok){liveData=[];liveSeit=0;liveRefresh()}}
 async function liveInit(){
-  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_last').checked=!!s.live_last;$('lv_ld').value=String(s.live_last_dauer||45);$('lv_lp').value=String(s.live_last_pause||60)}catch(e){}
+  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_last').checked=!!s.live_last;$('lv_lp').value=String(s.live_last_pause||300)}catch(e){}
+  liveBc();
   liveRefresh()}
 /* ---- Programm-Update */
 function upinst(){wrap(pywebview.api.update_install(),'Update')}

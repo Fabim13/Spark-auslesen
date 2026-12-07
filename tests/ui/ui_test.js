@@ -53,7 +53,9 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);
-    check(await pg.locator('#lv-last svg').count() >= 1, `${tag}: Last-Analyse Verlauf`);
+    check(await pg.locator('#lv-dcharts svg').count() >= 3, `${tag}: Dauerkurve Diagramme`);
+    check(await pg.locator('#lv-dauff .it').count() >= 1, `${tag}: Auffaelligste Minuten`);
+    check(await pg.locator('#lv-bc').innerText().then(x => /Chat-Meldungen/.test(x) && /Startparameter kopieren/.test(x)), `${tag}: Anleitung Chat-Meldungen`);
     await pg.evaluate(() => nav('wissen')); await pg.fill('#lf_ziel', '25'); await pg.click('text=Konfig auslesen'); await pg.waitForTimeout(500);
     check(await pg.locator('#out .pcard').count() >= 3, `${tag}: Leitfaden zeigt Aenderungen`);
     check(await pg.locator('#out .pcard .fix .o').first().innerText().then(x => /Wo:.*(Zeile|Abschnitt)/.test(x)), `${tag}: Leitfaden nennt genaue Stelle`);

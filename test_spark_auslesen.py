@@ -1089,26 +1089,45 @@ _ap2 = _gui.Api(); _ap2._live = _L
 assert _ap2.live_status(1e12)["punkte"] == [] and _ap2.live_start({"intervall": "x"})["ok"] is False
 print("8p Live-Ueberwachung OK")
 
-# --- Last-Analyse (Live)
-_calls = []
-def _prof(sek):
-    _calls.append(sek)
-    return ({"code": "abc", "auslastung": 60.0, "sources": {"GravesX": 40.0, "Essentials": 3.0, "minecraft": 50.0}, "hot": {"a.B.c": 12.0},
-             "kategorien": {"Chunks": 30.0, "Entities": 0.5}, "einstiege": {"Event-Listener": [(9.0, "GravesX", "x.Y.z")]},
-             "plugin_frames": {"GravesX": [(5.0, "x.Y", "z", 12)]}}, "")
+# --- Last-Analyse / Dauerkurve (Spark-Hintergrund-Profiler, Schnappschuss per '/spark profiler open')
+import spark_dauer as _sd
+_dd = sa.decode("SamplerData", raw)
+_rows = _sd.fenster(_dd)
+assert len(_rows) == len(_dd["time_windows"]) >= 2, len(_rows)
+assert all(r["auslastung"] is None or 0 <= r["auslastung"] <= 100 for r in _rows) and any(r["bereiche"] for r in _rows), _rows[0]
+assert all(isinstance(r["start"], (int, float)) and r["w"] in _dd["time_window_statistics"] for r in _rows)
+_dau = _sd.Dauer(); _dau.aufnehmen(_rows); _dau.aufnehmen(_rows[-2:])
+assert len(_dau.kurve()) == len(_rows) and _dau.version == 2 and _dau.auffaellig(2)
 _zeit[0] = 100000.0
-_L3 = _lv.Live(None, None, None, None, lambda: _zeit[0], profil=_prof)
-_e = _L3.last_schritt(45)
-assert _calls == [45] and _e["plugins"][0] == ("minecraft", 50.0) and _e["bereiche"] == [("Chunks", 30.0)] and _e["einstiege"]["Event-Listener"][0][1] == "GravesX"
-assert any("GravesX" in x["text"] and "40" in x["text"] for x in _L3.ereignisse) and not any("minecraft" in x["text"].lower() for x in _L3.ereignisse)
-_n3 = len(_L3.ereignisse); _L3.last_schritt(45); assert len(_L3.ereignisse) == _n3, "Plugin-Meldung nicht wiederholen"
-assert len(_L3.last["verlauf"]) == 2 and _L3.status()["last"]["ergebnis"]["code"] == "abc"
-_L4 = _lv.Live(None, None, None, None, lambda: _zeit[0], profil=lambda s: (None, "Es läuft bereits ein anderes Profil – Messung übersprungen."))
-assert _L4.last_schritt(30) is None and "bereits" in _L4.last["hinweis"] and _L4.last["ergebnis"] is None
+_L3 = _lv.Live(None, None, None, None, lambda: _zeit[0], snapshot=lambda: (_dd, ""))
+_e = _L3.last_schritt()
+assert _e and _e["fenster"] == len(_rows) and _e["bereiche"] and _L3.dauer.version == 1
+assert _L3.status()["last"]["dauer_v"] == 1 and _L3.status()["auffaellig"]
+_L4 = _lv.Live(None, None, None, None, lambda: _zeit[0], snapshot=lambda: (None, "Der Hintergrund-Profiler von Spark läuft nicht."))
+assert _L4.last_schritt() is None and "läuft nicht" in _L4.last["hinweis"] and _L4.dauer.version == 0
 _a3 = _gui.Api(); _a3._live = _L3
-_ls = _a3.live_status(1e12)["last"]["ergebnis"]["einstiege"]["Event-Listener"][0]
-assert _ls == [9.0, "GravesX", "x.Y.z"], _ls
-print("8q Last-Analyse OK")
+_dv = _a3.live_dauer(); assert _dv["v"] == 1 and len(_dv["fenster"]) == len(_rows)
+# Chat-Meldungen: Erkennung (Startbefehl / config.json)
+class _FakeCl:
+    def __init__(s, cmd, files): s.cmd, s.files = cmd, files
+    def server_info(s): return {"execution_command": s.cmd, "path": "/srv"}
+    def read_file(s, p):
+        if p in s.files: return s.files[p]
+        raise RuntimeError("fehlt")
+import spark_crafty as _scr
+_orig_fs, _orig_use = _scr.from_settings, _scr.use_crafty
+_scr.use_crafty = lambda c: True
+try:
+    _scr.from_settings = lambda c: _FakeCl("java -Xmx8G -Dspark.disableResponseBroadcast=true -jar paper.jar", {})
+    assert _sd.broadcast_status({})[0] == "aus"
+    _scr.from_settings = lambda c: _FakeCl("java -Xmx8G -jar paper.jar", {"/srv/plugins/spark/config.json": '{"disableResponseBroadcast": true}'})
+    assert _sd.broadcast_status({})[0] == "aus"
+    _scr.from_settings = lambda c: _FakeCl("java -Xmx8G -jar paper.jar", {})
+    assert _sd.broadcast_status({})[0] == "an"
+finally:
+    _scr.from_settings, _scr.use_crafty = _orig_fs, _orig_use
+assert "-Dspark.disableResponseBroadcast=true" in _sd.anleitung()["flag"]
+print("8q Last-Analyse/Dauerkurve OK")
 
 open("sample_profile.bin", "wb").write(gzip.compress(raw))  # fuer den GUI-Selbsttest
 print("\nTEST OK")

@@ -57,12 +57,14 @@ def _spieler(s):
 
 
 class Live:
-    def __init__(self, stats=None, spark=None, senden=None, piepen=None, jetzt=time.time, profil=None):
+    def __init__(self, stats=None, spark=None, senden=None, piepen=None, jetzt=time.time, snapshot=None):
         """stats() -> dict (Crafty-Status) | None; spark() -> Text der '/spark tps'-Antwort | None;
-        profil(sekunden) -> (Ergebnis-Metriken | None, Hinweis) fuer die Last-Analyse (kurzes Spark-Profil)."""
+        snapshot() -> (SamplerData | None, Hinweis): Schnappschuss des Spark-Hintergrund-Profilers fuer die Last-Analyse."""
+        import spark_dauer
         self.stats, self.spark, self.senden, self.piepen, self.jetzt = stats, spark, senden, piepen, jetzt
-        self.profil = profil
-        self.last = {"aktiv": False, "phase": "", "hinweis": "", "ergebnis": None, "verlauf": [], "naechste": 0}
+        self.snapshot = snapshot
+        self.dauer = spark_dauer.Dauer()
+        self.last = {"aktiv": False, "phase": "", "hinweis": "", "ergebnis": None, "naechste": 0, "dauer_v": 0}
         self._last_gemeldet = {}
         self.punkte = deque(maxlen=MAX_PUNKTE)
         self.ereignisse = deque(maxlen=MAX_EREIGNISSE)
@@ -191,19 +193,18 @@ class Live:
             self.laeuft = False
         self._thread = threading.Thread(target=loop, daemon=True)
         self._thread.start()
-        if self.profil and self.cfg.get("live_last"):
+        if self.snapshot and self.cfg.get("live_last"):
             threading.Thread(target=self._last_loop, daemon=True).start()
 
-    # ---- Last-Analyse: laufend kurze Profile, die zeigen, WER gerade die Last verbraucht
+    # ---- Last-Analyse / Dauerkurve: Schnappschuesse des dauerhaft laufenden Spark-Hintergrund-Profilers
     def _last_loop(self):
-        dauer = max(20, min(180, int(self.cfg.get("live_last_dauer") or 45)))
-        pause = max(5, min(900, int(self.cfg.get("live_last_pause") or 60)))
+        pause = max(30, min(1800, int(self.cfg.get("live_last_pause") or 300)))
         self.last["aktiv"] = True
         while not self._stop.is_set():
-            self.last["phase"] = f"Messung läuft ({dauer} s) …"
+            self.last["phase"] = "Hole Daten …"
             self.last["naechste"] = 0
             try:
-                self.last_schritt(dauer)
+                self.last_schritt()
             except Exception as e:
                 self.last["hinweis"] = f"Last-Analyse: {e}"
             self.last["phase"] = "Pause"
@@ -212,26 +213,28 @@ class Live:
         self.last["aktiv"] = False
         self.last["phase"] = ""
 
-    def last_schritt(self, dauer):
-        """Eine Messung. Gibt das Ergebnis zurueck (oder None, wenn uebersprungen)."""
-        m, hinweis = self.profil(dauer)
+    def last_schritt(self):
+        """Ein Schnappschuss. Gibt das Ergebnis zurueck (oder None, wenn nichts geholt werden konnte)."""
+        import spark_dauer
+        sd, hinweis = self.snapshot()
         self.last["hinweis"] = hinweis or ""
-        if not m:
+        if not sd:
             return None
+        rows = spark_dauer.fenster(sd)
+        self.dauer.aufnehmen(rows)
+        m = spark_dauer.uebersicht(sd)
         pl = sorted((m.get("sources") or {}).items(), key=lambda kv: -kv[1])[:10]
-        erg = {"zeit": time.strftime("%H:%M:%S", time.localtime(self.jetzt())), "t": self.jetzt(), "dauer": dauer, "code": m.get("code", ""),
+        erg = {"zeit": time.strftime("%H:%M:%S", time.localtime(self.jetzt())), "t": self.jetzt(), "fenster": len(rows),
                "auslastung": m.get("auslastung"), "plugins": pl,
                "methoden": sorted((m.get("hot") or {}).items(), key=lambda kv: -kv[1])[:8],
                "bereiche": [(k, v) for k, v in sorted((m.get("kategorien") or {}).items(), key=lambda kv: -kv[1]) if v >= 1][:8],
-               "einstiege": {k: v[:4] for k, v in (m.get("einstiege") or {}).items()},
-               "frames": {k: v[:2] for k, v in list((m.get("plugin_frames") or {}).items())[:6]}}
+               "einstiege": {k: v[:4] for k, v in (m.get("einstiege") or {}).items()}}
         self.last["ergebnis"] = erg
-        self.last["verlauf"] = (self.last["verlauf"] + [{"t": erg["t"], "auslastung": erg["auslastung"], "plugins": dict(pl[:5])}])[-60:]
         for name, p in pl[:3]:
             if p >= 25 and (erg["auslastung"] or 0) >= 35 and name.lower() not in ("minecraft", "java", "paper", "spigot", "bukkit", "fabric", "forge") \
                     and self.jetzt() - self._last_gemeldet.get(name, 0) > 1800:
                 self._last_gemeldet[name] = self.jetzt()
-                self._ereignis("WARNUNG", f"Plugin „{name}“ verbraucht gerade {p:.0f} % der aktiven Server-Zeit")
+                self._ereignis("WARNUNG", f"Plugin „{name}“ verbraucht im Schnitt {p:.0f} % der aktiven Server-Zeit")
         return erg
 
     def stop(self):
@@ -250,7 +253,7 @@ class Live:
     def status(self, seit=None):
         pts = [p for p in self.punkte if seit is None or p["t"] > seit]
         return {"laeuft": self.laeuft, "fehler": self.fehler, "alarme": list(self.alarme.values()), "ereignisse": list(self.ereignisse)[:40],
-                "punkte": pts, "letzte": self.letzte, "last": self.last, "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
+                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
 
 
 def quellen(cfg):
@@ -284,39 +287,3 @@ def quellen(cfg):
         return None, spark
     return None, None
 
-
-def profil_quelle(cfg, analyse):
-    """profil(sekunden) fuer die Last-Analyse: kurzes Spark-Profil aufnehmen und auswerten.
-    Ein bereits laufendes (eigenes) Profil wird NICHT beendet - die Messung wird dann uebersprungen."""
-    import spark_crafty
-    import spark_rcon
-    import spark_remote
-    crafty = spark_crafty.use_crafty(cfg)
-    if not crafty and not cfg.get("rcon_pass"):
-        return None
-
-    def profil(sekunden):
-        if crafty:
-            cl = spark_crafty.from_settings(cfg)
-            vorher = cl.snapshot()
-            ans = spark_rcon._antwort(cl, f"spark profiler start --timeout {int(sekunden)}")
-            if spark_rcon.ALREADY_RX.search(ans) and not spark_rcon.STARTED_RX.search(ans):
-                return None, "Es läuft bereits ein anderes Profil – Messung übersprungen."
-            if not spark_rcon.STARTED_RX.search(ans):
-                return None, "Profiler konnte nicht gestartet werden: " + (ans or "keine Antwort")[:120]
-            time.sleep(sekunden + 2)            # Spark beendet das Profil selbst (--timeout), kein manuelles Stoppen
-            code = cl.wait_new_link(vorher, 60)
-        else:
-            with spark_rcon.Rcon(cfg["rcon_host"], cfg["rcon_port"], cfg["rcon_pass"]) as rc:
-                ans = rc.command("spark profiler start") or ""
-                if spark_rcon.ALREADY_RX.search(ans) and not spark_rcon.STARTED_RX.search(ans):
-                    return None, "Es läuft bereits ein anderes Profil – Messung übersprungen."
-                time.sleep(sekunden)
-                code, _ = spark_rcon.stop_and_fetch(rc, cfg.get("logpfad", ""), wait_s=60, remote=spark_remote.from_settings(cfg))
-        if not code:
-            return None, "Kein Spark-Link im Log gefunden."
-        res = analyse(code)
-        m = dict(res.get("metrics") or {})
-        m["code"] = code
-        return m, ""
-    return profil
