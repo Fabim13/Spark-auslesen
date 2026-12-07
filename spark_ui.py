@@ -657,11 +657,11 @@ function liveLast(st){
 
 function liveAgent(st){
   const a=st.agent||{};const card=$('lv-agentc');if(!a.vorhanden){card.style.display='none';return}card.style.display='block';
-  const tag=$('lv-agtag');tag.className='tag'+(a.aktiv?' ok':'');tag.textContent=a.aktiv?'liefert Live-Daten':'nicht gefunden';
+  const tag=$('lv-agtag');tag.className='tag'+(a.aktiv?' ok':'');tag.textContent=a.aktiv?'liefert Live-Daten'+(a.version?' · v'+a.version:''):'nicht gefunden';
   const box=$('lv-ag');box.innerHTML='';
   if(!a.aktiv){$('lv-agsub').textContent='Optional: ein kleines, rein passives Plugin liefert genauere Live-Daten (Last pro Plugin sekundengenau, Tick-Verteilung, Welten, Entity-Hotspots) – ohne Chat-Meldungen. Ohne Plugin nutzt die App Spark.'+(a.hinweis?' · '+a.hinweis:'');
-    const d=el('div','fix');['1. SparkAuslesenAgent.jar herunterladen (Knopf unten).','2. Im Crafty-Panel: Server → Dateien → Ordner plugins → Hochladen.','3. Server neu starten – nach etwa einer Minute erscheinen hier die Daten.'].forEach(x=>{const r=el('div',null,x);r.style.margin='4px 0';d.appendChild(r)});
-    const b=el('button','b sm cp','Download-Link kopieren');b.onclick=()=>{copyText(a.url);toast('Link kopiert')};d.appendChild(b);box.appendChild(d);return}
+    const d=el('div','fix');['1. SparkAuslesenAgent-<Version>.jar unter „Assets“ des neuesten Release herunterladen (Link kopieren).','2. Im Crafty-Panel: Server → Dateien → Ordner plugins → Hochladen.','3. Server neu starten – nach etwa einer Minute erscheinen hier die Daten.'].forEach(x=>{const r=el('div',null,x);r.style.margin='4px 0';d.appendChild(r)});
+    const b=el('button','b sm cp','Release-Seite kopieren');b.onclick=()=>{copyText(a.url);toast('Link kopiert')};d.appendChild(b);box.appendChild(d);return}
   $('lv-agsub').textContent='Das Plugin schreibt nur eine Datei (live.json); die App liest sie über Crafty. Es hat keine Befehle und schreibt nichts in den Chat.';
   const h=a.hotspots;const w=a.welten||[];
   if(a.selbst&&a.selbst[0]){const s=a.selbst[0];const t=el('div','meta','Eigener Aufwand des Plugins: Messung '+(+s.messen_ms).toFixed(1)+' ms alle 10 s auf dem Haupt-Thread (max '+(+s.messen_ms_max).toFixed(1)+' ms), Stichprobe hält ihn ca. '+Math.round(a.selbst[1]||0)+' µs auf.');t.style.marginBottom='8px';box.appendChild(t)}

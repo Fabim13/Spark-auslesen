@@ -14,7 +14,7 @@ Windows-Programm, das Minecraft-Spark-Profile (Paper/Spigot) auswertet und **Ist
 - Lag-Profile per Crafty-API oder RCON starten und abholen
 - Export als HTML und Markdown
 
-**Neu: Plugin `SparkAuslesenAgent.jar`** (unter „Assets“, optional): liefert der Live-Ansicht genaue Daten ohne Spark-Chat-Meldungen – Last pro Plugin, Tick-Verteilung, Welten, Entity-Hotspots, 30-Minuten-Verlauf. In `plugins/` des Servers legen und neu starten.
+**Neu: Plugin `SparkAuslesenAgent-<Version>.jar`** (unter „Assets“, optional): liefert der Live-Ansicht genaue Daten ohne Spark-Chat-Meldungen – Last pro Plugin, Tick-Verteilung, Welten, Entity-Hotspots, 30-Minuten-Verlauf. In `plugins/` des Servers legen und neu starten.
 
 ### Hinweis
 GitHub-, Crafty-, FTP- und RCON-Anbindung wurden gegen simulierte Server getestet, noch nicht gegen einen echten Server. Fehler bitte als Issue melden.

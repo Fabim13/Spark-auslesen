@@ -183,7 +183,7 @@ public final class AgentPlugin extends JavaPlugin {
             }
 
             Json j = new Json().obj();
-            j.kv("v", FORMAT).kv("t", jetzt).kv("laeuft_seit", start);
+            j.kv("v", FORMAT).kv("version", getPluginMeta().getVersion()).kv("t", jetzt).kv("laeuft_seit", start);
             j.kv("server", Bukkit.getName() + " " + Bukkit.getMinecraftVersion());
             j.key("tps").arr().num(tps[0]).num(tps[1]).num(tps[2]).endArr();
             j.key("mspt").obj().kv("avg", avg).kv("med", med).kv("p95", p95).kv("max", max).endObj();

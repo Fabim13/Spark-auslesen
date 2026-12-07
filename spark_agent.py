@@ -4,8 +4,8 @@ import json
 import time
 
 PFAD = "plugins/SparkAuslesenAgent/live.json"
-RELEASE_URL = "https://github.com/Fabim13/Spark-auslesen/releases/latest/download/SparkAuslesenAgent.jar"
-ANLEITUNG = ("1. Datei SparkAuslesenAgent.jar herunterladen (Link in der App).\n"
+RELEASE_URL = "https://github.com/Fabim13/Spark-auslesen/releases/latest"      # Jar heisst SparkAuslesenAgent-<Version>.jar (unter Assets)
+ANLEITUNG = ("1. Datei SparkAuslesenAgent-<Version>.jar herunterladen (Link in der App).\n"
              "2. Im Crafty-Panel: Server -> Dateien -> Ordner plugins -> Hochladen.\n"
              "3. Server neu starten. Nach etwa einer Minute erscheinen die Daten in der Live-Ansicht.")
 

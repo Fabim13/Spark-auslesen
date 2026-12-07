@@ -43,7 +43,7 @@ jobs:
       - name: Plugin bauen (Version 1.0.<Anzahl Commits>)
         run: |
           mvn -B -q -f plugin/pom.xml -Dagent.version=1.0.$(git rev-list --count HEAD) package
-          ls -l plugin/target/SparkAuslesenAgent.jar
+          AGENT_JAR=$(ls plugin/target/SparkAuslesenAgent-*.jar); echo "AGENT_JAR=$PWD/$AGENT_JAR" >> "$GITHUB_ENV"; ls -l "$AGENT_JAR"
           mvn -B -q -f plugin/burn/pom.xml package
           ls -l plugin/burn/target/BurnTest.jar
       - name: Mit echtem Paper-Server testen (live.json muss entstehen)
@@ -54,7 +54,7 @@ jobs:
           echo "Paper $VER: $URL"
           mkdir -p srv/plugins && cd srv
           curl -fsSL -H "User-Agent: $UA" -o paper.jar "$URL"
-          cp ../plugin/target/SparkAuslesenAgent.jar plugins/
+          cp "$AGENT_JAR" plugins/
           echo "eula=true" > eula.txt
           printf 'online-mode=false\nview-distance=4\nsimulation-distance=4\nserver-port=25599\nlevel-type=minecraft\:flat\n' > server.properties
           mkfifo cmd
@@ -79,7 +79,7 @@ jobs:
           pkill -f paper.jar || true
           sleep 3
           # Leistung + Vollstaendigkeit: zwei Laeufe mit gleicher Last (ohne/mit Agent) und Pruefung der live.json
-          python3 ../tests/sim/leistung.py paper.jar ../plugin/target/SparkAuslesenAgent.jar ../plugin/burn/target/BurnTest.jar leistung > ../leistung.log 2>&1 || { echo "Leistungstest fehlgeschlagen"; ok=0; }
+          python3 ../tests/sim/leistung.py paper.jar "$AGENT_JAR" ../plugin/burn/target/BurnTest.jar leistung > ../leistung.log 2>&1 || { echo "Leistungstest fehlgeschlagen"; ok=0; }
           cat ../leistung.log
           [ "$ok" = 1 ] || { echo "live.json fehlt"; exit 1; }
           python3 - <<'PY'
@@ -97,7 +97,7 @@ jobs:
         with:
           name: SparkAuslesenAgent-Plugin
           path: |
-            plugin/target/SparkAuslesenAgent.jar
+            plugin/target/SparkAuslesenAgent-*.jar
             srv/server.log
             sim_real.log
             leistung.log
@@ -125,7 +125,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: SparkAuslesenAgent-Plugin, path: agent-dl }
       - name: Plugin-Jar fuer das Release bereitlegen
-        run: Copy-Item agent-dl\plugin\target\SparkAuslesenAgent.jar SparkAuslesenAgent.jar
+        run: |
+          $j = Get-ChildItem agent-dl\plugin\target\SparkAuslesenAgent-*.jar | Select-Object -First 1
+          Copy-Item $j.FullName $j.Name
+          "AGENT_JAR=$($j.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Plugin-Jar: $($j.Name)"
       - run: |
           python -m pip install pyinstaller pywebview paramiko
           python -m PyInstaller --noconsole --onefile --name SparkAuslesen --icon assets\icon.ico --collect-all webview --add-data "paper_config_kb.json;." --add-data "wissen.json;." --hidden-import spark_config --hidden-import spark_detail --hidden-import spark_github --hidden-import spark_log --hidden-import spark_rcon --hidden-import spark_remote --hidden-import spark_crafty --hidden-import spark_io --hidden-import spark_sperre --hidden-import spark_agent --hidden-import spark_live --hidden-import spark_dauer --hidden-import spark_update --hidden-import spark_ui --hidden-import spark_text --hidden-import spark_extras --hidden-import spark_wissen --hidden-import spark_bericht --hidden-import version spark_gui.py
@@ -191,7 +195,7 @@ jobs:
           name: SparkAuslesen-Setup
           path: Output/SparkAuslesen-Setup.exe
       - if: github.event_name == 'release'
-        run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe SparkAuslesenAgent.jar --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" Output/SparkAuslesen-Setup.exe "$env:AGENT_JAR" --clobber
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
       - name: main nachziehen (nur Fast-Forward, nach gruenen Tests)
         if: startsWith(github.ref, 'refs/heads/claude/') && github.event_name == 'push'
@@ -207,9 +211,9 @@ jobs:
         run: |
           gh release view "v$env:VERSION" 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "v$env:VERSION" Output/SparkAuslesen-Setup.exe SparkAuslesenAgent.jar --clobber
+            gh release upload "v$env:VERSION" Output/SparkAuslesen-Setup.exe "$env:AGENT_JAR" --clobber
           } else {
-            gh release create "v$env:VERSION" Output/SparkAuslesen-Setup.exe SparkAuslesenAgent.jar --target "${{ github.sha }}" --title "Spark Auslesen $env:VERSION" --notes-file RELEASE_NOTES.md --generate-notes
+            gh release create "v$env:VERSION" Output/SparkAuslesen-Setup.exe "$env:AGENT_JAR" --target "${{ github.sha }}" --title "Spark Auslesen $env:VERSION" --notes-file RELEASE_NOTES.md --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw "Release konnte nicht erstellt/aktualisiert werden" }
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
