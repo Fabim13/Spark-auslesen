@@ -127,7 +127,7 @@ def main(paper, agent, burn, root):
         z = ls.get("liste") or []
         print("   ", {k: ls.get(k) for k in ("schwelle", "gesamt")}, (z[-1] if z else None))
         pruefe(ls.get("gesamt", 0) >= 2 and len(z) >= 2, f"langsame Ticks erkannt (insgesamt {ls.get('gesamt')})")
-        pruefe(all(100 <= x["ms"] <= 400 for x in z), f"Dauer der langsamen Ticks plausibel: {[round(x['ms']) for x in z]}")
+        pruefe(all(x["ms"] >= 100 for x in z) and sum(1 for x in z if 140 <= x["ms"] <= 400) >= 2, f"Dauer der langsamen Ticks plausibel (die ersten beim Welt-Laden sind laenger): {[round(x['ms']) for x in z]}")
         gut = [x for x in z if "BurnTest" in (x.get("pl") or {})]
         pruefe(len(gut) >= max(1, len(z) // 2), f"Verursacher BurnTest in {len(gut)} von {len(z)} langsamen Ticks erkannt: {z[-1].get('pl') if z else None}")
         pruefe(any("burn" in (x.get("ein") or "") for x in z), f"Einstiegspunkt im langsamen Tick: {[x.get('ein') for x in z][-2:]}")
