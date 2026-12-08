@@ -63,6 +63,10 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.evaluate(() => liveTb(false)); await pg.waitForTimeout(200);
     check(await pg.evaluate(() => /Tagesbericht/.test($('dlg').innerText) && /niedrigste 15\.0/.test($('dlg').innerText) && !!$('lv_tb') && $('lv_tbh').options.length === 24), `${tag}: Tagesbericht-Anzeige und Einstellung`);
     await pg.evaluate(() => dlgClose());
+    check(await pg.locator('#lv-ag').innerText().then(x => /Spieler und Ping \(3 online · 1 über 200 ms · 1 zwischen 100 und 200 ms\)/.test(x) && /Notch · 310 ms/.test(x) && /Langsamste Ticks \(ab 100 ms, insgesamt 3/.test(x) && /340 ms/.test(x) && /GravesX/.test(x)), `${tag}: Spieler/Ping und langsamste Ticks`);
+    await pg.locator('#lv-ag div[style*="grid"]').filter({ hasText: '340' }).first().hover(); await pg.waitForTimeout(150);
+    check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && /Einstieg: GravesX: Listener\.onMove/.test(t.innerText) && /Level\.tick/.test(t.innerText) && /Plugins in diesem Tick/.test(t.innerText); }), `${tag}: Hover bei langsamem Tick zeigt Verursacher`);
+    await pg.mouse.move(2, 2);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);

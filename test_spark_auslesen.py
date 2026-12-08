@@ -1212,6 +1212,20 @@ _LT.dauer_datei = _dp; _LT._dauer_v = -1; _LT._dauer_sichern(float(_t0), True)
 _D2 = _sdz.Dauer(); assert _D2.laden(_dp, float(_t0)) == 60 and len(_D2.kurve()) == 60                    # Verlauf ueberlebt den Neustart
 _D3 = _sdz.Dauer(); assert _D3.laden(_dp, float(_t0) + 3 * 86400) == 0                                     # alte Daten werden verworfen
 open(_dp, "w").write("kaputt"); assert _sdz.Dauer().laden(_dp, float(_t0)) == 0                            # kaputte Datei bricht nichts
+# Ping-Regel und letzter langsamer Tick
+_pm = []
+_LP = _lv.Live(None, lambda: "", lambda u, t: _pm.append(t), None, lambda: _zt[0], agent=lambda: _ags["d"]); _LP.cfg = {"live_intervall": 10, "discord_url": "https://discord.com/api/webhooks/1/x"}
+_pl = [{"n": f"S{i}", "p": 250 if i < 3 else 40, "w": "world"} for i in range(8)]
+_slow = {"schwelle": 100, "gesamt": 1, "liste": [{"t": int(_zt[0] * 1000) + 1000, "ms": 321, "n": 16, "aktiv": 14, "pl": {"BigPlugin": 70.0}, "ein": "BigPlugin: Ev.onMove", "hot": "X.y"}]}
+for i in range(4):
+    _zt[0] += 10; _ags["d"] = dict(_doc, t=4000000 + i, spieler_liste=_pl, langsam=_slow); _LP.schritt()
+_sp = _LP.status()
+assert any("Hoher Ping bei 3 von 8 Spielern" in a["text"] and "Verbindung" in a["text"] for a in _sp["alarme"]), _sp["alarme"]
+assert _sp["agent"]["spieler_liste"][0]["p"] == 250 and _sp["agent"]["langsam"]["gesamt"] == 1
+assert "letzter langsamer Tick 321 ms" in _LP._langsamer_tick() and "BigPlugin 70 %" in _LP._langsamer_tick()
+_zt[0] += 10; _ags["d"] = dict(_doc, t=4000100, spieler_liste=[{"n": "A", "p": 30, "w": "w"}], langsam=_slow); _LP.schritt()
+assert "ping" not in _LP.alarme and any("Ping wieder normal" in e["text"] for e in _LP.status()["ereignisse"])
+_zt[0] += 400; assert _LP._langsamer_tick() == ""                                                            # zu alt -> nicht mehr als Ursache nennen
 print("8r Plugin-Anbindung OK")
 
 # ---- 8s Gleichzeitiger Zugriff (mehrere Threads/Fenster)

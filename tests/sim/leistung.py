@@ -22,7 +22,7 @@ def pruefe(bed, text):
         FAILS.append(text)
 
 
-def lauf(name, paper, plugins, port, root, messdauer=70):
+def lauf(name, paper, plugins, port, root, messdauer=70, props=()):
     d = os.path.join(root, name)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(os.path.join(d, "plugins"))
@@ -33,7 +33,7 @@ def lauf(name, paper, plugins, port, root, messdauer=70):
     open(os.path.join(d, "server.properties"), "w").write(
         f"online-mode=false\nview-distance=4\nsimulation-distance=4\nserver-port={port}\nlevel-type=minecraft\\:flat\n")
     logf = open(os.path.join(d, "server.log"), "w")
-    p = subprocess.Popen(["java", "-Xmx1G", "-Dburn.keinlag=true", "-jar", "paper.jar", "--nogui"], cwd=d, stdin=subprocess.PIPE, stdout=logf, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(["java", "-Xmx1G", "-Dburn.keinlag=true", *props, "-jar", "paper.jar", "--nogui"], cwd=d, stdin=subprocess.PIPE, stdout=logf, stderr=subprocess.STDOUT, text=True)
 
     def senden(c):
         p.stdin.write(c + "\n")
@@ -119,6 +119,19 @@ def main(paper, agent, burn, root):
         pruefe(s["pause_us_avg"] < 500, "eine Stichprobe hält den Haupt-Thread im Schnitt unter 0,5 ms auf")
         pruefe(sa_["hotspot_ms"] < 300, "Entity-Zählung insgesamt unter 300 ms")
         print("   Server:", live["server"])
+    print("== Lauf C: langsamste Ticks (BurnTest erzeugt alle ca. 10 s einen Tick von 150 ms)", flush=True)
+    _, c = lauf("C", paper, [burn, agent], 25613, root, messdauer=25, props=("-Dburn.spike=true",))
+    pruefe(bool(c), "live.json im Spike-Lauf vorhanden")
+    if c:
+        ls = c.get("langsam") or {}
+        z = ls.get("liste") or []
+        print("   ", {k: ls.get(k) for k in ("schwelle", "gesamt")}, (z[-1] if z else None))
+        pruefe(ls.get("gesamt", 0) >= 2 and len(z) >= 2, f"langsame Ticks erkannt (insgesamt {ls.get('gesamt')})")
+        pruefe(all(100 <= x["ms"] <= 400 for x in z), f"Dauer der langsamen Ticks plausibel: {[round(x['ms']) for x in z]}")
+        gut = [x for x in z if "BurnTest" in (x.get("pl") or {})]
+        pruefe(len(gut) >= max(1, len(z) // 2), f"Verursacher BurnTest in {len(gut)} von {len(z)} langsamen Ticks erkannt: {z[-1].get('pl') if z else None}")
+        pruefe(any("burn" in (x.get("ein") or "") for x in z), f"Einstiegspunkt im langsamen Tick: {[x.get('ein') for x in z][-2:]}")
+        pruefe(isinstance(c.get("spieler_liste"), list), "Spielerliste (mit Ping) vorhanden")
     print("\nERGEBNIS:", "ALLES OK" if not FAILS else f"{len(FAILS)} FEHLER")
     return 1 if FAILS else 0
 

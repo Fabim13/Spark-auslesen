@@ -161,6 +161,26 @@ class Live:
         ok, txt = self.tagesbericht_senden()
         self._ereignis("INFO" if ok else "WARNUNG", "Tagesbericht per Discord gesendet" if ok else txt)
 
+    def _ping_regel(self, d, pa):
+        liste = [x for x in (d.get("spieler_liste") or []) if isinstance(x, dict)]
+        hoch = [x for x in liste if (x.get("p") or 0) >= 200]
+        schlecht = len(hoch) >= 3 and len(hoch) * 4 >= len(liste)
+        tps_ok = (pa.get("tps1m") or 0) >= 19
+        self._regel("ping", schlecht, "WARNUNG",
+                    f"Hoher Ping bei {len(hoch)} von {len(liste)} Spielern (ab 200 ms)" + (" – der Server selbst läuft normal, das liegt eher an deren Verbindung" if tps_ok else ""), 3,
+                    "Ping wieder normal")
+
+    def _langsamer_tick(self):
+        ag = (self._agent_d or {}).get("langsam") or {}
+        liste = ag.get("liste") or []
+        if not liste:
+            return ""
+        z = liste[-1]
+        if self.jetzt() * 1000 - (z.get("t") or 0) > 180000:
+            return ""
+        pl = ", ".join(f"{n} {p:.0f} %" for n, p in list((z.get("pl") or {}).items())[:2])
+        return f"letzter langsamer Tick {z.get('ms', 0):.0f} ms" + (f" – {pl}" if pl else "") + (f" ({z['ein']})" if z.get("ein") else "")
+
     def _ursache(self):
         """Kurzer Text, woher die Last gerade kommt (groesste Plugins, Entities) - aus den letzten Plugin- bzw. Spark-Daten."""
         try:
@@ -175,6 +195,9 @@ class Live:
             ch = (ag.get("hotspots") or {}).get("chunks") or {}
             if ent:
                 teile.append(f"{ent} Entities geladen" + (f", dichtester Chunk {next(iter(ch))} ({next(iter(ch.values())):.0f})" if ch else ""))
+            lt = self._langsamer_tick()
+            if lt:
+                teile.append(lt)
             br = [(n, p) for n, p in (erg.get("bereiche") or [])][:1]
             if br and not pl:
                 teile.append(f"Bereich {br[0][0]} {br[0][1]:.0f} %")
@@ -295,6 +318,7 @@ class Live:
             p.update(pa)
             p["quelle"] = "plugin"
             self._regeln(pa)
+            self._ping_regel(d, pa)
         elif self.spark and laeuft and now - self._spark_zeit >= float(self.cfg.get("live_spark_alle") or 30):
             self._spark_zeit = now
             try:
@@ -408,7 +432,7 @@ class Live:
     def _status(self, seit):
         pts = [p for p in self.punkte if seit is None or p["t"] > seit]
         return {"laeuft": self.laeuft, "fehler": self.fehler, "alarme": list(self.alarme.values()), "ereignisse": list(self.ereignisse)[:40],
-                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "agent": dict(self.agent_info, vorhanden=self.agent is not None, url=__import__("spark_agent").RELEASE_URL, version=(self._agent_d or {}).get("version") if self.agent_info["aktiv"] else None, selbst=((self._agent_d or {}).get("selbst"), ((self._agent_d or {}).get("sampler") or {}).get("pause_us_avg")) if self.agent_info["aktiv"] else None, hotspots=(self._agent_d or {}).get("hotspots") if self.agent_info["aktiv"] else None, welten=(self._agent_d or {}).get("welten") if self.agent_info["aktiv"] else None), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
+                "punkte": pts, "letzte": self.letzte, "last": dict(self.last, dauer_v=self.dauer.version), "auffaellig": self.dauer.auffaellig(), "agent": dict(self.agent_info, vorhanden=self.agent is not None, url=__import__("spark_agent").RELEASE_URL, version=(self._agent_d or {}).get("version") if self.agent_info["aktiv"] else None, selbst=((self._agent_d or {}).get("selbst"), ((self._agent_d or {}).get("sampler") or {}).get("pause_us_avg")) if self.agent_info["aktiv"] else None, hotspots=(self._agent_d or {}).get("hotspots") if self.agent_info["aktiv"] else None, welten=(self._agent_d or {}).get("welten") if self.agent_info["aktiv"] else None, spieler_liste=(self._agent_d or {}).get("spieler_liste") if self.agent_info["aktiv"] else None, langsam=(self._agent_d or {}).get("langsam") if self.agent_info["aktiv"] else None), "summe": self.zusammenfassung(), "jetzt": self.jetzt()}
 
 
 def quellen(cfg):

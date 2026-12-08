@@ -690,11 +690,11 @@ function liveBars(title,rows,unit,warn,detail){
   const c=el('div');c.style.cssText='flex:1;min-width:260px';c.appendChild(el('h3',null,title));c.lastChild.style.cssText='margin:6px 0;font-size:13px';
   if(!rows.length){c.appendChild(el('div','meta','–'));return c}
   const mx=Math.max(...rows.map(r=>r[1]),1);
-  rows.forEach(r=>{const w=el('div');w.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:8px;align-items:center;margin:3px 0;padding:1px 3px;border-radius:5px;font-size:12.5px';
+  rows.forEach(r=>{const w=el('div');w.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) 68px;gap:8px;align-items:center;margin:3px 0;padding:1px 3px;border-radius:5px;font-size:12.5px';
     const l=el('div');l.style.cssText='min-width:0';const nm=el('div',null,r[0]);nm.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';l.appendChild(nm);
     const bar=el('div');bar.style.cssText='height:6px;border-radius:3px;margin-top:2px;background:'+(r[1]>=(warn||999)?'var(--warn)':'var(--acc)')+';width:'+Math.max(2,r[1]/mx*100)+'%';l.appendChild(bar);
-    w.appendChild(l);const v=el('b',null,r[1].toFixed(unit===''&&Number.isInteger(r[1])?0:1)+unit);v.style.textAlign='right';w.appendChild(v);
-    const d=detail?detail(r):null;liveHover(w,[r[0]+' – '+r[1].toFixed(unit===''&&Number.isInteger(r[1])?0:1)+unit].concat(d||[]));
+    w.appendChild(l);const v=el('b',null,(Number.isInteger(r[1])?r[1].toFixed(0):r[1].toFixed(1))+unit);v.style.textAlign='right';w.appendChild(v);
+    const d=detail?detail(r):null;liveHover(w,[r[0]+' – '+(Number.isInteger(r[1])?r[1].toFixed(0):r[1].toFixed(1))+unit].concat(d||[]));
     c.appendChild(w)});return c}
 const LIVE_BEREICH={entities:'Lebewesen, Items und Fahrzeuge: KI, Bewegung, Kollisionen',chunks:'Laden, Speichern und Generieren von Chunks',redstone:'Redstone-Schaltungen und Block-Updates',hopper:'Trichter, die Items bewegen',tile:'Block-Entities (Truhen, Ofen, Spawner ...)',ticks:'Block-Ticks (Pflanzen, Fluessigkeiten, Feuer)',world:'Welt-Tick: Wetter, Zeit, Block-Ticks',network:'Netzwerk: Pakete an Spieler senden und empfangen',players:'Spieler: Bewegung, Chunk-Senden, Inventare',plugins:'Code von Plugins (Events, Tasks, Befehle)',scheduler:'Geplante Plugin-Aufgaben (Scheduler)',commands:'Befehle',gc:'Speicher-Aufraeumen der JVM'};
 function liveLast(st){
@@ -735,6 +735,24 @@ function liveAgent(st){
   const h=a.hotspots;const w=a.welten||[];
   if(a.selbst&&a.selbst[0]){const s=a.selbst[0];const t=el('div','meta','Eigener Aufwand des Plugins: Messung '+(+s.messen_ms).toFixed(1)+' ms alle 10 s auf dem Haupt-Thread (max '+(+s.messen_ms_max).toFixed(1)+' ms), Stichprobe hält ihn ca. '+Math.round(a.selbst[1]||0)+' µs auf.');t.style.marginBottom='8px';box.appendChild(t)}
   if(w.length){const t=el('div','meta',w.map(x=>x.name+': '+x.chunks+' Chunks, '+x.entities+' Entities, '+x.tiles+' Tile-Entities, '+x.spieler+' Spieler').join(' · '));t.style.marginBottom='8px';box.appendChild(t)}
+  const sl=a.spieler_liste||[];
+  if(sl.length){const hoch=sl.filter(x=>x.p>=200),mitte=sl.filter(x=>x.p>=100&&x.p<200);
+    const pc=el('div');pc.style.cssText='margin:0 0 12px';const hd=el('div',null,'');hd.style.cssText='font-size:13px;font-weight:700;margin-bottom:4px';
+    hd.textContent='Spieler und Ping ('+sl.length+' online'+(hoch.length?' · '+hoch.length+' über 200 ms':'')+(mitte.length?' · '+mitte.length+' zwischen 100 und 200 ms':'')+')';pc.appendChild(hd);
+    const rowsP=sl.map(x=>[x.n,x.p,x.w]);const mxp=Math.max(...rowsP.map(r=>r[1]),100);
+    const grid=el('div');grid.style.cssText='display:flex;flex-wrap:wrap;gap:6px';
+    rowsP.forEach(r=>{const c=el('div');c.style.cssText='padding:3px 9px;border-radius:99px;font-size:12px;border:1px solid '+(r[1]>=200?'var(--bad,#e5484d)':r[1]>=100?'var(--warn)':'var(--line)')+';background:'+(r[1]>=200?'rgba(229,72,77,.15)':r[1]>=100?'rgba(255,176,32,.12)':'transparent');c.textContent=r[0]+' · '+r[1]+' ms';
+      liveHover(c,[r[0]+' – Ping '+r[1]+' ms','Welt: '+r[2],r[1]>=200?'Hoher Ping: meist die Verbindung des Spielers (WLAN, weite Entfernung, Download im Hintergrund), nur bei schlechten TPS der Server.':r[1]>=100?'Mittlerer Ping: spielbar, aber spürbar.':'Guter Ping.']);grid.appendChild(c)});
+    pc.appendChild(grid);if(hoch.length>=1){const n=el('div','meta',(a.tps_ok===false?'':'Läuft der Server normal (TPS ≥ 19), liegt hoher Ping fast immer an der Verbindung der Spieler und nicht am Server.'));n.style.marginTop='6px';pc.appendChild(n)}
+    box.appendChild(pc)}
+  const ls=a.langsam&&a.langsam.liste||[];
+  if(a.langsam){const lc=el('div');lc.style.cssText='margin:0 0 12px';const hd=el('div',null,'Langsamste Ticks (ab '+a.langsam.schwelle+' ms, insgesamt '+a.langsam.gesamt+' seit Serverstart)');hd.style.cssText='font-size:13px;font-weight:700;margin-bottom:4px';lc.appendChild(hd);
+    if(!ls.length)lc.appendChild(el('div','meta','Noch kein Tick über '+a.langsam.schwelle+' ms – sehr gut.'));
+    else{const rows=ls.slice().reverse().slice(0,8).map(z=>{const pl=Object.entries(z.pl||{});const w=new Date(z.t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});return [w+' – '+(pl.length?pl.map(x=>x[0]).slice(0,2).join(', '):'keine Zuordnung'),z.ms,z]});
+      lc.appendChild(liveBars('',rows,' ms',200,r=>{const z=r[2],l=['Dauer: '+Math.round(z.ms)+' ms (normal: höchstens 50 ms)'];const pl=Object.entries(z.pl||{});
+        if(pl.length){l.push('Plugins in diesem Tick:');pl.forEach(x=>l.push('• '+x[0]+': '+x[1].toFixed(0)+' % der aktiven Zeit'))}else l.push('Kein Plugin zugeordnet – eher Server-Eigenes, Speicher-Aufräumen (GC) oder Warten auf die Festplatte.');
+        if(z.ein)l.push('Einstieg: '+z.ein);if(z.hot)l.push('Heißeste Methode: '+z.hot);l.push('Stichproben: '+z.aktiv+' aktive von '+z.n+(z.n<6?' (wenige – Zuordnung ungenau)':''));return l}));}
+    box.appendChild(lc)}
   if(h){const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
     const td=h.typen_detail||{},cd=h.chunks_detail||{},ges=Object.values(h.typen||{}).reduce((a,b)=>a+b,0);
     g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}).map(([k,v])=>[deName(k),v,k]),'',16,r=>{const d=td[r[2]]||{},o=['Englisch/intern: '+r[2]];

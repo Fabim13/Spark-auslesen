@@ -19,3 +19,11 @@ hotspots:
   # Die Arbeit ist auf viele Ticks verteilt (hoechstens ca. 1 ms pro Tick), es gibt keinen Lag-Spike.
   aktiv: true
   intervall_sek: 60
+
+langsame_ticks:
+  # Merkt sich besonders langsame Ticks (Lag-Spitzen) samt Verursacher (Plugin, Einstiegspunkt, Methode).
+  aktiv: true
+  # Ab wie vielen Millisekunden ein Tick als "langsam" gilt (normal sind unter 50)
+  schwelle_ms: 100
+  # Wie viele der letzten langsamen Ticks in live.json stehen
+  behalten: 20

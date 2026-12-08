@@ -22,6 +22,10 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import io.papermc.paper.event.server.ServerTickEndEvent;
+import io.papermc.paper.event.server.ServerTickStartEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -29,7 +33,7 @@ import org.bukkit.scheduler.BukkitTask;
  * Passiver Live-Daten-Lieferant: schreibt regelmaessig plugins/SparkAuslesenAgent/live.json.
  * Keine Befehle, keine Chat-Ausgabe, kein offener Port.
  */
-public final class AgentPlugin extends JavaPlugin {
+public final class AgentPlugin extends JavaPlugin implements Listener {
     private static final int FORMAT = 1;
 
     private Sampler sampler;
@@ -46,6 +50,10 @@ public final class AgentPlugin extends JavaPlugin {
     private int hotspotsInterval;
     private boolean hotspotsAktiv;
     private long vorherGcMs, vorherGcN;
+    private final ArrayDeque<String> langsam = new ArrayDeque<>();   // letzte besonders langsame Ticks (nur Haupt-Thread)
+    private long langsamGesamt;
+    private double langsamSchwelle = 100;
+    private int langsamMax = 20;
 
     // ---- Profil-Sperre: verhindert, dass mehrere Programme gleichzeitig einen Spark-Profiler starten.
     // Befehle kommen nacheinander auf dem Haupt-Thread an -> wer zuerst kommt, bekommt die Sperre.
@@ -90,6 +98,21 @@ public final class AgentPlugin extends JavaPlugin {
         return false;
     }
 
+    @EventHandler
+    public void onTickStart(ServerTickStartEvent e) {
+        if (sampler != null) sampler.tickStart();
+    }
+
+    @EventHandler
+    public void onTickEnd(ServerTickEndEvent e) {
+        if (sampler == null) return;
+        String r = sampler.tickEnde(e.getTickDuration(), System.currentTimeMillis(), langsamSchwelle);
+        if (r == null) return;
+        langsam.addLast(r);
+        langsamGesamt++;
+        while (langsam.size() > langsamMax) langsam.removeFirst();
+    }
+
     private void sperreSchreiben(long jetzt) {
         Json j = new Json().obj().kv("v", FORMAT).kv("t", jetzt).kv("owner", sperreAktiv(jetzt) ? sperreId : "")
                 .kv("name", sperreAktiv(jetzt) ? sperreName : "").kv("bis", sperreAktiv(jetzt) ? sperreBis : 0).endObj();
@@ -126,6 +149,11 @@ public final class AgentPlugin extends JavaPlugin {
                 sampler.pluginsErfassen();
             }
         });
+        if (sampler != null && getConfig().getBoolean("langsame_ticks.aktiv", true)) {
+            langsamSchwelle = Math.max(50, getConfig().getDouble("langsame_ticks.schwelle_ms", 100));
+            langsamMax = Math.max(5, Math.min(100, getConfig().getInt("langsame_ticks.behalten", 20)));
+            Bukkit.getPluginManager().registerEvents(this, this);
+        }
         sperreSchreiben(System.currentTimeMillis());
         task = Bukkit.getScheduler().runTaskTimer(this, this::messen, 40L, sek * 20L);
         getLogger().info("Live-Daten aktiv (alle " + sek + " s) -> " + datei);
@@ -191,6 +219,12 @@ public final class AgentPlugin extends JavaPlugin {
                     .kv("gc_n", dGcN).kv("gc_ms", dGcMs).kv("threads", Thread.activeCount()).endObj();
             j.key("spieler").obj().kv("online", spieler.size()).kv("max", Bukkit.getMaxPlayers())
                     .kv("ping_avg", spieler.isEmpty() ? 0 : (double) pingSumme / spieler.size()).kv("ping_max", pingMax).endObj();
+
+            j.key("spieler_liste").arr();
+            spieler.stream().sorted((a, b) -> b.getPing() - a.getPing()).limit(60)
+                    .forEach(p -> j.obj().kv("n", p.getName()).kv("p", p.getPing()).kv("w", p.getWorld().getName()).endObj());
+            j.endArr();
+            j.key("langsam").obj().kv("schwelle", langsamSchwelle).kv("gesamt", langsamGesamt).key("liste").raw("[" + String.join(",", langsam) + "]").endObj();
 
             j.key("welten").arr();
             for (World w : Bukkit.getWorlds()) {

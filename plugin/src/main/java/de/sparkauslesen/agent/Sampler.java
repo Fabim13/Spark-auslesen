@@ -30,6 +30,7 @@ final class Sampler implements Runnable {
     private volatile Thread haupt;
     private volatile boolean laeuft = true;
     private Fenster fenster = new Fenster();
+    private final Fenster tick = new Fenster();      // Stichproben nur fuer den gerade laufenden Tick (fuer die Liste der langsamsten Ticks)
     private final Object lock = new Object();
     private final Map<String, String> paketZuPlugin = new ConcurrentHashMap<>();
     private final Map<String, String> klasseZuPlugin = new ConcurrentHashMap<>();
@@ -94,6 +95,55 @@ final class Sampler implements Runnable {
         return false;
     }
 
+    private static void buche(Fenster f, boolean idle, List<String> gefunden, String einstieg, String hot, long pause, boolean pflege) {
+        f.n++;
+        f.pauseSumNs += pause;
+        if (pause > f.pauseMaxNs) f.pauseMaxNs = pause;
+        if (idle) return;
+        f.aktiv++;
+        for (String p : gefunden) f.plugins.merge(p, 1, Integer::sum);
+        if (einstieg != null) f.einstiege.merge(einstieg, 1, Integer::sum);
+        f.heiss.merge(hot, 1, Integer::sum);
+        if (pflege) {
+            if (f.heiss.size() > 400) f.heiss.keySet().removeIf(k -> f.heiss.get(k) == 1);
+            if (f.einstiege.size() > 400) f.einstiege.keySet().removeIf(k -> f.einstiege.get(k) == 1);
+        }
+    }
+
+    /** Beginn eines Server-Ticks: Stichproben fuer diesen Tick von vorn zaehlen. */
+    void tickStart() {
+        synchronized (lock) {
+            tick.n = 0;
+            tick.aktiv = 0;
+            tick.plugins.clear();
+            tick.einstiege.clear();
+            tick.heiss.clear();
+        }
+    }
+
+    private static String spitze(Map<String, Integer> m) {
+        String best = "";
+        int n = 0;
+        for (var e : m.entrySet()) if (e.getValue() > n) { n = e.getValue(); best = e.getKey(); }
+        return best;
+    }
+
+    /** Ende eines Ticks: war er langsamer als die Schwelle, kommt ein JSON-Eintrag mit den Verursachern zurueck, sonst null. */
+    String tickEnde(double ms, long jetzt, double schwelleMs) {
+        if (ms < schwelleMs) return null;
+        synchronized (lock) {
+            Json j = new Json().obj().kv("t", jetzt).kv("ms", ms).kv("n", tick.n).kv("aktiv", tick.aktiv);
+            Map<String, Double> pl = new java.util.LinkedHashMap<>();
+            if (tick.aktiv > 0) {
+                tick.plugins.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(4)
+                        .forEach(e -> pl.put(e.getKey(), Math.round(e.getValue() * 1000.0 / tick.aktiv) / 10.0));
+            }
+            j.numMap("pl", pl);
+            j.kv("ein", spitze(tick.einstiege)).kv("hot", spitze(tick.heiss));
+            return j.endObj().toString();
+        }
+    }
+
     @Override
     public void run() {
         while (laeuft) {
@@ -118,17 +168,8 @@ final class Sampler implements Runnable {
                     }
                 }
                 synchronized (lock) {
-                    Fenster f = fenster;
-                    f.n++;
-                    f.pauseSumNs += pause;
-                    if (pause > f.pauseMaxNs) f.pauseMaxNs = pause;
-                    if (idle) continue;
-                    f.aktiv++;
-                    for (String p : gefunden) f.plugins.merge(p, 1, Integer::sum);
-                    if (einstieg != null) f.einstiege.merge(einstieg, 1, Integer::sum);
-                    f.heiss.merge(hot, 1, Integer::sum);
-                    if (f.heiss.size() > 400) f.heiss.keySet().removeIf(k -> f.heiss.get(k) == 1);
-                    if (f.einstiege.size() > 400) f.einstiege.keySet().removeIf(k -> f.einstiege.get(k) == 1);
+                    buche(fenster, idle, gefunden, einstieg, hot, pause, true);
+                    buche(tick, idle, gefunden, einstieg, hot, pause, false);
                 }
             } catch (InterruptedException e) {
                 return;
