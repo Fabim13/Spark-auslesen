@@ -1342,7 +1342,7 @@ class _FApi:
         ev = [{"text": "TPS nur 10 - Lag"}, {"text": "Wieder normal: TPS"}]
         return {"letzte": {"t": t}, "punkte": [{"tps1m": 20.0}], "fehler": "", "agent": {"aktiv": True}, "alarme": alarm, "ereignisse": ev, "last": {"dauer_v": 3}}
     def rcon_start(self, m): return [("OK", "Profiler über Crafty gestartet")]
-    def rcon_stop(self, o=None, auto=False): return [("OK", "Auswertung " * 20)]
+    def rcon_stop(self, o=None, auto=False): return [("OK", "Auswertung " * 120)]
     def leitfaden_config(self, z): return [("OK", "Leitfaden")]
 _out = []
 _rc2 = _ss.lauf(_FApi(), 60, os.path.join(tempfile.mkdtemp(), "b.json"), profil_alle=10, jetzt=_jetzt, schlafen=_schlaf, ausgabe=lambda *a: _out.append(" ".join(map(str, a))))

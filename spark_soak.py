@@ -94,7 +94,7 @@ def lauf(api, minuten, bericht, profil_alle=25, plugin=True, lag=True, takt=30, 
                     continue
                 if z["start_ok"]:
                     r = _text(api.rcon_stop(None, auto=True))
-                    z["auswertung_ok"] = bool(r) and "KRITISCH" not in r and "Kein Spark-Link" not in r
+                    z["auswertung_ok"] = len(r) > 1000 and not any(m in r for m in ("konnte nicht gestartet", "Keine Profile erhalten", "Kein Spark-Link", "Abholen nicht möglich", "[KRITISCH] Fehler"))
                     z["auswertung_text"] = r[:300]
                     z["auswertung_zeichen"] = len(r)
                 else:
@@ -104,6 +104,8 @@ def lauf(api, minuten, bericht, profil_alle=25, plugin=True, lag=True, takt=30, 
                 z["fehler"] = repr(e)
             zyklen.append(z)
             ausgabe(f"[{name}] Profil-Zyklus {n}: start={z.get('start_ok')} auswertung={z.get('auswertung_ok')} ({z.get('auswertung_zeichen', 0)} Zeichen)")
+            if not z.get("auswertung_ok"):
+                ausgabe(f"[{name}]   Start-Antwort: {z.get('start_text', '')[:200]!r}  Auswertung: {z.get('auswertung_text', '')[:300]!r}")
             try:
                 lf = api.leitfaden_config(25)
                 z["leitfaden_ok"] = bool(lf) and "Fehler" not in _text(lf)[:80]
@@ -169,7 +171,7 @@ def lauf(api, minuten, bericht, profil_alle=25, plugin=True, lag=True, takt=30, 
         gut = sum(1 for z in zyklen if z.get("auswertung_ok"))
         pruefe(gut >= 0.9 * len(zyklen), f"Lag-Profile mit echter Auswertung: {gut} von {len(zyklen)} erfolgreich")
         pruefe(all(z.get("leitfaden_ok", True) for z in zyklen), "Leitfaden aus Server-Konfiguration funktionierte in jedem Zyklus")
-    elif minuten >= 15:
+    elif minuten - offset >= 20:
         pruefe(False, "kein einziger Profil-Zyklus lief")
     if lag and minuten >= 60:
         pruefe(any("TPS" in e for e in events), "Lag-Phase löste einen TPS-Alarm aus")
