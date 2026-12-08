@@ -252,6 +252,8 @@ public final class AgentPlugin extends JavaPlugin {
     private final ArrayDeque<Chunk> scanChunks = new ArrayDeque<>();
     private final Map<String, Integer> scanTypen = new HashMap<>();
     private final Map<String, Integer> scanOrte = new HashMap<>();
+    private final Map<String, Map<String, Integer>> scanOrtTyp = new HashMap<>();   // Chunk -> Typ -> Anzahl
+    private final Map<String, Integer> scanItems = new HashMap<>();                 // Material der herumliegenden Items -> Anzahl
     private long scanStart, scanNs;
 
     private void scanStarten(long jetzt) {
@@ -260,6 +262,8 @@ public final class AgentPlugin extends JavaPlugin {
         scanNs = 0;
         scanTypen.clear();
         scanOrte.clear();
+        scanOrtTyp.clear();
+        scanItems.clear();
         scanChunks.clear();
         for (World w : Bukkit.getWorlds()) scanChunks.addAll(Arrays.asList(w.getLoadedChunks()));
         scanTask = Bukkit.getScheduler().runTaskTimer(this, this::scanSchritt, 1L, 1L);
@@ -273,14 +277,37 @@ public final class AgentPlugin extends JavaPlugin {
                 if (!c.isLoaded()) continue;
                 Entity[] es = c.getEntities();
                 if (es.length == 0) continue;
-                for (Entity e : es) scanTypen.merge(e.getType().name().toLowerCase(), 1, Integer::sum);
-                scanOrte.merge(c.getWorld().getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16), es.length, Integer::sum);
+                String ort = c.getWorld().getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16);
+                Map<String, Integer> hier = scanOrtTyp.computeIfAbsent(ort, k -> new HashMap<>());
+                for (Entity e : es) {
+                    String typ = e.getType().name().toLowerCase();
+                    scanTypen.merge(typ, 1, Integer::sum);
+                    hier.merge(typ, 1, Integer::sum);
+                    if (e instanceof org.bukkit.entity.Item it) scanItems.merge(it.getItemStack().getType().name().toLowerCase(), 1, Integer::sum);
+                }
+                scanOrte.merge(ort, es.length, Integer::sum);
             }
             scanNs += System.nanoTime() - t0;
             if (scanChunks.isEmpty()) {
                 Json j = new Json().obj().kv("t", scanStart);
                 j.numMap("typen", top(scanTypen, 10));
                 j.numMap("chunks", top(scanOrte, 8));
+                Map<String, Integer> topTypen = top(scanTypen, 10);
+                j.key("typen_detail").obj();
+                for (String typ : topTypen.keySet()) {
+                    Map<String, Integer> orte = new HashMap<>();
+                    for (var e : scanOrtTyp.entrySet()) {
+                        Integer n = e.getValue().get(typ);
+                        if (n != null) orte.put(e.getKey(), n);
+                    }
+                    j.key(typ).obj().numMap("orte", top(orte, 4));
+                    if (typ.equals("item")) j.numMap("arten", top(scanItems, 6));
+                    j.endObj();
+                }
+                j.endObj();
+                j.key("chunks_detail").obj();
+                for (String ort : top(scanOrte, 8).keySet()) j.numMap(ort, top(scanOrtTyp.get(ort), 6));
+                j.endObj();
                 hotspotsJson = j.endObj().toString();
                 hotspotsMs = scanNs / 1_000_000;
                 scanTask.cancel();

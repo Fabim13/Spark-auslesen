@@ -625,13 +625,13 @@ function liveChart(title,series,o,pts0){
   const d=document.createElement('div');d.innerHTML=svg;c.appendChild(d);return c}
 function liveDraw(st){
   const l=st.letzte||{};const g=$('lv-kpis');g.innerHTML='';
-  const k=(lab,val,sub,lvl)=>{const t=el('div','k '+(lvl||''));t.appendChild(el('small',null,lab));t.appendChild(el('b',null,val));if(sub)t.appendChild(el('i',null,sub));g.appendChild(t)};
+  const k=(lab,val,sub,lvl,tip)=>{const t=el('div','k '+(lvl||''));t.appendChild(el('small',null,lab));t.appendChild(el('b',null,val));if(sub)t.appendChild(el('i',null,sub));if(tip)liveHover(t,[lab+': '+val].concat(sub?[sub]:[],tip));g.appendChild(t)};
   if(l.running===false)k('Server','AUS','läuft nicht','KRITISCH');else if(l.running)k('Server','online','','OK');
-  if(l.tps1m!=null)k('TPS (1 min)',l.tps1m.toFixed(1),'10 s: '+(l.tps10s!=null?l.tps10s.toFixed(1):'–'),liveLvl(l.tps1m,19,15,false));
-  if(l.mspt_med!=null)k('Tick-Dauer (Median)',l.mspt_med.toFixed(0)+' ms','95 %: '+(l.mspt_p95!=null?l.mspt_p95.toFixed(0):'–')+' · max '+(l.mspt_max!=null?l.mspt_max.toFixed(0):'–'),liveLvl(l.mspt_med,35,50,true));
-  const cp=l.cpu_proc!=null?l.cpu_proc:l.cpu_jvm;if(cp!=null)k('Prozessor',liveFmt(cp,0)+' %','Server-Prozess',liveLvl(cp,70,90,true));
-  if(l.ram!=null)k('Arbeitsspeicher',liveFmt(l.ram,0)+' %',(l.ram_gb?l.ram_gb.toFixed(1)+' GB belegt':''),liveLvl(l.ram,80,92,true));
-  if(l.spieler!=null)k('Spieler',l.spieler+(l.max?' / '+l.max:''),'');
+  if(l.tps1m!=null)k('TPS (1 min)',l.tps1m.toFixed(1),'10 s: '+(l.tps10s!=null?l.tps10s.toFixed(1):'–'),liveLvl(l.tps1m,19,15,false),['Ticks pro Sekunde, 20 ist ideal.','Unter 19: leichte Verzögerung, unter 15: deutlich spürbarer Lag.','Gemittelt über 1 Minute; die 10-Sekunden-Zahl reagiert schneller.']);
+  if(l.mspt_med!=null)k('Tick-Dauer (Median)',l.mspt_med.toFixed(0)+' ms','95 %: '+(l.mspt_p95!=null?l.mspt_p95.toFixed(0):'–')+' · max '+(l.mspt_max!=null?l.mspt_max.toFixed(0):'–'),liveLvl(l.mspt_med,35,50,true),['Wie lange ein Tick dauert (Median der letzten Messung).','Ein Tick darf höchstens 50 ms dauern, sonst fällt die TPS unter 20.','95 %: nur jeder 20. Tick war langsamer; max: der langsamste Tick.']);
+  const cp=l.cpu_proc!=null?l.cpu_proc:l.cpu_jvm;if(cp!=null)k('Prozessor',liveFmt(cp,0)+' %','Server-Prozess',liveLvl(cp,70,90,true),['Prozessor-Last des Server-Prozesses (Anteil am Rechner).','Dauerhaft über 70 % lässt wenig Reserve für Lastspitzen.']);
+  if(l.ram!=null)k('Arbeitsspeicher',liveFmt(l.ram,0)+' %',(l.ram_gb?l.ram_gb.toFixed(1)+' GB belegt':''),liveLvl(l.ram,80,92,true),['Belegter Arbeitsspeicher des Server-Prozesses.','Über 92 % droht Ruckeln durch Speicher-Aufräumen (GC) oder Abstürze.']);
+  if(l.spieler!=null)k('Spieler',l.spieler+(l.max?' / '+l.max:''),'','',['Aktuell online'+(l.max?' von maximal '+l.max:'')+'.']);
   const cc=$('lv-charts');cc.innerHTML='';
   [liveChart('TPS',[{k:'tps1m',c:'var(--acc)',l:'1 min'},{k:'tps10s',c:'var(--ok)',l:'10 s'}],{min:0,max:20,ref:19,dec:0}),
    liveChart('Tick-Dauer in ms (50 ms = Limit)',[{k:'mspt_med',c:'var(--acc)',l:'Median'},{k:'mspt_p95',c:'var(--warn)',l:'95 %'}],{min:0,ref:50}),
@@ -643,14 +643,29 @@ function liveDraw(st){
   $('lv-evc').style.display=(st.ereignisse||[]).length?'block':'none';
   const s=st.summe||{};$('lv-msg').textContent=st.fehler||(s.messungen?s.messungen+' Messungen'+(s.min_tps!=null?' · niedrigste TPS '+s.min_tps.toFixed(1):'')+(s.max_spieler!=null?' · max. '+s.max_spieler+' Spieler':''):'')}
 
-function liveBars(title,rows,unit,warn){
+let _tip=null;
+function liveTip(ev,lines){
+  if(!_tip){_tip=document.createElement('div');_tip.style.cssText='position:fixed;z-index:99;max-width:min(420px,90vw);padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.45;pointer-events:none;background:var(--card,#1b2336);color:var(--fg,#e6ebf5);border:1px solid var(--acc);box-shadow:0 6px 20px rgba(0,0,0,.45);display:none;white-space:normal;word-break:break-word';document.body.appendChild(_tip)}
+  if(!lines){_tip.style.display='none';return}
+  _tip.innerHTML='';lines.forEach((x,i)=>{const d=document.createElement('div');d.textContent=x;if(i===0)d.style.fontWeight='700';else if(/^•/.test(x))d.style.paddingLeft='6px';else d.style.opacity='.85';_tip.appendChild(d)});
+  _tip.style.display='block';const r=_tip.getBoundingClientRect();let x=ev.clientX+14,y=ev.clientY+14;
+  if(x+r.width>innerWidth-6)x=Math.max(6,ev.clientX-r.width-14);if(y+r.height>innerHeight-6)y=Math.max(6,ev.clientY-r.height-14);
+  _tip.style.left=x+'px';_tip.style.top=y+'px'}
+function liveHover(node,lines){
+  node.style.cursor='help';node.addEventListener('mouseenter',e=>{node.style.background='rgba(120,140,200,.12)';liveTip(e,lines)});
+  node.addEventListener('mousemove',e=>liveTip(e,lines));node.addEventListener('mouseleave',()=>{node.style.background='';liveTip(null,null)})}
+const liveKV=(o,unit)=>Object.entries(o||{}).map(([k,v])=>'• '+k+': '+(unit==='%'?(+v).toFixed(1)+' %':Math.round(v)));
+function liveBars(title,rows,unit,warn,detail){
   const c=el('div');c.style.cssText='flex:1;min-width:260px';c.appendChild(el('h3',null,title));c.lastChild.style.cssText='margin:6px 0;font-size:13px';
   if(!rows.length){c.appendChild(el('div','meta','–'));return c}
   const mx=Math.max(...rows.map(r=>r[1]),1);
-  rows.forEach(r=>{const w=el('div');w.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:8px;align-items:center;margin:3px 0;font-size:12.5px';
-    const l=el('div');l.style.cssText='min-width:0';const nm=el('div',null,r[0]);nm.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';nm.title=r[0];l.appendChild(nm);
+  rows.forEach(r=>{const w=el('div');w.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:8px;align-items:center;margin:3px 0;padding:1px 3px;border-radius:5px;font-size:12.5px';
+    const l=el('div');l.style.cssText='min-width:0';const nm=el('div',null,r[0]);nm.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';l.appendChild(nm);
     const bar=el('div');bar.style.cssText='height:6px;border-radius:3px;margin-top:2px;background:'+(r[1]>=(warn||999)?'var(--warn)':'var(--acc)')+';width:'+Math.max(2,r[1]/mx*100)+'%';l.appendChild(bar);
-    w.appendChild(l);const v=el('b',null,r[1].toFixed(1)+unit);v.style.textAlign='right';w.appendChild(v);c.appendChild(w)});return c}
+    w.appendChild(l);const v=el('b',null,r[1].toFixed(unit===''&&Number.isInteger(r[1])?0:1)+unit);v.style.textAlign='right';w.appendChild(v);
+    const d=detail?detail(r):null;liveHover(w,[r[0]+' – '+r[1].toFixed(unit===''&&Number.isInteger(r[1])?0:1)+unit].concat(d||[]));
+    c.appendChild(w)});return c}
+const LIVE_BEREICH={entities:'Lebewesen, Items und Fahrzeuge: KI, Bewegung, Kollisionen',chunks:'Laden, Speichern und Generieren von Chunks',redstone:'Redstone-Schaltungen und Block-Updates',hopper:'Trichter, die Items bewegen',tile:'Block-Entities (Truhen, Ofen, Spawner ...)',ticks:'Block-Ticks (Pflanzen, Fluessigkeiten, Feuer)',world:'Welt-Tick: Wetter, Zeit, Block-Ticks',network:'Netzwerk: Pakete an Spieler senden und empfangen',players:'Spieler: Bewegung, Chunk-Senden, Inventare',plugins:'Code von Plugins (Events, Tasks, Befehle)',scheduler:'Geplante Plugin-Aufgaben (Scheduler)',commands:'Befehle',gc:'Speicher-Aufraeumen der JVM'};
 function liveLast(st){
   const L=st.last||{};const card=$('lv-lastc');
   if(!L.aktiv&&!L.ergebnis){card.style.display='none';return}card.style.display='block';
@@ -660,12 +675,15 @@ function liveLast(st){
   if(L.hinweis)s+=(s?' · ':'')+L.hinweis;$('lv-lstat').textContent=s;
   const box=$('lv-last');box.innerHTML='';if(!e){box.appendChild(el('div','meta','Hole die ersten Daten …'));return}
   const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
-  g.appendChild(liveBars('Wofür geht die Zeit drauf (Bereiche, % der aktiven Zeit)',e.bereiche||[],' %',35));
-  g.appendChild(liveBars('Plugins / Mods (% der aktiven Zeit)',e.plugins||[],' %',15));
-  g.appendChild(liveBars('Heißeste Methoden (Eigenzeit)',(e.methoden||[]).map(m=>[m[0].replace(/^net\.minecraft\./,'').replace(/^(?:[a-z0-9_]+\.){2,}/,''),m[1]]),' %',8));
+  const am=e.auslastung||0,gesamt=p=>am?['≈ '+(p*am/100).toFixed(1)+' % der gesamten Tick-Zeit (aktive Zeit '+am.toFixed(0)+' %)']:[];
+  const ein=e.einstiege||{};
+  const eRows=(pl)=>{const o=[];Object.keys(ein).forEach(k=>ein[k].forEach(x=>{if(k==='Einstieg'){if(x[1]===pl)o.push([x[2],x[0],'Aufruf'])}else if(k===pl)o.push([x[2],x[0],x[1]])}));return o.sort((a,b)=>b[1]-a[1])};
+  g.appendChild(liveBars('Wofür geht die Zeit drauf (Bereiche, % der aktiven Zeit)',e.bereiche||[],' %',35,r=>{const k=Object.keys(LIVE_BEREICH).find(x=>r[0].toLowerCase().includes(x));return gesamt(r[1]).concat(k?['Was das ist: '+LIVE_BEREICH[k]]:[])}));
+  g.appendChild(liveBars('Plugins / Mods (% der aktiven Zeit)',e.plugins||[],' %',15,r=>{const x=eRows(r[0]);return gesamt(r[1]).concat(x.length?['Wo die Zeit verbraucht wird:'].concat(x.slice(0,5).map(y=>'• '+y[0]+(y[2]?' ['+y[2]+']':'')+': '+(+y[1]).toFixed(1)+' %')):['Keine Einzelheiten (Plugin ruft keine eigenen Methoden direkt auf oder zu kurz gemessen)'])}));
+  g.appendChild(liveBars('Heißeste Methoden (Eigenzeit)',(e.methoden||[]).map(m=>[m[0].replace(/^net\.minecraft\./,'').replace(/^(?:[a-z0-9_]+\.){2,}/,''),m[1],m[0]]),' %',8,r=>['Vollständiger Name: '+r[2]].concat(gesamt(r[1]),['Eigenzeit = Zeit in dieser Methode selbst, ohne Unteraufrufe'])));
   box.appendChild(g);
-  const ein=e.einstiege||{};const rows=[];Object.keys(ein).forEach(k=>ein[k].forEach(x=>rows.push([k+': '+x[2]+' ['+x[1]+']',x[0]])));
-  rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,6),' %',8));box.appendChild(g2)}
+  const rows=[];Object.keys(ein).forEach(k=>ein[k].forEach(x=>rows.push(k==='Einstieg'?[x[1]+': '+x[2],x[0]]:[k+': '+x[2]+' ['+x[1]+']',x[0]])));
+  rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,6),' %',8,r=>[r[0]].concat(gesamt(r[1]),['Einstiegspunkt = erster Plugin-Aufruf; die Zeit enthält alles, was er aufruft'])));box.appendChild(g2)}
 }
 
 function liveAgent(st){
@@ -680,8 +698,13 @@ function liveAgent(st){
   if(a.selbst&&a.selbst[0]){const s=a.selbst[0];const t=el('div','meta','Eigener Aufwand des Plugins: Messung '+(+s.messen_ms).toFixed(1)+' ms alle 10 s auf dem Haupt-Thread (max '+(+s.messen_ms_max).toFixed(1)+' ms), Stichprobe hält ihn ca. '+Math.round(a.selbst[1]||0)+' µs auf.');t.style.marginBottom='8px';box.appendChild(t)}
   if(w.length){const t=el('div','meta',w.map(x=>x.name+': '+x.chunks+' Chunks, '+x.entities+' Entities, '+x.tiles+' Tile-Entities, '+x.spieler+' Spieler').join(' · '));t.style.marginBottom='8px';box.appendChild(t)}
   if(h){const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
-    g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}),'',16));
-    g.appendChild(liveBars('Chunks mit den meisten Entities (Welt X Z)',Object.entries(h.chunks||{}),'',22));box.appendChild(g)}
+    const td=h.typen_detail||{},cd=h.chunks_detail||{},ges=Object.values(h.typen||{}).reduce((a,b)=>a+b,0);
+    g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}),'',16,r=>{const d=td[r[0]]||{},o=[];
+      o.push((ges?(100*r[1]/ges).toFixed(0)+' % aller geladenen Entities (Top-10: '+ges+')':''));
+      if(d.arten&&Object.keys(d.arten).length)o.push('Welche Items liegen herum:'),o.push(...liveKV(d.arten));
+      if(d.orte&&Object.keys(d.orte).length)o.push('Wo (Welt X Z): '),o.push(...liveKV(d.orte));
+      if(!d.orte)o.push('Details kommen mit dem nächsten Scan (Plugin aktualisieren für Orte/Items)');return o}));
+    g.appendChild(liveBars('Chunks mit den meisten Entities (Welt X Z)',Object.entries(h.chunks||{}),'',22,r=>{const d=cd[r[0]];return d?['Was dort ist:'].concat(liveKV(d)):['Details kommen mit dem nächsten Scan']}));box.appendChild(g)}
 }
 let dauerV=-1,dauerRows=[];
 async function liveBc(){
