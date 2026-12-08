@@ -56,6 +56,19 @@ def _spieler(s):
         return []
 
 
+def _block_ort(key, pos=None):
+    """'world 160 320' (Chunk-Ecke in Bloecken) -> lesbare Block-Koordinaten, wenn moeglich die Mitte der Entities."""
+    try:
+        w, cx, cz = str(key).rsplit(" ", 2)
+        cx, cz = int(cx), int(cz)
+    except ValueError:
+        return str(key)
+    p = (pos or {}).get(key)
+    if p:
+        return f"{w} X {p[0]:.0f} Y {p[1]:.0f} Z {p[2]:.0f}"
+    return f"{w} X {cx + 8} Z {cz + 8}"
+
+
 class Live:
     def __init__(self, stats=None, spark=None, senden=None, piepen=None, jetzt=time.time, snapshot=None, agent=None):
         """stats() -> dict (Crafty-Status) | None; spark() -> Text der '/spark tps'-Antwort | None;
@@ -192,9 +205,10 @@ class Live:
                 teile.append("Plugins: " + ", ".join(f"{n} {p * am / 100:.0f} % der Tick-Zeit" if am else f"{n} {p:.0f} %" for n, p in pl))
             ag = self._agent_d or {}
             ent = sum(w.get("entities") or 0 for w in ag.get("welten") or [])
-            ch = (ag.get("hotspots") or {}).get("chunks") or {}
+            hs = ag.get("hotspots") or {}
+            ch = hs.get("chunks") or {}
             if ent:
-                teile.append(f"{ent} Entities geladen" + (f", dichtester Chunk {next(iter(ch))} ({next(iter(ch.values())):.0f})" if ch else ""))
+                teile.append(f"{ent} Entities geladen" + (f", dichtester Chunk bei {_block_ort(next(iter(ch)), hs.get('chunks_pos'))} ({next(iter(ch.values())):.0f} Entities)" if ch else ""))
             lt = self._langsamer_tick()
             if lt:
                 teile.append(lt)

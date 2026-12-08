@@ -106,6 +106,8 @@ def main(paper, agent, burn, root):
         pruefe(len(td.get("orte") or {}) >= 3 and max((td.get("orte") or {"": 0}).values()) >= 10, f"Orte pro Entity-Typ (Hover-Details): {td}")
         cd = h.get("chunks_detail") or {}
         pruefe(bool(cd) and all("armor_stand" in v for v in cd.values()), f"Typen pro Chunk (Hover-Details): {cd}")
+        cpz = h.get("chunks_pos") or {}
+        pruefe(len(cpz) >= 3 and all(len(v) == 5 and -64 <= v[1] <= 320 for v in cpz.values()) and any(0 <= v[0] <= 64 and 0 <= v[2] <= 64 for v in cpz.values()), f"Block-Koordinaten der Entity-Chunks (X Y Z, Y-Bereich): {cpz}")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
         anteil = s["plugins"].get("BurnTest", 0) / max(1, s["aktiv"])
         pruefe(s["n"] > 100 and 0.05 <= s["aktiv"] / s["n"] <= 0.6, f"Stichproben {s['n']}, davon aktiv {s['aktiv']} ({100 * s['aktiv'] / max(1, s['n']):.0f} %)")

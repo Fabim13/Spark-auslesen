@@ -674,6 +674,13 @@ function deName(id){
   sfx=k.match(/^(.*)_(sapling)$/);
   return k.split('_').map(x=>x.charAt(0).toUpperCase()+x.slice(1)).join(' ')}
 const deMit=id=>{const d=deName(id);return d.toLowerCase()===String(id).toLowerCase()?d:d+' ('+id+')'};
+function ortPos(key,pos){const m=String(key).match(/^(.*) (-?\d+) (-?\d+)$/);if(!m)return{text:String(key),cmd:'',lines:[]};
+  const w=m[1],cx=+m[2],cz=+m[3],p=pos&&pos[key];let x,y,z,txt,lines;
+  const dim=/_nether$/.test(w)?'minecraft:the_nether':/_the_end$/.test(w)?'minecraft:the_end':w==='world'?'minecraft:overworld':'';
+  if(p){x=p[0];y=p[1];z=p[2];txt=w+' · X '+x+' · Y '+y+' · Z '+z;lines=['Block-Bereich des Chunks: X '+cx+' bis '+(cx+15)+', Z '+cz+' bis '+(cz+15),'Höhe der Entities: Y '+p[3]+' bis '+p[4]+' (Mittel '+y+')']}
+  else{x=cx+8;z=cz+8;y=null;txt=w+' · X '+x+' · Z '+z+' (Chunk-Mitte)';lines=['Block-Bereich des Chunks: X '+cx+' bis '+(cx+15)+', Z '+cz+' bis '+(cz+15),'Höhe unbekannt (Plugin aktualisieren für genaue Koordinaten)']}
+  const tp=y!=null?'tp @s '+x+' '+y+' '+z:'tp @s '+x+' 100 '+z;
+  return{text:txt,cmd:dim?'/execute in '+dim+' run '+tp:'/'+tp,lines:lines,welt:w}}
 let _tip=null;
 function liveTip(ev,lines){
   if(!_tip){_tip=document.createElement('div');_tip.style.cssText='position:fixed;z-index:99;max-width:min(420px,90vw);padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.45;pointer-events:none;background:var(--card,#1b2336);color:var(--fg,#e6ebf5);border:1px solid var(--acc);box-shadow:0 6px 20px rgba(0,0,0,.45);display:none;white-space:normal;word-break:break-word';document.body.appendChild(_tip)}
@@ -694,6 +701,7 @@ function liveBars(title,rows,unit,warn,detail){
     const l=el('div');l.style.cssText='min-width:0';const nm=el('div',null,r[0]);nm.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';l.appendChild(nm);
     const bar=el('div');bar.style.cssText='height:6px;border-radius:3px;margin-top:2px;background:'+(r[1]>=(warn||999)?'var(--warn)':'var(--acc)')+';width:'+Math.max(2,r[1]/mx*100)+'%';l.appendChild(bar);
     w.appendChild(l);const v=el('b',null,(Number.isInteger(r[1])?r[1].toFixed(0):r[1].toFixed(1))+unit);v.style.textAlign='right';w.appendChild(v);
+    if(r[3]){w.addEventListener('click',()=>{copyText(r[3]);toast('Befehl kopiert: '+r[3])})}
     const d=detail?detail(r):null;liveHover(w,[r[0]+' – '+(Number.isInteger(r[1])?r[1].toFixed(0):r[1].toFixed(1))+unit].concat(d||[]));
     c.appendChild(w)});return c}
 const LIVE_BEREICH={entities:'Lebewesen, Items und Fahrzeuge: KI, Bewegung, Kollisionen',chunks:'Laden, Speichern und Generieren von Chunks',redstone:'Redstone-Schaltungen und Block-Updates',hopper:'Trichter, die Items bewegen',tile:'Block-Entities (Truhen, Ofen, Spawner ...)',ticks:'Block-Ticks (Pflanzen, Fluessigkeiten, Feuer)',world:'Welt-Tick: Wetter, Zeit, Block-Ticks',network:'Netzwerk: Pakete an Spieler senden und empfangen',players:'Spieler: Bewegung, Chunk-Senden, Inventare',plugins:'Code von Plugins (Events, Tasks, Befehle)',scheduler:'Geplante Plugin-Aufgaben (Scheduler)',commands:'Befehle',gc:'Speicher-Aufraeumen der JVM'};
@@ -758,9 +766,11 @@ function liveAgent(st){
     g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}).map(([k,v])=>[deName(k),v,k]),'',16,r=>{const d=td[r[2]]||{},o=['Englisch/intern: '+r[2]];
       o.push((ges?(100*r[1]/ges).toFixed(0)+' % aller geladenen Entities (Top-10: '+ges+')':''));
       if(d.arten&&Object.keys(d.arten).length)o.push('Welche Items liegen herum:'),o.push(...liveKV(d.arten,'',true));
-      if(d.orte&&Object.keys(d.orte).length)o.push('Wo (Welt X Z): '),o.push(...liveKV(d.orte));
+      if(d.orte&&Object.keys(d.orte).length){o.push('Wo (Block-Koordinaten):');Object.entries(d.orte).forEach(([k,v])=>o.push('\u2022 '+ortPos(k,h.chunks_pos||{}).text+': '+Math.round(v)))}
       if(!d.orte)o.push('Details kommen mit dem nächsten Scan (Plugin aktualisieren für Orte/Items)');return o}));
-    g.appendChild(liveBars('Chunks mit den meisten Entities (Welt X Z)',Object.entries(h.chunks||{}),'',22,r=>{const d=cd[r[0]];return d?['Was dort ist:'].concat(liveKV(d,'',true)):['Details kommen mit dem nächsten Scan']}));box.appendChild(g)}
+    const cp=h.chunks_pos||{};
+    g.appendChild(liveBars('Chunks mit den meisten Entities (Block-Koordinaten zum Hinfinden)',Object.entries(h.chunks||{}).map(([k,v])=>{const o=ortPos(k,cp);return[o.text,v,k,o.cmd]}),'',22,r=>{const o=ortPos(r[2],cp),d=cd[r[2]];
+      return o.lines.concat(d?['Was dort ist:'].concat(liveKV(d,'',true)):['Details kommen mit dem nächsten Scan'],['Ingame hinteleportieren (Klick kopiert den Befehl):',o.cmd])}));box.appendChild(g)}
 }
 let dauerV=-1,dauerRows=[];
 async function liveBc(){

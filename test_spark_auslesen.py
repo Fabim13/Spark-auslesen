@@ -1146,7 +1146,7 @@ _doc = {"v": 1, "t": 1000000, "tps": [19.5, 19.8, 20.0], "mspt": {"avg": 30.0, "
         "jvm": {"heap_used": 4 * 1024 ** 3, "heap_max": 12 * 1024 ** 3, "cpu_proc": 35.0, "cpu_sys": 40.0, "gc_n": 1, "gc_ms": 12},
         "spieler": {"online": 7, "max": 50, "ping_avg": 40, "ping_max": 90},
         "welten": [{"name": "world", "chunks": 900, "entities": 1200, "tiles": 300, "spieler": 7}],
-        "hotspots": {"t": 1, "typen": {"zombie": 90}, "chunks": {"world 160 320": 70}},
+        "hotspots": {"t": 1, "typen": {"zombie": 90}, "chunks": {"world 160 320": 70}, "chunks_pos": {"world 160 320": [172, 64, 330, 60, 70]}},
         "sampler": {"n": 100, "aktiv": 50, "plugins": {"BigPlugin": 30, "Small": 5}, "einstiege": {"BigPlugin: Ev.onMove": 25}, "heiss": {"Foo.bar": 20}},
         "verlauf": [{"t": 990000, "tps": 19.9, "med": 25, "p95": 40, "max": 55, "ram": 30, "cpu": 20, "sp": 6, "gc_ms": 0, "ak": 40, "pl": {"BigPlugin": 20}},
                     {"t": 1000000, "tps": 19.5, "med": 28, "p95": 41, "max": 60, "ram": 33, "cpu": 35, "sp": 7, "gc_ms": 12, "ak": 50, "pl": {"BigPlugin": 30}}]}
@@ -1184,7 +1184,7 @@ _bad = dict(_doc, t=2000000, tps=[8.0, 12.0, 15.0], mspt={"avg": 90, "med": 80, 
 _ags["d"] = _bad; _zt[0] += 10
 _LA.schritt(); _zt[0] += 10; _ags["d"] = dict(_bad, t=2000001); _LA.schritt()
 assert any(a["stufe"] == "KRITISCH" for a in _LA.status()["alarme"]), _LA.status()["alarme"]
-assert any("Mögliche Ursache: Plugins: BigPlugin" in e["text"] and "1200 Entities" in e["text"] for e in _LA.status()["ereignisse"]), _LA.status()["ereignisse"]
+assert any("Mögliche Ursache: Plugins: BigPlugin" in e["text"] and "1200 Entities" in e["text"] and "dichtester Chunk bei world X 172 Y 64 Z 330" in e["text"] for e in _LA.status()["ereignisse"]), _LA.status()["ereignisse"]
 # Discord-Meldung enthaelt die Ursache
 _dm = []
 _LD = _lv.Live(None, lambda: "", lambda u, t: _dm.append(t), None, lambda: _zt[0], agent=lambda: _ags["d"]); _LD.cfg = {"live_intervall": 10, "discord_url": "https://discord.com/api/webhooks/1/x"}
@@ -1226,6 +1226,7 @@ assert "letzter langsamer Tick 321 ms" in _LP._langsamer_tick() and "BigPlugin 7
 _zt[0] += 10; _ags["d"] = dict(_doc, t=4000100, spieler_liste=[{"n": "A", "p": 30, "w": "w"}], langsam=_slow); _LP.schritt()
 assert "ping" not in _LP.alarme and any("Ping wieder normal" in e["text"] for e in _LP.status()["ereignisse"])
 _zt[0] += 400; assert _LP._langsamer_tick() == ""                                                            # zu alt -> nicht mehr als Ursache nennen
+assert _lv._block_ort("world 160 320") == "world X 168 Z 328" and _lv._block_ort("w_n -16 -32", {"w_n -16 -32": [-10, 5, -20, 0, 9]}) == "w_n X -10 Y 5 Z -20" and _lv._block_ort("kaputt") == "kaputt"
 print("8r Plugin-Anbindung OK")
 
 # ---- 8s Gleichzeitiger Zugriff (mehrere Threads/Fenster)

@@ -287,6 +287,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
     private final Map<String, Integer> scanTypen = new HashMap<>();
     private final Map<String, Integer> scanOrte = new HashMap<>();
     private final Map<String, Map<String, Integer>> scanOrtTyp = new HashMap<>();   // Chunk -> Typ -> Anzahl
+    private final Map<String, double[]> scanPos = new HashMap<>();                  // Chunk -> {Anzahl, Summe X, Summe Y, Summe Z, min Y, max Y} (Block-Koordinaten der Entities)
     private final Map<String, Integer> scanItems = new HashMap<>();                 // Material der herumliegenden Items -> Anzahl
     private long scanStart, scanNs;
 
@@ -297,6 +298,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         scanTypen.clear();
         scanOrte.clear();
         scanOrtTyp.clear();
+        scanPos.clear();
         scanItems.clear();
         scanChunks.clear();
         for (World w : Bukkit.getWorlds()) scanChunks.addAll(Arrays.asList(w.getLoadedChunks()));
@@ -313,7 +315,14 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 if (es.length == 0) continue;
                 String ort = c.getWorld().getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16);
                 Map<String, Integer> hier = scanOrtTyp.computeIfAbsent(ort, k -> new HashMap<>());
+                double[] pos = scanPos.computeIfAbsent(ort, k -> new double[]{0, 0, 0, 0, 1e9, -1e9});
                 for (Entity e : es) {
+                    pos[0]++;
+                    pos[1] += e.getX();
+                    pos[2] += e.getY();
+                    pos[3] += e.getZ();
+                    if (e.getY() < pos[4]) pos[4] = e.getY();
+                    if (e.getY() > pos[5]) pos[5] = e.getY();
                     String typ = e.getType().name().toLowerCase();
                     scanTypen.merge(typ, 1, Integer::sum);
                     hier.merge(typ, 1, Integer::sum);
@@ -337,6 +346,13 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                     j.key(typ).obj().numMap("orte", top(orte, 4));
                     if (typ.equals("item")) j.numMap("arten", top(scanItems, 6));
                     j.endObj();
+                }
+                j.endObj();
+                j.key("chunks_pos").obj();
+                for (String ort : top(scanOrte, 8).keySet()) {
+                    double[] q = scanPos.get(ort);
+                    if (q == null || q[0] == 0) continue;
+                    j.key(ort).arr().num(Math.round(q[1] / q[0])).num(Math.round(q[2] / q[0])).num(Math.round(q[3] / q[0])).num(Math.floor(q[4])).num(Math.ceil(q[5])).endArr();
                 }
                 j.endObj();
                 j.key("chunks_detail").obj();
