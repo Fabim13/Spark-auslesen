@@ -52,7 +52,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#lv-charts svg').count() >= 4, `${tag}: Live-Diagramme`);
     check(await pg.evaluate(() => { const t = [...document.querySelectorAll('#lv-charts svg')].map(s => [...s.querySelectorAll('text')].map(x => x.textContent)); const cpu = t[2] || []; return ['0', '25', '50', '75', '100'].every(v => cpu.includes(v)) && document.querySelectorAll('#lv-charts svg title').length > 20 && /jetzt .*Ø .*max/.test(document.getElementById('lv-charts').innerText); }), `${tag}: Live-Diagramme mit Zwischenwerten, Hover und Ø/max`);
     await pg.locator('#lv-ag div[style*="grid"]').filter({ hasText: 'item' }).first().hover(); await pg.waitForTimeout(150);
-    check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && /cobblestone/.test(t.innerText) && /rotten_flesh/.test(t.innerText) && /world 0 0/.test(t.innerText); }), `${tag}: Hover bei Entity-Typ zeigt Items und Orte`);
+    check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && /Bruchstein/.test(t.innerText) && /Verrottetes Fleisch/.test(t.innerText) && /cobblestone/.test(t.innerText) && /world 0 0/.test(t.innerText); }), `${tag}: Hover bei Entity-Typ zeigt Items und Orte`);
     await pg.locator('#lv-last div[style*="grid"]').filter({ hasText: 'GravesX' }).first().hover(); await pg.waitForTimeout(150);
     check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && /GravesX/.test(t.innerText) && /Tick-Zeit/.test(t.innerText); }), `${tag}: Hover bei Plugin zeigt Anteil an Tick-Zeit`);
     await pg.locator('#lv-kpis .k').nth(1).hover(); await pg.waitForTimeout(150);
@@ -61,7 +61,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);
-    check(await pg.locator('#lv-ag').innerText().then(x => /Entities nach Typ/.test(x) && /zombie/.test(x) && /900 Chunks/.test(x) && /Eigener Aufwand/.test(x)) && await pg.locator('#lv-agtag').innerText().then(x => /v1\.0\.99/.test(x)), `${tag}: Plugin-Daten (Hotspots, Welten)`);
+    check(await pg.locator('#lv-ag').innerText().then(x => /Entities nach Typ/.test(x) && /Zombie/.test(x) && /900 Chunks/.test(x) && /Eigener Aufwand/.test(x)) && await pg.locator('#lv-agtag').innerText().then(x => /v1\.0\.99/.test(x)), `${tag}: Plugin-Daten (Hotspots, Welten)`);
     check(await pg.locator('#lv-dcharts svg').count() >= 3, `${tag}: Dauerkurve Diagramme`);
     check(await pg.locator('#lv-dauff .it').count() >= 1, `${tag}: Auffaelligste Minuten`);
     check(await pg.locator('#lv-bc').innerText().then(x => /Chat-Meldungen/.test(x) && /Startparameter kopieren/.test(x)), `${tag}: Anleitung Chat-Meldungen`);
