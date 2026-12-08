@@ -5,6 +5,7 @@ Windows-Programm, das Minecraft-Spark-Profile (Paper/Spigot) auswertet und **Ist
 **Installation:** `SparkAuslesen-Setup.exe` unter „Assets“ herunterladen und ausführen. Optional: Hintergrund-Prüfung der GitHub-Repos alle 6 Stunden.
 
 ### Funktionen
+- Update-Prüfung direkt beim Start: gibt es eine neue Version, erscheint ein kleines Fenster mit „Jetzt aktualisieren“ / „Später“; in der Live-Anzeige wird die Plugin-Version mit dem neuesten Release auf GitHub verglichen
 - Auswertung von Spark-Profilen (Link, Code oder Datei), Vergleich vorher/nachher, Verlauf, Normalzustand
 - Paper-Konfig-Wissensdatenbank (deutsch), Konsistenzprüfung, Empfehlungen mit Wirkung/Risiko, Optimierungs-Leitfaden
 - Detailanalyse: Zeitreihen, Gamerules, Datapacks, Threads, Entity-Cluster, Messgenauigkeit

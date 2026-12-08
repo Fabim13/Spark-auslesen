@@ -725,6 +725,13 @@ i1 = up.check(get=rel("v1.0.20"), cur="1.0.19"); assert i1["neu"] and i1["neuest
 assert not up.check(get=rel("v1.0.20"), cur="1.0.20")["neu"] and not up.check(get=rel("v1.0.20"), cur="1.0.21")["neu"]
 assert not up.check(get=rel("v1.0.20"), cur="dev")["neu"]                       # Entwicklungsversion nie nerven
 assert not up.check(get=rel("v1.0.20", ()), cur="1.0.1")["neu"]                 # Release ohne Installer
+pj = {"name": "SparkAuslesenAgent-1.0.20.jar", "browser_download_url": "http://x/SparkAuslesenAgent-1.0.20.jar"}
+ip = up.check(get=rel("v1.0.20", (asset, pj)), cur="1.0.20")
+assert ip["plugin_version"] == "1.0.20" and ip["plugin_url"].endswith(".jar")
+assert up.plugin_vergleich("1.0.19", ip)["stand"] == "neu" and up.plugin_vergleich("1.0.20", ip)["stand"] == "aktuell" and up.plugin_vergleich("1.0.21", ip)["stand"] == "aktuell"
+assert up.plugin_vergleich("1.0.9", ip)["stand"] == "neu"                        # numerisch, nicht als Text
+assert up.plugin_vergleich(None, ip)["stand"] == "unbekannt" and up.plugin_vergleich("1.0.1", {})["stand"] == "unbekannt"
+assert up.check(get=rel("v1.0.20"), cur="1.0.20")["plugin_version"] == ""         # Release ohne Plugin
 def nf(path, token="", raw=False): raise gh.GhError("nicht gefunden (privat? Token noetig): x")
 assert "Noch kein Release" in up.check(get=nf, cur="1.0.1")["fehler"]
 assert "verfuegbar" in up.status_text(i1)

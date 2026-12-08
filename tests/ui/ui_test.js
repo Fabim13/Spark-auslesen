@@ -18,6 +18,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     pg.on('pageerror', e => errs.push(String(e)));
     pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
     await pg.goto('file://' + file); await pg.waitForTimeout(500);
+    check(await pg.evaluate(() => $('ov').classList.contains('on') && /Neue Version verfügbar/.test($('dlg').innerText) && /v1\.0\.40/.test($('dlg').innerText) && /Jetzt aktualisieren/.test($('dlg').innerText) && /Später/.test($('dlg').innerText)), `${tag}: Update-Fenster beim Start`);
     await pg.evaluate(() => dlgClose());
     check(await pg.evaluate(() => document.body.classList.contains('light')) === (theme === 'hell'), `${tag}: Theme`);
     check(await pg.evaluate(() => document.body.classList.contains('einfach')) === (modus === 'einfach'), `${tag}: Modus`);
@@ -58,6 +59,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.locator('#lv-kpis .k').nth(1).hover(); await pg.waitForTimeout(150);
     check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && t.innerText.length > 20; }), `${tag}: Hover bei Kennzahl`);
     await pg.mouse.move(2, 2);
+    check(await pg.locator('#lv-agver').innerText().then(x => /Neuere Plugin-Version verfügbar: v1\.0\.100/.test(x) && /installiert: v1\.0\.99/.test(x) && /Download-Link/.test(x)), `${tag}: Plugin-Versionsvergleich zeigt neuere Version`);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);

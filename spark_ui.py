@@ -141,6 +141,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 .msg{font-size:13px;color:var(--ok)}.msg.err{color:var(--bad)}
 .res{margin-top:10px;padding:9px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;font:12.5px/1.5 Consolas,monospace;white-space:pre-wrap;display:none}
 .res.on{display:block}
+.tag.warn{background:rgba(255,176,32,.18);color:var(--warn)}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--sel);color:var(--muted);font-size:11.5px;margin-left:8px;vertical-align:middle}
 .tag.ok{background:var(--okbg);color:var(--ok)}
 @media(max-width:820px){aside{width:58px}.brand div,nav button span.t,.status span.t{display:none}nav button{justify-content:center}.grid{grid-template-columns:1fr}.hint{grid-column:1}}
@@ -232,7 +233,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
   <div class="kpis" id="lv-kpis"></div>
   <div class="card" id="lv-bc" style="display:none"></div>
   <div class="card" id="lv-dauer" style="display:none"><h2>Verlauf der Last (Dauerkurve)</h2><div class="sub" id="lv-dsub"></div><div id="lv-dcharts"></div><div id="lv-dauff"></div></div>
-  <div class="card" id="lv-agentc" style="display:none"><h2>Plugin „SparkAuslesenAgent“ <span class="tag" id="lv-agtag"></span></h2><div class="sub" id="lv-agsub"></div><div id="lv-ag"></div></div>
+  <div class="card" id="lv-agentc" style="display:none"><h2>Plugin „SparkAuslesenAgent“ <span class="tag" id="lv-agtag"></span></h2><div class="sub" id="lv-agsub"></div><div id="lv-agver" style="margin:0 0 8px"></div><div id="lv-ag"></div></div>
   <div class="card" id="lv-lastc" style="display:none"><h2>Was verbraucht die meiste Last? <span class="sub" style="font-weight:400">(Durchschnitt der letzten Stunde)</span></h2><div class="sub" id="lv-lstat"></div><div id="lv-last"></div></div>
   <div class="card" id="lv-charts" style="display:none"></div>
   <div class="card" id="lv-evc" style="display:none"><h2>Ereignisse</h2><div id="lv-ev"></div></div>
@@ -713,6 +714,13 @@ function liveLast(st){
 function liveAgent(st){
   const a=st.agent||{};const card=$('lv-agentc');if(!a.vorhanden){card.style.display='none';return}card.style.display='block';
   const tag=$('lv-agtag');tag.className='tag'+(a.aktiv?' ok':'');tag.textContent=a.aktiv?'liefert Live-Daten'+(a.version?' · v'+a.version:''):'nicht gefunden';
+  const vg=$('lv-agver');if(vg){vg.innerHTML='';if(a.aktiv){const v=a.vergleich||{};let t,c='tag';
+    if(v.stand==='neu'){t='Neuere Plugin-Version verfügbar: v'+v.neueste+' (installiert: v'+(a.version||'?')+')';c='tag warn'}
+    else if(v.stand==='aktuell'){t='Plugin ist auf dem neuesten Stand (v'+(a.version||'?')+')';c='tag ok'}
+    else t=a.pruefung?'Plugin-Version konnte nicht mit GitHub verglichen werden':'Prüfe die neueste Plugin-Version auf GitHub …';
+    const x=el('span',c,t);vg.appendChild(x);
+    if(v.stand==='neu'){const b=el('button','b sm cp','Download-Link kopieren');b.style.marginLeft='10px';b.onclick=()=>{copyText(v.url||a.url);toast('Link kopiert')};vg.appendChild(b);
+      const h=el('div','meta','So aktualisierst du: im Crafty-Panel Server → Dateien → Ordner plugins → die alte SparkAuslesenAgent-…jar ersetzen (hochladen), danach den Server neu starten.');h.style.marginTop='6px';vg.appendChild(h)}}}
   const box=$('lv-ag');box.innerHTML='';
   if(!a.aktiv){$('lv-agsub').textContent='Optional: ein kleines, rein passives Plugin liefert genauere Live-Daten (Last pro Plugin sekundengenau, Tick-Verteilung, Welten, Entity-Hotspots) – ohne Chat-Meldungen. Ohne Plugin nutzt die App Spark.'+(a.hinweis?' · '+a.hinweis:'');
     const d=el('div','fix');['1. SparkAuslesenAgent-<Version>.jar unter „Assets“ des neuesten Release herunterladen (Link kopieren).','2. Im Crafty-Panel: Server → Dateien → Ordner plugins → Hochladen.','3. Server neu starten – nach etwa einer Minute erscheinen hier die Daten.'].forEach(x=>{const r=el('div',null,x);r.style.margin='4px 0';d.appendChild(r)});
@@ -782,6 +790,19 @@ async function liveInit(){
 /* ---- Programm-Update */
 function upinst(){wrap(pywebview.api.update_install(),'Update')}
 async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('s_update').textContent=u.text}catch(e){}}
+const esc=x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+let updAsked=false;
+async function updStart(n){
+  n=n||0;if(updAsked||n>40)return;
+  try{const u=await pywebview.api.update_status();
+    if(!u.fertig){setTimeout(()=>updStart(n+1),1500);return}
+    if(!u.neu){updAsked=true;return}
+    if($('ov').classList.contains('on')){setTimeout(()=>updStart(n+1),4000);return}
+    updAsked=true;const note=(u.notes||'').split('\n').map(x=>x.trim()).filter(x=>x&&!/^#/.test(x)).slice(0,6);
+    dlg('<h2>Neue Version verfügbar</h2><div class="step">Installiert: '+esc(u.aktuell)+' · Neu: '+esc(u.neueste)+'</div><div>Es gibt eine neuere Version von Spark Auslesen. Das Update wird heruntergeladen und installiert, danach startet das Programm neu.</div>'+(note.length?'<div class="meta" style="margin-top:10px">'+note.map(x=>esc(x)).join('<br>')+'</div>':'')+'<div id="up_res" class="res" style="margin-top:12px"></div><div class="row"><button class="b" onclick="dlgClose()">Später</button><button class="b p" id="up_go" onclick="updGo()">Jetzt aktualisieren</button></div>')
+  }catch(e){setTimeout(()=>updStart(n+1),2000)}}
+async function updGo(){const b=$('up_go');if(b){b.disabled=true;b.textContent='Lade herunter …'}
+  try{const r=await pywebview.api.update_install();$('up_res').innerHTML=r.map(l=>'<div class="'+l[0]+'">'+l[1]+'</div>').join('');if(b&&r.some(l=>l[0]==='KRITISCH')){b.disabled=false;b.textContent='Erneut versuchen'}}catch(e){if(b){b.disabled=false;b.textContent='Erneut versuchen'}}}
 async function upcheck(){$('s_update').textContent='Suche …';try{await pywebview.api.update_refresh()}catch(e){}upload()}
 function copyText(t){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 let toastT=null;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),3500)}
@@ -979,6 +1000,6 @@ async function refreshStatus(){
    try{const w=await pywebview.api.waechter_status();const a=$('alarm');if(liveAlarmText){}else if(w.alarm){a.textContent=w.alarm;a.classList.add('on')}else a.classList.remove('on')}catch(e){}
   }catch(e){}
 }
-window.addEventListener('pywebviewready',()=>{refreshStatus();upload();liveRefresh();setInterval(liveRefresh,4000);setInterval(refreshStatus,60000);setInterval(upload,300000)});
+window.addEventListener('pywebviewready',()=>{refreshStatus();upload();updStart();liveRefresh();setInterval(liveRefresh,4000);setInterval(refreshStatus,60000);setInterval(upload,300000)});
 document.addEventListener('DOMContentLoaded',()=>nav('auswerten'));
 </script></body></html>"""

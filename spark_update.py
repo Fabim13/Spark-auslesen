@@ -29,7 +29,7 @@ def parse(v):
 def check(get=None, cur=None, token=""):
     """-> {"neu": bool, "aktuell": str, "neueste": str, "notes": str, "asset": dict|None, "fehler": str}"""
     cur = cur if cur is not None else current_version()
-    out = {"neu": False, "aktuell": cur, "neueste": "", "notes": "", "asset": None, "fehler": ""}
+    out = {"neu": False, "aktuell": cur, "neueste": "", "notes": "", "asset": None, "fehler": "", "plugin_version": "", "plugin_url": ""}
     try:
         rel = (get or spark_github._get)(f"repos/{REPO}/releases/latest", token)
     except spark_github.GhError as e:
@@ -38,6 +38,10 @@ def check(get=None, cur=None, token=""):
     out["neueste"] = rel.get("tag_name", "")
     out["notes"] = (rel.get("body") or "")[:800]
     out["asset"] = next((a for a in rel.get("assets", []) if a.get("name") == ASSET), None)
+    pa = next((a for a in rel.get("assets", []) if re.fullmatch(r"SparkAuslesenAgent-[\d.]+\.jar", a.get("name") or "")), None)
+    if pa:
+        out["plugin_version"] = re.search(r"SparkAuslesenAgent-([\d.]+)\.jar", pa["name"]).group(1).rstrip(".")
+        out["plugin_url"] = pa.get("browser_download_url") or ""
     out["neu"] = bool(out["asset"]) and cur != "dev" and parse(out["neueste"]) > parse(cur)
     return out
 
@@ -122,3 +126,17 @@ def status_text(info):
 
 if __name__ == "__main__":
     print(status_text(check()), file=sys.stdout)
+
+
+def plugin_vergleich(installiert, info):
+    """Vergleicht die Plugin-Version auf dem Server mit der im neuesten Release.
+    -> {"stand": "aktuell"|"neu"|"unbekannt", "neueste": str, "url": str}"""
+    neueste = (info or {}).get("plugin_version") or ""
+    out = {"stand": "unbekannt", "neueste": neueste, "url": (info or {}).get("plugin_url") or ""}
+    if not installiert or not neueste:
+        return out
+    try:
+        out["stand"] = "neu" if parse(neueste) > parse(installiert) else "aktuell"
+    except Exception:
+        pass
+    return out

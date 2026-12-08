@@ -90,8 +90,9 @@ class Api:
         import spark_update
         info = getattr(self, "_upd", None)
         if not info:
-            return {"neu": False, "text": f"Version {spark_update.current_version()} - Update-Pruefung laeuft ..."}
-        return {"neu": info["neu"], "text": spark_update.status_text(info) + (" " + info["notes"].splitlines()[0] if info["neu"] and info["notes"] else "")}
+            return {"neu": False, "fertig": False, "text": f"Version {spark_update.current_version()} - Update-Pruefung laeuft ..."}
+        return {"neu": info["neu"], "fertig": True, "aktuell": info["aktuell"], "neueste": info["neueste"], "notes": info["notes"],
+                "text": spark_update.status_text(info) + (" " + info["notes"].splitlines()[0] if info["neu"] and info["notes"] else "")}
 
     def update_install(self):
         import spark_github
@@ -774,6 +775,10 @@ class Api:
         d["last"] = dict(d["last"])
         if d["last"].get("ergebnis") and d["last"]["ergebnis"].get("einstiege") and d["last"]["ergebnis"].get("quelle") != "plugin":
             d["last"]["ergebnis"] = dict(d["last"]["ergebnis"], einstiege={k: [[round(p, 1), pl, schoener(me)] for p, pl, me in v] for k, v in d["last"]["ergebnis"]["einstiege"].items()})
+        if d.get("agent") and d["agent"].get("aktiv"):
+            import spark_update
+            info = getattr(self, "_upd", None)
+            d["agent"] = dict(d["agent"], vergleich=spark_update.plugin_vergleich(d["agent"].get("version"), info), pruefung=bool(info) and not (info or {}).get("fehler"))
         return d
 
     def live_dauer(self):
