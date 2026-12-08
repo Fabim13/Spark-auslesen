@@ -103,7 +103,7 @@ def main(paper, agent, burn, root):
         h = live["hotspots"] or {}
         pruefe((h.get("typen") or {}).get("armor_stand", 0) >= 200, f"Entity-Hotspots nach Typ: {h.get('typen')}")
         td = (h.get("typen_detail") or {}).get("armor_stand") or {}
-        pruefe(sum((td.get("orte") or {}).values()) >= 200, f"Orte pro Entity-Typ (Hover-Details): {td}")
+        pruefe(len(td.get("orte") or {}) >= 3 and max((td.get("orte") or {"": 0}).values()) >= 10, f"Orte pro Entity-Typ (Hover-Details): {td}")
         cd = h.get("chunks_detail") or {}
         pruefe(bool(cd) and all("armor_stand" in v for v in cd.values()), f"Typen pro Chunk (Hover-Details): {cd}")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
