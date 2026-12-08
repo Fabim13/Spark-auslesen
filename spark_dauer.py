@@ -5,6 +5,7 @@ Dadurch gibt es keine Start-/Stopp-Meldungen im Chat - Voraussetzung: 'disableRe
 import json
 import re
 import threading
+import time
 from collections import defaultdict
 
 import spark_auslesen as sa
@@ -106,11 +107,69 @@ class Dauer:
         with self._lock:
             return [self.fenster[w] for w in sorted(self.fenster)]
 
+    def laden(self, pfad, jetzt_s=None):
+        """Liest den gespeicherten Verlauf (nur die letzten 24 h), damit er einen Programmneustart ueberlebt."""
+        import spark_io
+        try:
+            rows = spark_io.lies_json(pfad, [])
+            ab = ((jetzt_s or time.time()) - 24 * 3600) * 1000
+            rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("w"), int) and (r.get("start") or 0) >= ab]
+            if rows:
+                self.aufnehmen(rows)
+            return len(rows)
+        except Exception:
+            return 0
+
+    def speichern(self, pfad):
+        import spark_io
+        try:
+            spark_io.schreibe_json(pfad, self.kurve())
+            return True
+        except Exception:
+            return False
+
     def auffaellig(self, n=5):
         """Schlechteste Minuten (nach Tick-Dauer, sonst Auslastung) mit ihren Hauptverursachern."""
         rows = [r for r in self.kurve() if r.get("auslastung") is not None]
         rows.sort(key=lambda r: -((r.get("mspt_max") or 0) / 4 + (r.get("mspt_med") or 0) + (r.get("auslastung") or 0) / 2))
         return rows[:n]
+
+
+def tagesbericht(rows, jetzt_s, stunden=24, grenze=17.0):
+    """Kurzer Bericht (Discord-tauglich) ueber die letzten `stunden` Stunden aus den Minuten-Fenstern der Dauerkurve."""
+    ab = (jetzt_s - stunden * 3600) * 1000
+    r = [x for x in rows if (x.get("start") or 0) >= ab]
+    if len(r) < 3:
+        return ""
+    uhr = lambda x: time.strftime("%H:%M", time.localtime((x.get("start") or 0) / 1000))
+    z = [f"📊 Tagesbericht Live-Überwachung (letzte {stunden} h, {len(r)} Minuten Daten)"]
+    tp = [x for x in r if x.get("tps") is not None]
+    if tp:
+        mn = min(tp, key=lambda x: x["tps"])
+        unter = sum(1 for x in tp if x["tps"] < grenze)
+        z.append(f"• TPS: niedrigste {mn['tps']:.1f} um {uhr(mn)}, Ø {sum(x['tps'] for x in tp) / len(tp):.1f}; {unter} Minuten unter {grenze:g}")
+    ms = [x for x in r if x.get("mspt_med") is not None]
+    if ms:
+        mx = max(ms, key=lambda x: x.get("mspt_max") or x["mspt_med"])
+        z.append(f"• Tick-Dauer: Ø {sum(x['mspt_med'] for x in ms) / len(ms):.0f} ms, schlechteste Minute {(mx.get('mspt_max') or mx['mspt_med']):.0f} ms um {uhr(mx)}")
+    sp = [x for x in r if x.get("spieler") is not None]
+    if sp:
+        mx = max(sp, key=lambda x: x["spieler"])
+        z.append(f"• Spieler: Spitze {mx['spieler']} um {uhr(mx)}, Ø {sum(x['spieler'] for x in sp) / len(sp):.0f}")
+    au = [x for x in r if x.get("auslastung") is not None]
+    pl = {}
+    for x in au:
+        for n, pr in x.get("plugins") or []:
+            pl[n] = pl.get(n, 0) + pr * x["auslastung"] / 100
+    if au and pl:
+        top = sorted(pl.items(), key=lambda kv: -kv[1])[:4]
+        z.append("• Größte Plugins (Ø der gesamten Tick-Zeit): " + ", ".join(f"{n} {v / len(au):.1f} %" for n, v in top))
+    if au:
+        z.append(f"• Haupt-Thread im Schnitt zu {sum(x['auslastung'] for x in au) / len(au):.0f} % ausgelastet")
+    sl = sorted(au, key=lambda x: -((x.get("mspt_max") or 0) / 4 + (x.get("mspt_med") or 0) + (x.get("auslastung") or 0) / 2))[:3]
+    if sl:
+        z.append("• Auffälligste Minuten: " + "; ".join(f"{uhr(x)} (Auslastung {x['auslastung']:.0f} %" + (f", {x['plugins'][0][0]} {x['plugins'][0][1]:.0f} %" if x.get("plugins") else "") + ")" for x in sl))
+    return "\n".join(z)
 
 
 # ---------------------------------------------------------------------------

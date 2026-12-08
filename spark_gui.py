@@ -138,7 +138,7 @@ class Api:
         if self._gh_err:
             gh_status = "Fehler – siehe Einstellungen"
         return {"modus": c.get("modus", "einfach"), "theme": c.get("theme", "dunkel"), "sprache": c.get("sprache", "de"),
-                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "live_discord": c.get("live_discord", True) is not False, "live_last": bool(c.get("live_last")), "live_last_pause": c.get("live_last_pause"), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
+                "ziel_spieler": int(c.get("ziel_spieler") or 0), "live_intervall": c.get("live_intervall"), "live_spark_alle": c.get("live_spark_alle"), "live_autostart": bool(c.get("live_autostart")), "live_discord": c.get("live_discord", True) is not False, "live_tagesbericht": bool(c.get("live_tagesbericht")), "live_tagesbericht_h": 20 if c.get("live_tagesbericht_h") in (None, "") else c.get("live_tagesbericht_h"), "live_last": bool(c.get("live_last")), "live_last_pause": c.get("live_last_pause"), "hw_cpu": c.get("hw_cpu", ""), "hw_kerne": c.get("hw_kerne") or "", "hw_takt": c.get("hw_takt") or "", "hw_ram": c.get("hw_ram") or "", "hw_speicher": c.get("hw_speicher", ""), "hw_betrieb": c.get("hw_betrieb", ""), "hw_cpu_fest": bool(c.get("hw_cpu_fest")), "server_aktiv": c.get("server_aktiv", "Standard"), "server_liste": spark_github.server_liste(),
                 "wissen_stand": spark_wissen.laden()["stand"], "letzte_version": c.get("letzte_version", ""), "wizard": bool(c.get("wizard")) or self._selftest,
                 "waechter": bool(c.get("waechter")), "waechter_min": c.get("waechter_min"), "waechter_tps": c.get("waechter_tps"),
                 "discord_url": c.get("discord_url", ""), "zugang": z or "crafty", "crafty_url": c.get("crafty_url", ""), "crafty_server": c.get("crafty_server", ""),
@@ -732,7 +732,7 @@ class Api:
             lp = max(30, min(1800, int(o.get("last_pause") or c.get("live_last_pause") or 300)))
         except (TypeError, ValueError):
             return {"ok": False, "msg": "Bitte gültige Sekundenwerte eingeben."}
-        spark_github.save_settings(live_intervall=iv, live_spark_alle=sp, live_autostart=bool(o.get("autostart", c.get("live_autostart"))), live_discord=bool(o.get("discord", c.get("live_discord", True))),
+        spark_github.save_settings(live_intervall=iv, live_spark_alle=sp, live_autostart=bool(o.get("autostart", c.get("live_autostart"))), live_discord=bool(o.get("discord", c.get("live_discord", True))), live_tagesbericht=bool(o.get("tagesbericht", c.get("live_tagesbericht"))), live_tagesbericht_h=max(0, min(23, int(next((x for x in (o.get("tagesbericht_h"), c.get("live_tagesbericht_h"), 20) if x not in (None, "")), 20)))),
                                    live_last=bool(o.get("last", c.get("live_last"))), live_last_pause=lp)
         c = spark_github.load_settings()
         stats, spark = spark_live.quellen(c)
@@ -751,6 +751,12 @@ class Api:
             if bc[0] != "aus" and not o.get("trotzdem"):
                 snap = None
         self._live = spark_live.Live(stats, spark, spark_extras.discord_senden, self._piep, snapshot=snap, agent=spark_live.agent_quelle(c))
+        try:
+            import re as _re
+            self._live.dauer_datei = os.path.join(spark_github.data_dir(), "live_verlauf_" + _re.sub(r"[^A-Za-z0-9_-]", "_", spark_github.server_aktiv()) + ".json")
+            self._live.dauer.laden(self._live.dauer_datei)
+        except Exception:
+            self._live.dauer_datei = None
         self._live.last["broadcast"] = bc[0]
         if o.get("last") and not snap:
             self._live.last["hinweis"] = ("Dauer-Analyse nicht gestartet: Spark meldet sonst jeden Schnappschuss an alle Admins im Chat. "
@@ -780,6 +786,15 @@ class Api:
             info = getattr(self, "_upd", None)
             d["agent"] = dict(d["agent"], vergleich=spark_update.plugin_vergleich(d["agent"].get("version"), info), pruefung=bool(info) and not (info or {}).get("fehler"))
         return d
+
+    def live_tagesbericht(self, senden=True):
+        """Tagesbericht aus den Live-Daten; mit senden=True zusaetzlich per Discord (falls Adresse gesetzt)."""
+        lv = getattr(self, "_live", None)
+        if lv is None or not getattr(lv, "laeuft", False):
+            return classify("[WARNUNG] Die Live-Überwachung läuft nicht – bitte erst starten, der Bericht nutzt deren Messdaten.")
+        ok, txt = lv.tagesbericht_senden(nur_text=not senden)
+        url = bool(lv.cfg.get("discord_url"))
+        return classify(("[OK] " if ok else "[WARNUNG] ") + (("Per Discord gesendet." if senden and url else "Bericht (kein Discord gesetzt oder nur Anzeige):") if ok else "") + ("\n" + txt if ok else txt))
 
     def live_dauer(self):
         """Verlauf der Zeitfenster (je ca. 1 Minute) aus dem Spark-Hintergrund-Profiler."""

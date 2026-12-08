@@ -229,6 +229,12 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <label class="chip" style="width:max-content" title="Liest den Hintergrund-Profiler, den Spark ohnehin dauerhaft mitlaufen lässt (/spark profiler open). Es wird kein Profil gestartet oder gestoppt."><input type="checkbox" id="lv_last"> Dauer-Analyse: Verlauf und Last-Verbraucher</label>
    <label class="sub">Daten holen alle</label><select id="lv_lp" style="max-width:90px"><option value="60">1 min</option><option value="180">3 min</option><option value="300" selected>5 min</option><option value="600">10 min</option></select>
    <label class="chip" style="width:max-content" title="Nur wählen, wenn du die Chat-Meldungen von Spark in Kauf nimmst."><input type="checkbox" id="lv_trotz"> trotzdem (Admins sehen Meldungen)</label>
+  </div>
+  <div class="row" style="margin-top:8px">
+   <label class="chip" style="width:max-content" title="Sendet einmal am Tag eine Zusammenfassung per Discord (niedrigste TPS, Spitzen, größte Plugins, auffälligste Minuten). Braucht die Discord-Adresse unter Einstellungen → Lag-Wächter und läuft nur, solange das Programm mit Live-Überwachung geöffnet ist."><input type="checkbox" id="lv_tb"> Tagesbericht per Discord um</label>
+   <select id="lv_tbh" style="max-width:90px"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20" selected>20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select>
+   <button class="b sm" onclick="liveTb(false)" title="Zeigt den Bericht aus den bisherigen Live-Daten an, ohne ihn zu senden">Bericht anzeigen</button>
+   <button class="b sm" onclick="liveTb(true)" title="Sendet den Bericht jetzt per Discord">Jetzt per Discord senden</button>
   </div></div>
   <div class="kpis" id="lv-kpis"></div>
   <div class="card" id="lv-bc" style="display:none"></div>
@@ -781,16 +787,17 @@ async function liveRefresh(){
 }
 async function liveToggle(){
   if(liveOn){await pywebview.api.live_stop();liveOn=false;liveRefresh();return}
-  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,discord:$('lv_dc').checked,last:$('lv_last').checked,last_pause:$('lv_lp').value,trotzdem:$('lv_trotz').checked});
+  const r=await pywebview.api.live_start({intervall:$('lv_iv').value,spark_alle:$('lv_sp').value,autostart:$('lv_auto').checked,discord:$('lv_dc').checked,tagesbericht:$('lv_tb').checked,tagesbericht_h:$('lv_tbh').value,last:$('lv_last').checked,last_pause:$('lv_lp').value,trotzdem:$('lv_trotz').checked});
   $('lv-msg').textContent=r.msg;if(r.ok){liveData=[];liveSeit=0;liveRefresh()}}
 async function liveInit(){
-  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_dc').checked=s.live_discord!==false;$('lv_last').checked=!!s.live_last;$('lv_lp').value=String(s.live_last_pause||300)}catch(e){}
+  try{const s=await pywebview.api.settings_get();$('lv_iv').value=String(s.live_intervall||10);$('lv_sp').value=String(s.live_spark_alle||30);$('lv_auto').checked=!!s.live_autostart;$('lv_dc').checked=s.live_discord!==false;$('lv_tb').checked=!!s.live_tagesbericht;$('lv_tbh').value=String(s.live_tagesbericht_h||20);$('lv_last').checked=!!s.live_last;$('lv_lp').value=String(s.live_last_pause||300)}catch(e){}
   liveBc();
   liveRefresh()}
 /* ---- Programm-Update */
 function upinst(){wrap(pywebview.api.update_install(),'Update')}
 async function upload(){try{const u=await pywebview.api.update_status();$('upbar').style.display=u.neu?'flex':'none';$('upban').textContent=u.text;$('s_update').textContent=u.text}catch(e){}}
 const esc=x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+async function liveTb(senden){try{const r=await pywebview.api.live_tagesbericht(senden);dlg('<h2>Tagesbericht</h2><div class="step">Aus den Live-Daten der letzten 24 Stunden</div><div style="white-space:pre-wrap;font-size:13px">'+r.map(l=>esc(l[1])).join('\n')+'</div><div class="row"><button class="b p" onclick="dlgClose()">Schließen</button></div>')}catch(e){toast('Bericht fehlgeschlagen')}}
 let updAsked=false;
 async function updStart(n){
   n=n||0;if(updAsked||n>40)return;

@@ -68,6 +68,10 @@ class Live:
         self._agent_neu = 0
         self._agent_hist = 0
         self._agent_d = None
+        self._tb_tag = ""
+        self.dauer_datei = None
+        self._dauer_v = -1
+        self._dauer_t = 0.0
         self.agent_info = {"aktiv": False, "hinweis": ""}
         self.dauer = spark_dauer.Dauer()
         self.last = {"aktiv": False, "phase": "", "hinweis": "", "ergebnis": None, "naechste": 0, "dauer_v": 0}
@@ -108,7 +112,10 @@ class Live:
             if self._n[key] >= n_noetig and key not in self.alarme:
                 self.alarme[key] = {"stufe": stufe, "text": text, "seit": time.strftime("%H:%M", time.localtime(self.jetzt()))}
                 self._ereignis(stufe, text)
-                self._melden(key, stufe, text)
+                ur = self._ursache() if key in ("tps", "mspt") else ""
+                if ur:
+                    self._ereignis("INFO", "Mögliche Ursache: " + ur)
+                self._melden(key, stufe, text + ("\nMögliche Ursache: " + ur if ur else ""))
             elif key in self.alarme:
                 self.alarme[key]["text"] = text
         else:
@@ -116,6 +123,64 @@ class Live:
             if key in self.alarme:
                 del self.alarme[key]
                 self._ereignis("OK", ok_text or "Wieder normal: " + text)
+
+    def _dauer_sichern(self, now, sofort=False):
+        if not self.dauer_datei or self.dauer.version == self._dauer_v or (not sofort and now - self._dauer_t < 300):
+            return
+        self._dauer_t, self._dauer_v = now, self.dauer.version
+        self.dauer.speichern(self.dauer_datei)
+
+    def tagesbericht_text(self):
+        import spark_dauer
+        return spark_dauer.tagesbericht(self.dauer.kurve(), self.jetzt(), grenze=float(self.cfg.get("waechter_tps") or 17))
+
+    def tagesbericht_senden(self, nur_text=False):
+        """-> (ok, Text/Hinweis). Sendet per Discord, wenn eine Adresse gesetzt ist."""
+        txt = self.tagesbericht_text()
+        if not txt:
+            return False, "Noch zu wenig Messdaten für einen Bericht (mindestens 3 Minuten Live-Daten nötig)."
+        url = self.cfg.get("discord_url")
+        if nur_text or not url or not self.senden:
+            return True, txt
+        try:
+            self.senden(url, txt)
+        except Exception as e:
+            return False, f"Discord-Versand fehlgeschlagen: {e}"
+        return True, txt
+
+    def _tagesbericht_pruefen(self, now):
+        """Einmal pro Tag zur eingestellten Stunde (nur wenn dieser PC Discord-Meldungen senden darf)."""
+        if not self.cfg.get("live_tagesbericht") or not self.cfg.get("live_discord", True) or not self.cfg.get("discord_url"):
+            return
+        lt = time.localtime(now)
+        tag = time.strftime("%Y-%m-%d", lt)
+        h = self.cfg.get("live_tagesbericht_h")
+        if lt.tm_hour < (20 if h in (None, "") else int(h)) or self._tb_tag == tag:
+            return
+        self._tb_tag = tag
+        ok, txt = self.tagesbericht_senden()
+        self._ereignis("INFO" if ok else "WARNUNG", "Tagesbericht per Discord gesendet" if ok else txt)
+
+    def _ursache(self):
+        """Kurzer Text, woher die Last gerade kommt (groesste Plugins, Entities) - aus den letzten Plugin- bzw. Spark-Daten."""
+        try:
+            teile = []
+            erg = self.last.get("ergebnis") or {}
+            am = erg.get("auslastung") or 0
+            pl = [(n, p) for n, p in (erg.get("plugins") or []) if n.lower() not in ("minecraft", "java", "paper", "spigot", "bukkit")][:3]
+            if pl:
+                teile.append("Plugins: " + ", ".join(f"{n} {p * am / 100:.0f} % der Tick-Zeit" if am else f"{n} {p:.0f} %" for n, p in pl))
+            ag = self._agent_d or {}
+            ent = sum(w.get("entities") or 0 for w in ag.get("welten") or [])
+            ch = (ag.get("hotspots") or {}).get("chunks") or {}
+            if ent:
+                teile.append(f"{ent} Entities geladen" + (f", dichtester Chunk {next(iter(ch))} ({next(iter(ch.values())):.0f})" if ch else ""))
+            br = [(n, p) for n, p in (erg.get("bereiche") or [])][:1]
+            if br and not pl:
+                teile.append(f"Bereich {br[0][0]} {br[0][1]:.0f} %")
+            return "; ".join(teile)
+        except Exception:
+            return ""
 
     def _melden(self, key, stufe, text):
         t = self.jetzt()
@@ -188,6 +253,11 @@ class Live:
     # ---- ein Messschritt
     def schritt(self):
         now = self.jetzt()
+        try:
+            self._tagesbericht_pruefen(now)
+            self._dauer_sichern(now)
+        except Exception as e:
+            self.fehler = f"Tagesbericht: {e}"
         p = {"t": now}
         st = None
         if self.stats:
@@ -314,6 +384,10 @@ class Live:
                 self._ereignis("WARNUNG", f"Plugin „{name}“ verbraucht im Schnitt {p:.0f} % der aktiven Server-Zeit")
 
     def stop(self):
+        try:
+            self._dauer_sichern(self.jetzt(), True)
+        except Exception:
+            pass
         self._stop.set()
         self.laeuft = False
         self._ereignis("INFO", "Live-Überwachung beendet")

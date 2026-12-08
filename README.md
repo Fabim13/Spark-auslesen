@@ -108,6 +108,11 @@ Ergebnisse stehen im Banner der App und in `%APPDATA%\SparkAuslesen\github_proto
   Kommandozeile: `--version`, `--update-check`. Entwicklungsstände aus dem Quellcode (`dev`) fragen nicht nach Updates.
 - Der Download-Token (GitHub-Token) wird bei Weiterleitungen nie an andere Hosts geschickt.
 
+## Live: Ursache im Alarm, Tagesbericht, gespeicherter Verlauf
+- **Mögliche Ursache im Alarm:** Löst ein TPS- oder Tick-Alarm aus, steht im Ereignis und in der Discord-Meldung, woher die Last gerade kommt (größte Plugins mit Anteil an der Tick-Zeit, Anzahl geladener Entities, dichtester Chunk). Mit dem Plugin genau, ohne Plugin aus der Spark-Dauer-Analyse.
+- **Tagesbericht:** Live-Überwachung → „Tagesbericht per Discord um [Uhrzeit]“. Einmal pro Tag kommt eine Zusammenfassung der letzten 24 h (niedrigste TPS mit Uhrzeit, Minuten unter der Grenze, Spielerspitze, größte Plugins, auffälligste Minuten). „Bericht anzeigen“ und „Jetzt per Discord senden“ gehen jederzeit. Er läuft nur, solange das Programm mit Live-Überwachung geöffnet ist, und nur auf PCs mit aktivem „Discord-Meldungen senden“.
+- **Gespeicherter Verlauf:** Die Minuten-Daten der Live-Überwachung werden pro Server im Datenordner gespeichert (`live_verlauf_<Server>.json`, nur die letzten 24 h) und beim nächsten Start wieder geladen.
+
 ## Grenzen
 - Update-Prüfung und Deobfuskierung brauchen Internet und wurden nur mit nachgebauten Daten getestet.
 - Update-Prüfung vergleicht Plugin-Namen mit Modrinth; nicht gelistete Plugins werden übersprungen.

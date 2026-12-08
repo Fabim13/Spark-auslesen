@@ -1184,6 +1184,34 @@ _bad = dict(_doc, t=2000000, tps=[8.0, 12.0, 15.0], mspt={"avg": 90, "med": 80, 
 _ags["d"] = _bad; _zt[0] += 10
 _LA.schritt(); _zt[0] += 10; _ags["d"] = dict(_bad, t=2000001); _LA.schritt()
 assert any(a["stufe"] == "KRITISCH" for a in _LA.status()["alarme"]), _LA.status()["alarme"]
+assert any("Mögliche Ursache: Plugins: BigPlugin" in e["text"] and "1200 Entities" in e["text"] for e in _LA.status()["ereignisse"]), _LA.status()["ereignisse"]
+# Discord-Meldung enthaelt die Ursache
+_dm = []
+_LD = _lv.Live(None, lambda: "", lambda u, t: _dm.append(t), None, lambda: _zt[0], agent=lambda: _ags["d"]); _LD.cfg = {"live_intervall": 10, "discord_url": "https://discord.com/api/webhooks/1/x"}
+_ags["d"] = dict(_doc, t=3000000); _zt[0] += 10; _LD.schritt()
+_ags["d"] = dict(_bad, t=3000001); _zt[0] += 10; _LD.schritt(); _ags["d"] = dict(_bad, t=3000002); _zt[0] += 10; _LD.schritt()
+assert any("TPS nur" in m and "Mögliche Ursache: Plugins: BigPlugin" in m for m in _dm), _dm
+import spark_dauer as _sdz
+_t0 = 1_800_000_000
+_rows = [{"w": i, "start": (_t0 - 3600 + i * 60) * 1000, "auslastung": 40 + (50 if i == 30 else 0), "tps": 20.0 if i != 30 else 11.5, "mspt_med": 20 + (i == 30) * 40,
+          "mspt_max": 60 + (i == 30) * 200, "spieler": i % 20, "plugins": [["BigPlugin", 30.0], ["Small", 5.0]], "bereiche": []} for i in range(60)]
+_txt = _sdz.tagesbericht(_rows, _t0)
+assert "niedrigste 11.5" in _txt and "1 Minuten unter 17" in _txt and "Spieler: Spitze 19" in _txt and "BigPlugin" in _txt and "Auffälligste Minuten" in _txt, _txt
+assert _sdz.tagesbericht(_rows[:2], _t0) == "" and _sdz.tagesbericht(_rows, _t0 + 3 * 86400) == ""        # zu wenig bzw. nur alte Daten
+_sent = []
+_LT = _lv.Live(None, lambda: "", lambda u, t: _sent.append(t), None, lambda: float(_t0), agent=None)
+_LT.cfg = {"live_tagesbericht": True, "live_tagesbericht_h": 0, "discord_url": "https://discord.com/api/webhooks/1/x", "live_discord": True}
+_LT.dauer.aufnehmen(_rows)
+_LT._tagesbericht_pruefen(float(_t0)); _LT._tagesbericht_pruefen(float(_t0) + 5)      # nur einmal pro Tag
+assert len(_sent) == 1 and _sent[0].startswith("📊"), _sent
+_LT._tagesbericht_pruefen(float(_t0) + 86400 + 5); assert len(_sent) == 2             # naechster Tag wieder
+_LT2 = _lv.Live(None, lambda: "", lambda u, t: _sent.append(t), None, lambda: float(_t0), agent=None); _LT2.cfg = dict(_LT.cfg, live_discord=False); _LT2.dauer.aufnehmen(_rows)
+_n = len(_sent); _LT2._tagesbericht_pruefen(float(_t0)); assert len(_sent) == _n       # Discord fuer diesen PC aus -> kein Bericht
+_dp = os.path.join(tempfile.mkdtemp(), "v.json")
+_LT.dauer_datei = _dp; _LT._dauer_v = -1; _LT._dauer_sichern(float(_t0), True)
+_D2 = _sdz.Dauer(); assert _D2.laden(_dp, float(_t0)) == 60 and len(_D2.kurve()) == 60                    # Verlauf ueberlebt den Neustart
+_D3 = _sdz.Dauer(); assert _D3.laden(_dp, float(_t0) + 3 * 86400) == 0                                     # alte Daten werden verworfen
+open(_dp, "w").write("kaputt"); assert _sdz.Dauer().laden(_dp, float(_t0)) == 0                            # kaputte Datei bricht nichts
 print("8r Plugin-Anbindung OK")
 
 # ---- 8s Gleichzeitiger Zugriff (mehrere Threads/Fenster)

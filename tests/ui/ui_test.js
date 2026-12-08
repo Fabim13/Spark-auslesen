@@ -60,6 +60,9 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && t.innerText.length > 20; }), `${tag}: Hover bei Kennzahl`);
     await pg.mouse.move(2, 2);
     check(await pg.locator('#lv-agver').innerText().then(x => /Neuere Plugin-Version verfügbar: v1\.0\.100/.test(x) && /installiert: v1\.0\.99/.test(x) && /Download-Link/.test(x)), `${tag}: Plugin-Versionsvergleich zeigt neuere Version`);
+    await pg.evaluate(() => liveTb(false)); await pg.waitForTimeout(200);
+    check(await pg.evaluate(() => /Tagesbericht/.test($('dlg').innerText) && /niedrigste 15\.0/.test($('dlg').innerText) && !!$('lv_tb') && $('lv_tbh').options.length === 24), `${tag}: Tagesbericht-Anzeige und Einstellung`);
+    await pg.evaluate(() => dlgClose());
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);
