@@ -141,6 +141,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 .msg{font-size:13px;color:var(--ok)}.msg.err{color:var(--bad)}
 .res{margin-top:10px;padding:9px 12px;background:var(--s1);border:1px solid var(--line);border-radius:8px;font:12.5px/1.5 Consolas,monospace;white-space:pre-wrap;display:none}
 .res.on{display:block}
+.dc{display:none!important}
 .tag.warn{background:rgba(255,176,32,.18);color:var(--warn)}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--sel);color:var(--muted);font-size:11.5px;margin-left:8px;vertical-align:middle}
 .tag.ok{background:var(--okbg);color:var(--ok)}
@@ -216,13 +217,13 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
 
  <!-- Live -->
  <section class="page" id="p-live">
-  <div><h1>Live-Überwachung <span class="tag" id="lv-tag">aus</span></h1><div class="sub">Fragt den laufenden Server regelmäßig ab (Status über Crafty, TPS und Tick-Dauer über /spark tps), zeichnet den Verlauf auf und meldet Probleme sofort – im Programm und optional per Discord (Einstellungen → Lag-Wächter).</div></div>
+  <div><h1>Live-Überwachung <span class="tag" id="lv-tag">aus</span></h1><div class="sub">Fragt den laufenden Server regelmäßig ab (Status über Crafty, TPS und Tick-Dauer über /spark tps), zeichnet den Verlauf auf und meldet Probleme sofort im Programm.</div></div>
   <div class="card"><div class="row">
    <button class="b p" id="lv-btn" onclick="liveToggle()">Überwachung starten</button>
    <label class="sub">Status alle</label><select id="lv_iv" style="max-width:90px"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
    <label class="sub">TPS alle</label><select id="lv_sp" style="max-width:90px"><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option></select>
    <label class="chip" style="width:max-content"><input type="checkbox" id="lv_auto"> beim Programmstart automatisch starten</label>
-   <label class="chip" style="width:max-content" title="Arbeiten mehrere Personen mit dem Programm, sollte nur ein PC Discord-Meldungen senden – sonst kommt jede Meldung mehrfach."><input type="checkbox" id="lv_dc" checked> Discord-Meldungen von diesem PC senden</label>
+   <label class="chip dc" style="width:max-content" title="Arbeiten mehrere Personen mit dem Programm, sollte nur ein PC Discord-Meldungen senden – sonst kommt jede Meldung mehrfach."><input type="checkbox" id="lv_dc" checked> Discord-Meldungen von diesem PC senden</label>
    <span class="msg" id="lv-msg"></span>
   </div>
   <div class="row" style="margin-top:8px">
@@ -231,10 +232,10 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <label class="chip" style="width:max-content" title="Nur wählen, wenn du die Chat-Meldungen von Spark in Kauf nimmst."><input type="checkbox" id="lv_trotz"> trotzdem (Admins sehen Meldungen)</label>
   </div>
   <div class="row" style="margin-top:8px">
-   <label class="chip" style="width:max-content" title="Sendet einmal am Tag eine Zusammenfassung per Discord (niedrigste TPS, Spitzen, größte Plugins, auffälligste Minuten). Braucht die Discord-Adresse unter Einstellungen → Lag-Wächter und läuft nur, solange das Programm mit Live-Überwachung geöffnet ist."><input type="checkbox" id="lv_tb"> Tagesbericht per Discord um</label>
-   <select id="lv_tbh" style="max-width:90px"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20" selected>20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select>
-   <button class="b sm" onclick="liveTb(false)" title="Zeigt den Bericht aus den bisherigen Live-Daten an, ohne ihn zu senden">Bericht anzeigen</button>
-   <button class="b sm" onclick="liveTb(true)" title="Sendet den Bericht jetzt per Discord">Jetzt per Discord senden</button>
+   <label class="chip dc" style="width:max-content" title="Sendet einmal am Tag eine Zusammenfassung per Discord (niedrigste TPS, Spitzen, größte Plugins, auffälligste Minuten). Braucht die Discord-Adresse unter Einstellungen → Lag-Wächter und läuft nur, solange das Programm mit Live-Überwachung geöffnet ist."><input type="checkbox" id="lv_tb"> Tagesbericht per Discord um</label>
+   <select id="lv_tbh" class="dc" style="max-width:90px"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20" selected>20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select>
+   <span class="sub">Tagesbericht:</span><button class="b sm" onclick="liveTb(false)" title="Zeigt eine Zusammenfassung der bisherigen Live-Daten (letzte 24 Stunden): niedrigste TPS, Spielerspitze, größte Plugins, auffälligste Minuten">Bericht anzeigen</button>
+   <button class="b sm dc" onclick="liveTb(true)" title="Sendet den Bericht jetzt per Discord">Jetzt per Discord senden</button>
   </div></div>
   <div class="kpis" id="lv-kpis"></div>
   <div class="card" id="lv-bc" style="display:none"></div>
@@ -359,7 +360,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
      <label>Wächter</label><label class="chip" style="width:max-content"><input type="checkbox" id="s_w_on"> einschalten</label>
      <label>Prüfabstand</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_w_min" min="5" max="240" style="max-width:110px"><span class="sub">Minuten</span></div>
      <label>TPS-Grenze</label><div class="row" style="flex-wrap:nowrap"><input type="number" id="s_w_tps" min="1" max="20" step="0.5" style="max-width:110px"><span class="sub">Alarm darunter</span></div>
-     <label>Discord-Webhook</label><input type="text" id="s_w_discord" autocomplete="off" spellcheck="false" placeholder="optional: https://discord.com/api/webhooks/…">
+     <label class="dc">Discord-Webhook</label><input type="text" class="dc" id="s_w_discord" autocomplete="off" spellcheck="false" placeholder="optional: https://discord.com/api/webhooks/…">
     </div>
     <div class="actions"><button class="b p" onclick="saveSection('waechter')">Speichern</button><button class="b" onclick="wtest()">TPS jetzt abfragen</button><span class="msg" id="m-waechter"></span></div>
     <div class="res" id="r-waechter"></div>
@@ -392,7 +393,7 @@ const $=id=>document.getElementById(id);
 let view='auswerten',zug='';
 const opts=()=>({updates:$('upd').checked,deobf:$('deo').checked,github:$('ghuse').checked,log:$('loguse').checked});
 const EMPTY='<span class="empty">Noch keine Auswertung. Oben einen Spark-Link einfügen und auf „Auswerten“ klicken.<br>Tipp: Im Spark-Viewer ein Profil öffnen und „Aus Viewer auswerten“ wählen.</span>';
-const BAR_X='<button class="b sm" onclick="kurz(this)" title="Fünf Zeilen für Discord oder Teammitglieder">Kurzbericht</button><button class="b sm" onclick="empf()" title="Alle empfohlenen Werte als Datei zum Einfügen">Empfehlungen als Datei</button>';
+const BAR_X='<button class="b sm" onclick="kurz(this)" title="Fünf Zeilen zum Weitergeben">Kurzbericht</button><button class="b sm" onclick="empf()" title="Alle empfohlenen Werte als Datei zum Einfügen">Empfehlungen als Datei</button>';
 const BAR='<div class="out-bar"><b id="outtitle">Ergebnis</b><button class="b sm" onclick="save()">HTML speichern</button><button class="b sm" onclick="saveMd()">Markdown</button><button class="b sm" onclick="copyOut()">Kopieren</button>@X@</div><div id="out" class="raw"></div>';
 let lastRun=null,rawMode=false,curTab='ueb',modus='einfach';
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
@@ -841,7 +842,7 @@ async function updGo(){const b=$('up_go');if(b){b.disabled=true;b.textContent='L
 async function upcheck(){$('s_update').textContent='Suche …';try{await pywebview.api.update_refresh()}catch(e){}upload()}
 function copyText(t){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}ta.remove()}
 let toastT=null;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),3500)}
-async function kurz(){const t=await pywebview.api.kurzbericht();if(!t){toast('Erst ein Profil auswerten.');return}copyText(t);toast('Kurzbericht kopiert – jetzt in Discord einfügen.')}
+async function kurz(){const t=await pywebview.api.kurzbericht();if(!t){toast('Erst ein Profil auswerten.');return}copyText(t);toast('Kurzbericht kopiert.')}
 async function empf(){const r=await pywebview.api.save_empfehlungen();if(r)toast(r)}
 /* ---- Verlauf-Diagramme */
 function chart(P,k,label,color,fixedMax,cfgs){
