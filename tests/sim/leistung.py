@@ -102,6 +102,10 @@ def main(paper, agent, burn, root):
         pruefe(ow is not None and ow["entities"] >= 200 and ow["chunks"] > 0, f"Welt-Zähler: {ow}")
         h = live["hotspots"] or {}
         pruefe((h.get("typen") or {}).get("armor_stand", 0) >= 200, f"Entity-Hotspots nach Typ: {h.get('typen')}")
+        td = (h.get("typen_detail") or {}).get("armor_stand") or {}
+        pruefe(sum((td.get("orte") or {}).values()) >= 200, f"Orte pro Entity-Typ (Hover-Details): {td}")
+        cd = h.get("chunks_detail") or {}
+        pruefe(bool(cd) and all("armor_stand" in v for v in cd.values()), f"Typen pro Chunk (Hover-Details): {cd}")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
         anteil = s["plugins"].get("BurnTest", 0) / max(1, s["aktiv"])
         pruefe(s["n"] > 100 and 0.05 <= s["aktiv"] / s["n"] <= 0.6, f"Stichproben {s['n']}, davon aktiv {s['aktiv']} ({100 * s['aktiv'] / max(1, s['n']):.0f} %)")
