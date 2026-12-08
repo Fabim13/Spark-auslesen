@@ -594,21 +594,34 @@ $('in').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
 /* ---- Live-Ueberwachung */
 let liveOn=false,liveData=[],liveSeit=0,liveTimer=null,liveAlarmText='';
 function liveLvl(v,warn,bad,hi){if(v==null)return '';return (hi?v>=bad:v<=bad)?'KRITISCH':(hi?v>=warn:v<=warn)?'WARNUNG':'OK'}
+function liveTicks(lo,hi){
+  const r=hi-lo,raw=r/4,mag=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/mag;
+  const st=(n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*mag,out=[];
+  for(let v=Math.ceil(lo/st-1e-9)*st;v<=hi+st*1e-6;v+=st)out.push(+v.toFixed(6));
+  return out}
+function liveFmt(v){return v==null?'–':Number.isInteger(v)?v.toFixed(0):v.toFixed(Math.abs(v)<10?2:1)}
 function liveChart(title,series,o,pts0){
-  o=o||{};const W=620,H=96,P=26;const pts=pts0||liveData;if(pts.length<2)return null;
+  o=o||{};const W=620,H=150,P=34;const pts=pts0||liveData;if(pts.length<2)return null;
   const t0=pts[0].t,t1=pts[pts.length-1].t,span=Math.max(t1-t0,1);
   let lo=o.min!=null?o.min:Infinity,hi=o.max!=null?o.max:-Infinity;
   series.forEach(s=>pts.forEach(p=>{const v=p[s.k];if(v!=null){if(o.min==null)lo=Math.min(lo,v);if(o.max==null)hi=Math.max(hi,v)}}));
-  if(!isFinite(lo)||!isFinite(hi))return null;if(o.ref!=null&&o.max==null)hi=Math.max(hi,Math.ceil(o.ref*1.2/10)*10);if(hi<=lo)hi=lo+1;
-  const X=t=>P+(W-P-4)*(t-t0)/span,Y=v=>H-14-(H-24)*(v-lo)/(hi-lo);
+  if(!isFinite(lo)||!isFinite(hi))return null;if(o.ref!=null&&o.max==null)hi=Math.max(hi,Math.ceil(o.ref*1.2/10)*10);
+  if(hi<=lo)hi=lo+1;
+  if(o.max==null){const tk=liveTicks(lo,hi);if(tk.length){const st=tk.length>1?tk[1]-tk[0]:1;if(tk[tk.length-1]<hi)hi=tk[tk.length-1]+st}}
+  const X=t=>P+(W-P-4)*(t-t0)/span,Y=v=>H-16-(H-28)*(v-lo)/(hi-lo);
   let svg='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
-  if(o.ref!=null)svg+='<line x1="'+P+'" x2="'+W+'" y1="'+Y(o.ref)+'" y2="'+Y(o.ref)+'" stroke="var(--warn)" stroke-dasharray="4 3" stroke-width="1"/>';
-  svg+='<text x="0" y="'+(Y(hi)+8)+'" font-size="9" fill="var(--muted)">'+hi.toFixed(o.dec||0)+'</text><text x="0" y="'+Y(lo)+'" font-size="9" fill="var(--muted)">'+lo.toFixed(o.dec||0)+'</text>';
+  liveTicks(lo,hi).forEach(v=>{svg+='<line x1="'+P+'" x2="'+(W-4)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--muted)" stroke-opacity=".22" stroke-width="1"/><text x="'+(P-4)+'" y="'+(Y(v)+3).toFixed(1)+'" font-size="9" text-anchor="end" fill="var(--muted)">'+liveFmt(v,o.dec)+'</text>'});
+  if(o.ref!=null)svg+='<line x1="'+P+'" x2="'+(W-4)+'" y1="'+Y(o.ref)+'" y2="'+Y(o.ref)+'" stroke="var(--warn)" stroke-dasharray="4 3" stroke-width="1"/>';
   series.forEach(s=>{let d='';pts.forEach(p=>{const v=p[s.k];if(v==null)return;d+=(d?'L':'M')+X(p.t).toFixed(1)+' '+Y(v).toFixed(1)});if(d)svg+='<path d="'+d+'" fill="none" stroke="'+s.c+'" stroke-width="1.6"/>'});
   const f=t=>new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-  svg+='<text x="'+P+'" y="'+(H-2)+'" font-size="9" fill="var(--muted)">'+f(t0)+'</text><text x="'+(W-4)+'" y="'+(H-2)+'" font-size="9" text-anchor="end" fill="var(--muted)">'+f(t1)+'</text></svg>';
-  const c=el('div');c.style.marginBottom='10px';const h=el('div','sub',title+'  ');h.style.cssText='margin:0 0 2px;font-size:12px';
-  series.forEach(s=>{const i=el('span',null,'■ '+s.l+'  ');i.style.color=s.c;h.appendChild(i)});c.appendChild(h);
+  const fs=t=>new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const sl=pts.length>1?(W-P-4)/(pts.length-1):W;
+  pts.forEach(p=>{const tip=fs(p.t)+series.map(s=>p[s.k]!=null?'\n'+s.l+': '+liveFmt(p[s.k],o.dec)+(o.unit||''):'').join('');svg+='<rect x="'+(X(p.t)-sl/2).toFixed(1)+'" y="0" width="'+sl.toFixed(1)+'" height="'+(H-14)+'" fill="transparent"><title>'+tip.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</title></rect>'});
+  svg+='<text x="'+P+'" y="'+(H-3)+'" font-size="9" fill="var(--muted)">'+f(t0)+'</text><text x="'+(W-4)+'" y="'+(H-3)+'" font-size="9" text-anchor="end" fill="var(--muted)">'+f(t1)+'</text></svg>';
+  const c=el('div');c.style.marginBottom='12px';const h=el('div','sub',title+'  ');h.style.cssText='margin:0 0 2px;font-size:12px';
+  series.forEach(s=>{const vs=pts.map(p=>p[s.k]).filter(v=>v!=null);let st='';
+    if(vs.length){const av=vs.reduce((a,b)=>a+b,0)/vs.length;st=' jetzt '+liveFmt(vs[vs.length-1],o.dec)+(o.unit||'')+' · Ø '+liveFmt(av,o.dec)+' · max '+liveFmt(Math.max(...vs),o.dec)}
+    const i=el('span',null,'■ '+s.l+st+'   ');i.style.color=s.c;h.appendChild(i)});c.appendChild(h);
   const d=document.createElement('div');d.innerHTML=svg;c.appendChild(d);return c}
 function liveDraw(st){
   const l=st.letzte||{};const g=$('lv-kpis');g.innerHTML='';
@@ -616,14 +629,14 @@ function liveDraw(st){
   if(l.running===false)k('Server','AUS','läuft nicht','KRITISCH');else if(l.running)k('Server','online','','OK');
   if(l.tps1m!=null)k('TPS (1 min)',l.tps1m.toFixed(1),'10 s: '+(l.tps10s!=null?l.tps10s.toFixed(1):'–'),liveLvl(l.tps1m,19,15,false));
   if(l.mspt_med!=null)k('Tick-Dauer (Median)',l.mspt_med.toFixed(0)+' ms','95 %: '+(l.mspt_p95!=null?l.mspt_p95.toFixed(0):'–')+' · max '+(l.mspt_max!=null?l.mspt_max.toFixed(0):'–'),liveLvl(l.mspt_med,35,50,true));
-  const cp=l.cpu_proc!=null?l.cpu_proc:l.cpu_jvm;if(cp!=null)k('Prozessor',cp.toFixed(0)+' %','Server-Prozess',liveLvl(cp,70,90,true));
-  if(l.ram!=null)k('Arbeitsspeicher',l.ram.toFixed(0)+' %',(l.ram_gb?l.ram_gb.toFixed(1)+' GB belegt':''),liveLvl(l.ram,80,92,true));
+  const cp=l.cpu_proc!=null?l.cpu_proc:l.cpu_jvm;if(cp!=null)k('Prozessor',liveFmt(cp,0)+' %','Server-Prozess',liveLvl(cp,70,90,true));
+  if(l.ram!=null)k('Arbeitsspeicher',liveFmt(l.ram,0)+' %',(l.ram_gb?l.ram_gb.toFixed(1)+' GB belegt':''),liveLvl(l.ram,80,92,true));
   if(l.spieler!=null)k('Spieler',l.spieler+(l.max?' / '+l.max:''),'');
   const cc=$('lv-charts');cc.innerHTML='';
   [liveChart('TPS',[{k:'tps1m',c:'var(--acc)',l:'1 min'},{k:'tps10s',c:'var(--ok)',l:'10 s'}],{min:0,max:20,ref:19,dec:0}),
    liveChart('Tick-Dauer in ms (50 ms = Limit)',[{k:'mspt_med',c:'var(--acc)',l:'Median'},{k:'mspt_p95',c:'var(--warn)',l:'95 %'}],{min:0,ref:50}),
-   liveChart('Prozessor in %',[{k:'cpu_proc',c:'var(--acc)',l:'Spark'},{k:'cpu_jvm',c:'var(--muted)',l:'Crafty'}],{min:0,max:100}),
-   liveChart('Arbeitsspeicher in %',[{k:'ram',c:'var(--acc)',l:'Server-Prozess'}],{min:0,max:100}),
+   liveChart('Prozessor in %',[{k:'cpu_proc',c:'var(--acc)',l:'Spark'},{k:'cpu_jvm',c:'var(--muted)',l:'Crafty'}],{min:0,max:100,unit:' %',dec:0}),
+   liveChart('Arbeitsspeicher in %',[{k:'ram',c:'var(--acc)',l:'Server-Prozess'}],{min:0,max:100,unit:' %',dec:0}),
    liveChart('Spieler',[{k:'spieler',c:'var(--ok)',l:'online'}],{min:0})].forEach(x=>{if(x)cc.appendChild(x)});
   cc.style.display=cc.children.length?'block':'none';
   const ev=$('lv-ev');ev.innerHTML='';(st.ereignisse||[]).forEach(e=>{const r=el('div','it '+(e.stufe==='INFO'?'txt':e.stufe));r.appendChild(el('span','bd '+e.stufe,e.zeit));r.appendChild(el('span','m',e.text));ev.appendChild(r)});
@@ -686,7 +699,7 @@ function dauerCharts(rows){
   const pts=rows.map(r=>{const o={t:r.start/1000,auslastung:r.auslastung,mspt_med:r.mspt_med,mspt_max:r.mspt_max,tps:r.tps,spieler:r.spieler};
     pb.forEach((n,i)=>o['b'+i]=((r.bereiche||[]).find(x=>x[0]===n)||[0,0])[1]);pp.forEach((n,i)=>o['p'+i]=((r.plugins||[]).find(x=>x[0]===n)||[0,0])[1]);return o});
   const col=['var(--acc)','var(--warn)','var(--ok)','var(--bad)'];
-  [liveChart('Tick-Auslastung des Hauptthreads in % (100 % = keine Reserve)',[{k:'auslastung',c:'var(--acc)',l:'Auslastung'}],{min:0,max:100,ref:70},pts),
+  [liveChart('Tick-Auslastung des Hauptthreads in % (100 % = keine Reserve)',[{k:'auslastung',c:'var(--acc)',l:'Auslastung'}],{min:0,max:100,ref:70,unit:' %',dec:0},pts),
    liveChart('Tick-Dauer pro Minute in ms (50 ms = Limit)',[{k:'mspt_med',c:'var(--acc)',l:'Median'},{k:'mspt_max',c:'var(--warn)',l:'Maximum'}],{min:0,ref:50},pts),
    liveChart('Wofür geht die Zeit drauf (Bereiche, % der aktiven Zeit)',pb.map((n,i)=>({k:'b'+i,c:col[i],l:n})),{min:0},pts),
    liveChart('Größte Plugins im Verlauf (% der aktiven Zeit)',pp.map((n,i)=>({k:'p'+i,c:col[i],l:n})),{min:0},pts)].forEach(x=>{if(x)box.appendChild(x)})}

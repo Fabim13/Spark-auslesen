@@ -50,6 +50,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.evaluate(() => nav('live')); await pg.waitForTimeout(600);
     check(await pg.locator('#lv-kpis .k').count() >= 4, `${tag}: Live-Kennzahlen`);
     check(await pg.locator('#lv-charts svg').count() >= 4, `${tag}: Live-Diagramme`);
+    check(await pg.evaluate(() => { const t = [...document.querySelectorAll('#lv-charts svg')].map(s => [...s.querySelectorAll('text')].map(x => x.textContent)); const cpu = t[2] || []; return ['0', '25', '50', '75', '100'].every(v => cpu.includes(v)) && document.querySelectorAll('#lv-charts svg title').length > 20 && /jetzt .*Ø .*max/.test(document.getElementById('lv-charts').innerText); }), `${tag}: Live-Diagramme mit Zwischenwerten, Hover und Ø/max`);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);
