@@ -302,7 +302,8 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             w.typen.forEach((k, v) -> sumT.merge(k, v, Integer::sum));
         }
         Map<String, Double> out = new HashMap<>();
-        if (sumN > 0) sumT.forEach((k, v) -> out.put(k, v * 100.0 / sumN));
+        final long gesamtN = sumN;
+        if (gesamtN > 0) sumT.forEach((k, v) -> out.put(k, v * 100.0 / gesamtN));
         return out;
     }
 
