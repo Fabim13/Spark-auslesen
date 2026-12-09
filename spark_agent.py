@@ -50,10 +50,13 @@ def last(d):
     def pro(m):
         return sorted(((k, v * 100.0 / a) for k, v in (m or {}).items()), key=lambda kv: -kv[1])
     pl = pro(s.get("plugins"))
+    lb = (d.get("last") or {}).get("bereiche") or {}
+    lsum = sum(lb.values())
+    bereiche = [[k, round(v * 100.0 / lsum, 1)] for k, v in sorted(lb.items(), key=lambda kv: -kv[1])] if lsum > 0 else []
     return {"zeit": time.strftime("%H:%M:%S"), "t": d.get("t", 0) / 1000.0, "fenster": 1,
             "auslastung": (s.get("aktiv") or 0) * 100.0 / n, "plugins": pl[:10],
-            "methoden": pro(s.get("heiss"))[:8],
-            "bereiche": [], "einstiege": {"Einstieg": [[v] + (k.split(": ", 1) if ": " in k else ["?", k]) for k, v in pro(s.get("einstiege"))[:6]]},
+            "methoden": pro(s.get("heiss"))[:10],
+            "bereiche": bereiche, "einstiege": {"Einstieg": [[v] + (k.split(": ", 1) if ": " in k else ["?", k]) for k, v in pro(s.get("einstiege"))[:10]]},
             "quelle": "plugin"}
 
 

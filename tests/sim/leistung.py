@@ -108,6 +108,10 @@ def main(paper, agent, burn, root):
         pruefe(bool(cd) and all("armor_stand" in v for v in cd.values()), f"Typen pro Chunk (Hover-Details): {cd}")
         cpz = h.get("chunks_pos") or {}
         pruefe(len(cpz) >= 3 and all(len(v) == 5 and -64 <= v[1] <= 320 for v in cpz.values()) and any(0 <= v[0] <= 64 and 0 <= v[2] <= 64 for v in cpz.values()), f"Block-Koordinaten der Entity-Chunks (X Y Z, Y-Bereich): {cpz}")
+        la = live.get("last") or {}
+        pruefe(la.get("n", 0) > 100 and sum((la.get("bereiche") or {}).values()) > 0 and all(0 <= v <= 100 for v in (la.get("bereiche") or {}).values()),
+               f"Last pro Server-Bereich (letzte 60 s, % der Server-Zeit): {la}")
+        pruefe(all(0 <= v <= 100 for v in (la.get("typen") or {}).values()), f"Last pro Entity-Typ im gültigen Bereich: {la.get('typen')}")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
         anteil = s["plugins"].get("BurnTest", 0) / max(1, s["aktiv"])
         pruefe(s["n"] > 100 and 0.05 <= s["aktiv"] / s["n"] <= 0.6, f"Stichproben {s['n']}, davon aktiv {s['aktiv']} ({100 * s['aktiv'] / max(1, s['n']):.0f} %)")

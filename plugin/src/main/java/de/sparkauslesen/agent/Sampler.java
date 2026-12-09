@@ -24,6 +24,70 @@ final class Sampler implements Runnable {
         final Map<String, Integer> plugins = new HashMap<>();
         final Map<String, Integer> einstiege = new HashMap<>();
         final Map<String, Integer> heiss = new HashMap<>();
+        final Map<String, Integer> bereiche = new HashMap<>();   // Server-Bereich (Entities, Hopper, ...) -> Stichproben
+        final Map<String, Integer> typen = new HashMap<>();      // Entity-Typ -> Stichproben (nur waehrend Entity-Ticks)
+    }
+
+    private static final java.util.Set<String> ABSTRAKT = java.util.Set.of("entity", "living_entity", "mob", "path_finder_mob",
+            "pathfinder_mob", "monster", "animal", "ageable_mob", "projectile", "vehicle_entity", "raider", "abstract_hurting_projectile",
+            "abstract_arrow", "abstract_minecart", "abstract_villager", "abstract_horse", "abstract_chested_horse", "abstract_fish",
+            "abstract_schooling_fish", "tamable_animal", "water_animal", "ambient_creature", "flying_mob", "hurting_projectile",
+            "abstract_golem", "abstract_skeleton", "abstract_illager", "spellcasting_illager", "abstract_piglin", "abstract_cow",
+            "display", "abstract_boat", "abstract_chest_boat", "abstract_thrown_potion", "throwable_projectile",
+            "throwable_item_projectile", "abstract_nautilus", "player", "server_player");
+    private static final Map<String, String> TYP_SONDER = Map.of("item_entity", "item", "primed_tnt", "tnt",
+            "falling_block_entity", "falling_block", "experience_orb", "experience_orb");
+    private final Map<String, String> typCache = new ConcurrentHashMap<>();
+
+    /** Entity-Typ zu einer Server-Klasse (net.minecraft.world.entity.*), oder "" wenn kein konkreter Typ. */
+    private String typVon(String klasse) {
+        String c = typCache.get(klasse);
+        if (c != null) return c;
+        String erg = "";
+        if (klasse.startsWith("net.minecraft.world.entity.")) {
+            String einfach = klasse.substring(klasse.lastIndexOf('.') + 1);
+            int d = einfach.indexOf('$');
+            if (d > 0) einfach = einfach.substring(0, d);
+            String snake = einfach.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
+            if (TYP_SONDER.containsKey(snake)) snake = TYP_SONDER.get(snake);
+            if (!ABSTRAKT.contains(snake)) {
+                try { org.bukkit.entity.EntityType.valueOf(snake.toUpperCase()); erg = snake; } catch (Exception ignored) { /* kein Entity-Typ */ }
+            }
+        }
+        if (typCache.size() < 5000) typCache.put(klasse, erg);
+        return erg;
+    }
+
+    /** Ordnet eine Stichprobe einem Server-Bereich zu; schreibt bei Entity-Ticks den Typ nach typ[0]. */
+    private String bereichVon(StackTraceElement[] st, boolean plugin, String[] typ) {
+        boolean ent = false, bent = false, hopper = false, redstone = false, chunkTick = false, laden = false, netz = false;
+        int entIdx = -1;
+        int max = Math.min(st.length, 160);
+        for (int i = 0; i < max; i++) {
+            String m = st[i].getMethodName(), k = st[i].getClassName();
+            if (m.equals("tickNonPassenger") || m.equals("guardEntityTick")) { if (!ent) entIdx = i; ent = true; }
+            else if (m.equals("tickBlockEntities")) bent = true;
+            else if (m.equals("tickChunk") || m.equals("randomTick") || m.equals("tickBlocks")) chunkTick = true;
+            else if (m.equals("neighborChanged") || m.equals("updateNeighbors") || k.contains("RedStone") || k.contains("Redstone")) redstone = true;
+            if (k.endsWith("HopperBlockEntity")) hopper = true;
+            else if (k.contains("ChunkMap") || k.contains("ChunkHolder") || k.contains("moonrise") || k.contains("ChunkStorage") || k.contains("ChunkSerializer")) laden = true;
+            else if (k.contains("ServerGamePacketListenerImpl") || k.contains("PacketUtils") || k.endsWith(".Connection")) netz = true;
+        }
+        if (ent) {
+            for (int i = entIdx - 1; i >= 0; i--) {
+                String t = typVon(st[i].getClassName());
+                if (!t.isEmpty()) { typ[0] = t; break; }
+            }
+        }
+        if (plugin) return "Plugins";
+        if (ent) return "Entities";
+        if (hopper) return "Trichter";
+        if (bent) return "Block-Entities";
+        if (redstone) return "Redstone";
+        if (chunkTick) return "Chunk-Ticks";
+        if (laden) return "Chunks laden/speichern";
+        if (netz) return "Netzwerk";
+        return "Sonstiges";
     }
 
     private final long intervallMs;
@@ -95,7 +159,7 @@ final class Sampler implements Runnable {
         return false;
     }
 
-    private static void buche(Fenster f, boolean idle, List<String> gefunden, String einstieg, String hot, long pause, boolean pflege) {
+    private static void buche(Fenster f, boolean idle, List<String> gefunden, String einstieg, String hot, long pause, boolean pflege, String bereich, String typ) {
         f.n++;
         f.pauseSumNs += pause;
         if (pause > f.pauseMaxNs) f.pauseMaxNs = pause;
@@ -104,6 +168,8 @@ final class Sampler implements Runnable {
         for (String p : gefunden) f.plugins.merge(p, 1, Integer::sum);
         if (einstieg != null) f.einstiege.merge(einstieg, 1, Integer::sum);
         f.heiss.merge(hot, 1, Integer::sum);
+        if (bereich != null) f.bereiche.merge(bereich, 1, Integer::sum);
+        if (typ != null && !typ.isEmpty()) f.typen.merge(typ, 1, Integer::sum);
         if (pflege) {
             if (f.heiss.size() > 400) f.heiss.keySet().removeIf(k -> f.heiss.get(k) == 1);
             if (f.einstiege.size() > 400) f.einstiege.keySet().removeIf(k -> f.einstiege.get(k) == 1);
@@ -118,6 +184,8 @@ final class Sampler implements Runnable {
             tick.plugins.clear();
             tick.einstiege.clear();
             tick.heiss.clear();
+            tick.bereiche.clear();
+            tick.typen.clear();
         }
     }
 
@@ -155,7 +223,8 @@ final class Sampler implements Runnable {
                 StackTraceElement[] st = t.getStackTrace();
                 long pause = System.nanoTime() - p0;      // so lange hat die Stichprobe den Haupt-Thread aufgehalten (inkl. Warten auf den Safepoint)
                 boolean idle = leerlauf(st);
-                String hot = null, einstieg = null;
+                String hot = null, einstieg = null, bereich = null;
+                String[] typ = {""};
                 List<String> gefunden = new ArrayList<>(4);
                 if (!idle) {
                     hot = kurz(st[0]);
@@ -166,10 +235,11 @@ final class Sampler implements Runnable {
                             einstieg = p + ": " + kurz(st[i]);  // am Ende der Schleife: aeusserster Plugin-Aufruf
                         }
                     }
+                    bereich = bereichVon(st, !gefunden.isEmpty(), typ);
                 }
                 synchronized (lock) {
-                    buche(fenster, idle, gefunden, einstieg, hot, pause, true);
-                    buche(tick, idle, gefunden, einstieg, hot, pause, false);
+                    buche(fenster, idle, gefunden, einstieg, hot, pause, true, bereich, typ[0]);
+                    buche(tick, idle, gefunden, einstieg, hot, pause, false, bereich, typ[0]);
                 }
             } catch (InterruptedException e) {
                 return;

@@ -723,7 +723,7 @@ function liveLast(st){
   g.appendChild(liveBars('Heißeste Methoden (Eigenzeit)',(e.methoden||[]).map(m=>[m[0].replace(/^net\.minecraft\./,'').replace(/^(?:[a-z0-9_]+\.){2,}/,''),m[1],m[0]]),' %',8,r=>['Vollständiger Name: '+r[2]].concat(gesamt(r[1]),['Eigenzeit = Zeit in dieser Methode selbst, ohne Unteraufrufe'])));
   box.appendChild(g);
   const rows=[];Object.keys(ein).forEach(k=>ein[k].forEach(x=>rows.push(k==='Einstieg'?[x[1]+': '+x[2],x[0]]:[k+': '+x[2]+' ['+x[1]+']',x[0]])));
-  rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,6),' %',8,r=>[r[0]].concat(gesamt(r[1]),['Einstiegspunkt = erster Plugin-Aufruf; die Zeit enthält alles, was er aufruft'])));box.appendChild(g2)}
+  rows.sort((a,b)=>b[1]-a[1]);if(rows.length){const g2=el('div');g2.style.marginTop='10px';g2.appendChild(liveBars('Plugin-Einstiegspunkte (Events, Befehle, Tasks – inkl. Unteraufrufe)',rows.slice(0,10),' %',8,r=>[r[0]].concat(gesamt(r[1]),['Einstiegspunkt = erster Plugin-Aufruf; die Zeit enthält alles, was er aufruft'])));box.appendChild(g2)}
 }
 
 function liveAgent(st){
@@ -764,14 +764,35 @@ function liveAgent(st){
     box.appendChild(lc)}
   if(h){const g=el('div');g.style.cssText='display:flex;gap:22px;flex-wrap:wrap';
     const td=h.typen_detail||{},cd=h.chunks_detail||{},ges=Object.values(h.typen||{}).reduce((a,b)=>a+b,0);
-    g.appendChild(liveBars('Entities nach Typ (Anzahl)',Object.entries(h.typen||{}).map(([k,v])=>[deName(k),v,k]),'',16,r=>{const d=td[r[2]]||{},o=['Englisch/intern: '+r[2]];
+    const lastT=(a.last&&a.last.typen)||{},lastB=(a.last&&a.last.bereiche)||{},hatLast=!!(a.last&&a.last.n>0);
+    const lastTxt=t=>lastT[t]!=null?' · '+(+lastT[t]).toFixed(1)+' % Last':'';
+    g.appendChild(liveBars('Entities nach Typ (Anzahl · gemessene Last)',Object.entries(h.typen||{}).map(([k,v])=>[deName(k)+lastTxt(k),v,k]),'',16,r=>{const d=td[r[2]]||{},o=['Englisch/intern: '+r[2]];
       o.push((ges?(100*r[1]/ges).toFixed(0)+' % aller geladenen Entities (Top-10: '+ges+')':''));
+      if(!hatLast)o.push('Last: Plugin aktualisieren, dann wird gemessen, wie viel Server-Zeit dieser Typ braucht');
+      else if(lastT[r[2]]!=null)o.push('Gemessene Last: '+(+lastT[r[2]]).toFixed(1)+' % der Server-Zeit (letzte ca. 60 s; 100 % = Tick-Budget voll ausgelastet)');
+      else o.push('Last: in den letzten 60 s kein messbarer Anteil (unter der Messgrenze)');
       if(d.arten&&Object.keys(d.arten).length)o.push('Welche Items liegen herum:'),o.push(...liveKV(d.arten,'',true));
       if(d.orte&&Object.keys(d.orte).length){o.push('Wo (Block-Koordinaten):');Object.entries(d.orte).forEach(([k,v])=>o.push('\u2022 '+ortPos(k,h.chunks_pos||{}).text+': '+Math.round(v)))}
       if(!d.orte)o.push('Details kommen mit dem nächsten Scan (Plugin aktualisieren für Orte/Items)');return o}));
     const cp=h.chunks_pos||{};
-    g.appendChild(liveBars('Chunks mit den meisten Entities (Block-Koordinaten zum Hinfinden)',Object.entries(h.chunks||{}).map(([k,v])=>{const o=ortPos(k,cp);return[o.text,v,k,o.cmd]}),'',22,r=>{const o=ortPos(r[2],cp),d=cd[r[2]];
-      return o.lines.concat(d?['Was dort ist:'].concat(liveKV(d,'',true)):['Details kommen mit dem nächsten Scan'],['Ingame hinteleportieren (Klick kopiert den Befehl):',o.cmd])}));box.appendChild(g)}
+    const chunkLast=key=>{let t=0;Object.entries(cd[key]||{}).forEach(([ty,n])=>{const tot=(h.typen||{})[ty];if(lastT[ty]&&tot)t+=lastT[ty]*n/tot});return t};
+    const ck=Object.entries(h.chunks||{}),lf=x=>x>=0.05?'≈ '+x.toFixed(1)+' %':'< 0,1 %';
+    const cLast=ck.map(([k])=>chunkLast(k)),cSum=cLast.reduce((x,y)=>x+y,0);
+    const det=document.createElement('details');det.className='chunklist';det.style.cssText='flex:1;min-width:300px;border:1px solid var(--line);border-radius:8px;padding:6px 10px';det.open=!!window._chunkOpen;
+    det.addEventListener('toggle',()=>{window._chunkOpen=det.open});
+    const sm=document.createElement('summary');sm.style.cssText='cursor:pointer;font-weight:700;font-size:13px';
+    sm.textContent='Chunks mit den meisten Entities – Top '+ck.length+' (Block-Koordinaten)'+(hatLast&&ck.length?' · zusammen '+lf(cSum)+' Last (geschätzt)':'');det.appendChild(sm);
+    if(!ck.length)det.appendChild(el('div','meta','–'));
+    else{
+      const cb=el('button','b sm cp','Alle '+ck.length+' kopieren');cb.style.margin='8px 0 4px';
+      const zeilen=ck.map(([k,v],i)=>{const o=ortPos(k,cp),d=cd[k]||{};return (i+1)+'. '+o.text+' · '+v+' Entities'+(hatLast?' · Last '+lf(cLast[i])+' (geschätzt)':'')+(Object.keys(d).length?' · '+Object.entries(d).map(([t,n])=>deName(t)+' '+Math.round(n)).join(', '):'')+' · '+o.cmd});
+      cb.onclick=()=>{copyText(zeilen.join('\n'));toast(ck.length+' Chunks kopiert')};det.appendChild(cb);
+      const rowsC=ck.map(([k,v],i)=>{const o=ortPos(k,cp);return[o.text+(hatLast?' · '+lf(cLast[i])+' Last':''),v,k,o.cmd,cLast[i]]});
+      const bars=liveBars('',rowsC,'',22,r=>{const o=ortPos(r[2],cp),d=cd[r[2]];
+        const l=hatLast?['Geschätzte Last: '+lf(r[4])+' der Server-Zeit','So gerechnet: gemessene Last je Entity-Typ, verteilt nach Anzahl in diesem Chunk (Schätzung, nicht direkt gemessen)']:['Last: Plugin aktualisieren für die Lastanzeige'];
+        return l.concat(o.lines,d?['Was dort ist:'].concat(liveKV(d,'',true)):['Details kommen mit dem nächsten Scan'],['Ingame hinteleportieren (Klick kopiert den Befehl):',o.cmd])});
+      bars.style.minWidth='0';det.appendChild(bars)}
+    g.appendChild(det);box.appendChild(g)}
 }
 let dauerV=-1,dauerRows=[];
 async function liveBc(){

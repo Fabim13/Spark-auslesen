@@ -50,6 +50,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
     private int hotspotsInterval;
     private boolean hotspotsAktiv;
     private long vorherGcMs, vorherGcN;
+    private final ArrayDeque<Sampler.Fenster> letzteFenster = new ArrayDeque<>();   // die letzten ~60 s Stichproben (6 Fenster)
     private final ArrayDeque<String> langsam = new ArrayDeque<>();   // letzte besonders langsame Ticks (nur Haupt-Thread)
     private long langsamGesamt;
     private double langsamSchwelle = 100;
@@ -251,6 +252,21 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 j.numMap("einstiege", top(f.einstiege, 10));
                 j.numMap("heiss", top(f.heiss, 10));
                 j.endObj();
+                letzteFenster.addLast(f);
+                while (letzteFenster.size() > 6) letzteFenster.removeFirst();
+                long sumN = 0;
+                Map<String, Integer> sumB = new HashMap<>(), sumT = new HashMap<>();
+                for (Sampler.Fenster w : letzteFenster) {
+                    sumN += w.n;
+                    w.bereiche.forEach((k, v) -> sumB.merge(k, v, Integer::sum));
+                    w.typen.forEach((k, v) -> sumT.merge(k, v, Integer::sum));
+                }
+                Map<String, Double> pb = new java.util.LinkedHashMap<>(), pt = new java.util.LinkedHashMap<>();
+                if (sumN > 0) {
+                    for (var e : top(sumB, 12).entrySet()) pb.put(e.getKey(), Math.round(e.getValue() * 1000.0 / sumN) / 10.0);
+                    for (var e : top(sumT, 15).entrySet()) pt.put(e.getKey(), Math.round(e.getValue() * 1000.0 / sumN) / 10.0);
+                }
+                j.key("last").obj().kv("n", sumN).numMap("bereiche", pb).numMap("typen", pt).endObj();
                 if (f.n > 0) aktivProz = f.aktiv * 100.0 / f.n;
                 if (f.n > 0) for (var e : top(f.plugins, 6).entrySet()) plProz.put(e.getKey(), Math.round(e.getValue() * 1000.0 / f.n) / 10.0);
             }
@@ -334,7 +350,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             if (scanChunks.isEmpty()) {
                 Json j = new Json().obj().kv("t", scanStart);
                 j.numMap("typen", top(scanTypen, 10));
-                j.numMap("chunks", top(scanOrte, 8));
+                j.numMap("chunks", top(scanOrte, 10));
                 Map<String, Integer> topTypen = top(scanTypen, 10);
                 j.key("typen_detail").obj();
                 for (String typ : topTypen.keySet()) {
@@ -349,14 +365,14 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 }
                 j.endObj();
                 j.key("chunks_pos").obj();
-                for (String ort : top(scanOrte, 8).keySet()) {
+                for (String ort : top(scanOrte, 10).keySet()) {
                     double[] q = scanPos.get(ort);
                     if (q == null || q[0] == 0) continue;
                     j.key(ort).arr().num(Math.round(q[1] / q[0])).num(Math.round(q[2] / q[0])).num(Math.round(q[3] / q[0])).num(Math.floor(q[4])).num(Math.ceil(q[5])).endArr();
                 }
                 j.endObj();
                 j.key("chunks_detail").obj();
-                for (String ort : top(scanOrte, 8).keySet()) j.numMap(ort, top(scanOrtTyp.get(ort), 6));
+                for (String ort : top(scanOrte, 10).keySet()) j.numMap(ort, top(scanOrtTyp.get(ort), 6));
                 j.endObj();
                 hotspotsJson = j.endObj().toString();
                 hotspotsMs = scanNs / 1_000_000;

@@ -66,8 +66,14 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#lv-ag').innerText().then(x => /Spieler und Ping \(3 online · 1 über 200 ms · 1 zwischen 100 und 200 ms\)/.test(x) && /Notch · 310 ms/.test(x) && /Langsamste Ticks \(ab 100 ms, insgesamt 3/.test(x) && /340 ms/.test(x) && /GravesX/.test(x)), `${tag}: Spieler/Ping und langsamste Ticks`);
     await pg.locator('#lv-ag div[style*="grid"]').filter({ hasText: '340' }).first().hover(); await pg.waitForTimeout(150);
     check(await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && t.style.display === 'block' && /Einstieg: GravesX: Listener\.onMove/.test(t.innerText) && /Level\.tick/.test(t.innerText) && /Plugins in diesem Tick/.test(t.innerText); }), `${tag}: Hover bei langsamem Tick zeigt Verursacher`);
+    check(await pg.locator('#lv-ag details.chunklist').count() === 1 && await pg.locator('#lv-ag details.chunklist').evaluate(d => !d.open && /zusammen/.test(d.querySelector('summary').innerText) && /Last \(geschätzt\)/.test(d.querySelector('summary').innerText)), `${tag}: Chunk-Liste als Dropdown (zugeklappt, mit Last in der Zeile)`);
+    check(await pg.locator('#lv-ag').innerText().then(x => /Zombie · 12\.0 % Last/.test(x) && /Verrottetes Fleisch|Bruchstein|Item|Gegenstand/.test(x) || /Zombie · 12\.0 % Last/.test(x)), `${tag}: gemessene Last pro Entity-Typ`);
+    await pg.locator('#lv-ag details.chunklist summary').click();
     await pg.locator('#lv-ag div[style*="grid"]').filter({ hasText: 'X 172' }).first().hover(); await pg.waitForTimeout(150);
     check(await pg.locator('#lv-ag').innerText().then(x => /world · X 172 · Y 64 · Z 330/.test(x) && /world_nether · X 8 · Z -8 \(Chunk-Mitte\)/.test(x) && !/world 160 320/.test(x)) && await pg.evaluate(() => { const t = [...document.querySelectorAll('body > div')].find(d => d.style.zIndex === '99'); return !!t && /X 160 bis 175, Z 320 bis 335/.test(t.innerText) && /Y 60 bis 70/.test(t.innerText) && /\/execute in minecraft:overworld run tp @s 172 64 330/.test(t.innerText); }), `${tag}: Chunks mit Block-Koordinaten und Teleport-Befehl`);
+    await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
+    await pg.locator('#lv-ag details.chunklist button').click();
+    check(await pg.evaluate(() => /^1\. world · X 172 · Y 64 · Z 330 · 90 Entities|^1\. world · X 172 · Y 64 · Z 330 · 70 Entities/.test(window.__cp || '') && /Last ≈ [\d.]+ % \(geschätzt\)/.test(window.__cp) && /\n2\. world_nether/.test(window.__cp) && /execute in minecraft:overworld run tp @s 172 64 330/.test(window.__cp)), `${tag}: Alle kopieren liefert Liste mit Koordinaten, Last und Befehl`);
     await pg.mouse.move(2, 2);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);

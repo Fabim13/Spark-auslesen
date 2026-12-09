@@ -1227,6 +1227,10 @@ _zt[0] += 10; _ags["d"] = dict(_doc, t=4000100, spieler_liste=[{"n": "A", "p": 3
 assert "ping" not in _LP.alarme and any("Ping wieder normal" in e["text"] for e in _LP.status()["ereignisse"])
 _zt[0] += 400; assert _LP._langsamer_tick() == ""                                                            # zu alt -> nicht mehr als Ursache nennen
 assert _lv._block_ort("world 160 320") == "world X 168 Z 328" and _lv._block_ort("w_n -16 -32", {"w_n -16 -32": [-10, 5, -20, 0, 9]}) == "w_n X -10 Y 5 Z -20" and _lv._block_ort("kaputt") == "kaputt"
+import spark_agent as _sa
+_lt = _sa.last(dict(_doc, sampler={"n": 100, "aktiv": 50, "plugins": {}, "einstiege": {}, "heiss": {}}, last={"n": 600, "bereiche": {"Entities": 30.0, "Plugins": 10.0}, "typen": {"zombie": 12.0}}))
+assert _lt and _lt["bereiche"][0] == ["Entities", 75.0] and _lt["bereiche"][1] == ["Plugins", 25.0], _lt
+assert _sa.last(dict(_doc, sampler={"n": 100, "aktiv": 50, "plugins": {}, "einstiege": {}, "heiss": {}}))["bereiche"] == []
 print("8r Plugin-Anbindung OK")
 
 # ---- 8s Gleichzeitiger Zugriff (mehrere Threads/Fenster)
