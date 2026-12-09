@@ -846,10 +846,12 @@ async function ckWaehlen(uuid){
   ckFilter();ckDraw();if(neu)ckWeiter(10)}
 async function ckWeiter(n){
   if(ckBusy||!ckG)return;ckBusy=true;ckStop=false;const uuid=ckG.uuid,ziel=Math.min(ckG.chunks.length,ckN+n);let neuGem=0,versucht=0;
-  while(ckN<ziel&&!ckStop&&ckG&&ckG.uuid===uuid){const c=ckG.chunks[ckN];ckSt='Lade Chunk '+(ckN+1)+' von '+ziel+' (einer nach dem anderen, damit der Server nicht laggt) …';ckDraw();
-    if(!c.gemessen){versucht++;try{const g=await pywebview.api.chunks_laden(uuid,c.welt,c.x,c.z);if(g&&!g.fehler&&g.uuid===uuid){ckG=g;if(g.chunks[ckN]&&g.chunks[ckN].gemessen)neuGem++}}catch(e){}}
-    ckN++}
-  ckBusy=false;ckSt=ckStop?'Angehalten.':(versucht&&!neuGem?'Hinweis: Es kam keine neue Messung zurück – Plugin SparkAuslesenAgent ab Version 1.0.101 nötig (Chunks gezielt laden), oder die Chunks sind noch nicht erzeugt.':'');ckDraw()}
+  while(ckN<ziel&&!ckStop&&ckG&&ckG.uuid===uuid){
+    const von=ckN,bis=Math.min(ziel,ckN+5),offen=ckG.chunks.slice(von,bis).filter(c=>!c.gemessen).map(c=>[c.welt,c.x,c.z]);
+    ckSt='Lade Chunks '+(von+1)+'–'+bis+' von '+ziel+' (in kleinen Schüben, damit der Server nicht laggt) …';ckDraw();
+    if(offen.length){versucht+=offen.length;try{const g=await pywebview.api.chunks_laden_schub(uuid,offen);if(g&&!g.fehler&&g.uuid===uuid){ckG=g;for(let i=von;i<bis;i++)if(g.chunks[i]&&g.chunks[i].gemessen)neuGem++}}catch(e){}}
+    ckN=bis}
+  ckBusy=false;ckSt=ckStop?'Angehalten.':(versucht&&!neuGem?'Hinweis: Es kam keine neue Messung zurück – Plugin SparkAuslesenAgent ab Version 1.0.103 nötig (Chunks gezielt laden), oder die Chunks sind noch nicht erzeugt.':'');ckDraw()}
 function ckDraw(){
   const g=ckG,box=$('ck-gebiet');if(!g)return;box.innerHTML='';
   const lf=x=>x>=0.005?'≈ '+(+x).toFixed(2)+' %':'< 0,01 %';

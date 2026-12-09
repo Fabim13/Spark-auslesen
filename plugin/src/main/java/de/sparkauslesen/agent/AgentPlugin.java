@@ -438,7 +438,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         for (String[] q : ladeQueue) if (q[0].equals(welt) && q[1].equals("" + cx) && q[2].equals("" + cz)) return;
         ladeQueue.add(new String[]{welt, "" + cx, "" + cz});
         if (ladeTask == null) {
-            long abstand = Math.max(2, getConfig().getLong("chunk_laden.abstand_ticks", 10));
+            long abstand = Math.max(1, getConfig().getLong("chunk_laden.abstand_ticks", 4));
             ladeTask = Bukkit.getScheduler().runTaskTimer(this, this::ladeSchritt, abstand, abstand);
         }
     }
@@ -449,12 +449,19 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             ladeTask = null;
             return;
         }
-        if (Bukkit.getAverageTickTime() > getConfig().getDouble("chunk_laden.max_tick_ms", 40)) return;   // Server gerade ausgelastet: warten
-        String[] q = ladeQueue.poll();
-        World w = Bukkit.getWorld(q[0]);
-        if (w == null) return;
-        final int cx = Integer.parseInt(q[1]), cz = Integer.parseInt(q[2]);
-        w.getChunkAtAsync(cx, cz, false).thenAccept(c -> Bukkit.getScheduler().runTask(this, () -> chunkGeladen(w, cx, cz, c)));
+        double maxMs = getConfig().getDouble("chunk_laden.max_tick_ms", 40);
+        double tick = Bukkit.getAverageTickTime();
+        if (tick > maxMs) return;                                              // Server ausgelastet: warten
+        int n = Math.max(1, getConfig().getInt("chunk_laden.pro_schritt", 4));
+        if (tick > maxMs * 0.6) n = 1;                                         // Tick wird knapp: nur noch einzeln
+        else if (tick > maxMs * 0.4) n = Math.max(1, n / 2);
+        for (int i = 0; i < n && !ladeQueue.isEmpty(); i++) {
+            String[] q = ladeQueue.poll();
+            World w = Bukkit.getWorld(q[0]);
+            if (w == null) continue;
+            final int cx = Integer.parseInt(q[1]), cz = Integer.parseInt(q[2]);
+            w.getChunkAtAsync(cx, cz, false).thenAccept(c -> Bukkit.getScheduler().runTask(this, () -> chunkGeladen(w, cx, cz, c)));
+        }
     }
 
     private void chunkGeladen(World w, int cx, int cz, Chunk c) {
@@ -479,9 +486,16 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 return;
             }
         }
-        final String text = chunksText(jetzt);
-        schreiber.execute(() -> schreiben(datei.resolveSibling("chunks.json"), text));
+        if (!chunksSchreibtGleich) {
+            chunksSchreibtGleich = true;
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                chunksSchreibtGleich = false;
+                final String text = chunksText(System.currentTimeMillis());
+                schreiber.execute(() -> schreiben(datei.resolveSibling("chunks.json"), text));
+            }, 10L);   // mehrere Chunks innerhalb einer halben Sekunde -> eine Schreibung
+        }
     }
+    private boolean chunksSchreibtGleich;
 
     private static final class Acc {
         String name; boolean online; double l; double e;

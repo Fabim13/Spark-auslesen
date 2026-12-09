@@ -85,7 +85,7 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     check(await pg.locator('#ck-liste button').count() === 1 && await pg.locator('#ck-liste button').innerText().then(x => /Alex · 12 Chunks/.test(x)), `${tag}: Spielersuche filtert nach Namen`);
     await pg.locator('#ck-liste button').click();
     await pg.waitForFunction(() => /10 von 12 geladen/.test($('ck-gebiet').innerText), null, { timeout: 8000 });
-    check(await pg.evaluate(() => (window.__geladen || []).length === 1 && window.__geladen[0] === 0), `${tag}: Chunks werden einzeln nacheinander vom Plugin geladen (nur noch nicht gemessene)`);
+    check(await pg.evaluate(() => (window.__geladen || []).length === 1 && window.__geladen[0] === 0 && window.__schuebe === 1), `${tag}: Chunks werden in Schüben vom Plugin geladen (nur noch nicht gemessene)`);
     check(await pg.locator('#ck-gebiet').innerText().then(x => /10 von 12 geladen/.test(x) && /Auslastung des Gebiets/.test(x) && /Letzte Messung vor 42 s/.test(x)), `${tag}: Gebiet zeigt zuerst 10 von 12 Chunks`);
     await pg.locator('#ck-gebiet button', { hasText: 'Nächste 10 laden' }).click();
     await pg.waitForFunction(() => /12 von 12 geladen/.test($('ck-gebiet').innerText), null, { timeout: 8000 });

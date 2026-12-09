@@ -832,21 +832,23 @@ class Api:
         g["plugin"] = last is not None
         return g
 
-    def chunks_laden(self, uuid, welt, x, z):
-        """Einen Chunk vom Plugin laden lassen (Befehl /sparkagent chunk, serverseitig hintereinander und nur bei gesundem Tick) und das Gebiet neu lesen."""
+    def chunks_laden_schub(self, uuid, liste):
+        """Mehrere Chunks (Liste aus [welt, x, z]) kurz hintereinander anfordern; das Plugin laedt sie in kleinen Schueben und passt das Tempo dem Tick an."""
         import spark_chunks
         sp = (getattr(self, "_claims", None) or {}).get(uuid)
         if not sp:
             return {"fehler": "Spieler nicht gefunden – bitte die Spielerliste neu laden."}
         try:
             cl = self._chunks_client()
-            key = f"{welt} {int(x)} {int(z)}"
-            cl.command(f"sparkagent chunk {welt} {int(x)} {int(z)}")
+            keys = []
+            for welt, x, z in liste[:60]:
+                cl.command(f"sparkagent chunk {welt} {int(x)} {int(z)}")
+                keys.append(f"{welt} {int(x)} {int(z)}")
             last = None
-            for _ in range(4):
-                time.sleep(1.3)
+            for _ in range(8):
+                time.sleep(1.0)
                 last = spark_chunks.last_parsen(cl.read_file(spark_chunks.CHUNKS_PFAD))
-                if last and key in last["chunks"]:
+                if last and all(k in last["chunks"] for k in keys):
                     break
         except Exception as e:
             return {"fehler": str(e)}
