@@ -74,6 +74,10 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
     await pg.locator('#lv-ag details.chunklist button').click();
     check(await pg.evaluate(() => /^1\. world · X 172 · Y 64 · Z 330 · 90 Entities|^1\. world · X 172 · Y 64 · Z 330 · 70 Entities/.test(window.__cp || '') && /Last ≈ [\d.]+ % \(geschätzt\)/.test(window.__cp) && /\n2\. world_nether/.test(window.__cp) && /execute in minecraft:overworld run tp @s 172 64 330/.test(window.__cp)), `${tag}: Alle kopieren liefert Liste mit Koordinaten, Last und Befehl`);
+    check(await pg.locator('#lv-ag').innerText().then(x => /Last pro Spieler und Umgebung/.test(x) && /Alex · 1 Enderperle · ≈ 6\.2 % Last/.test(x) && /Notch \(offline\)/.test(x) && /Keinem Spieler zuordenbar/.test(x)), `${tag}: Last pro Spieler (mit Enderperlen und Offline-Besitzer)`);
+    await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
+    await pg.locator('#lv-ag button', { hasText: 'Alle kopieren' }).last().click();
+    check(await pg.evaluate(() => /^1\. Alex · ≈ 6\.2 % Last \(geschätzt\) · 340 Entities · Zombie 200/.test(window.__cp || '') && /tp @s 500 70 -300/.test(window.__cp) && /Notch \(offline\)/.test(window.__cp)), `${tag}: Spielerliste Alle kopieren`);
     await pg.mouse.move(2, 2);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);

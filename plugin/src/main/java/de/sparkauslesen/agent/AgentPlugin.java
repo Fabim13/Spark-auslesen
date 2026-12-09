@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -46,6 +47,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
     private long start;
     private long letzteHotspots;
     private String hotspotsJson = "null";
+    private String spielerLastJson = "null";
     private long hotspotsMs;
     private int hotspotsInterval;
     private boolean hotspotsAktiv;
@@ -240,6 +242,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             j.key("sperre").obj().kv("owner", sperreAktiv(jetzt) ? sperreId : "").kv("name", sperreAktiv(jetzt) ? sperreName : "")
                     .kv("bis", sperreAktiv(jetzt) ? sperreBis : 0).endObj();
             j.key("hotspots").raw(hotspotsJson);
+            j.key("spieler_last").raw(spielerLastJson);
             j.kv("hotspots_ms", hotspotsMs);
 
             Map<String, Double> plProz = new HashMap<>();
@@ -290,6 +293,19 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** Gemessene Last pro Entity-Typ (% der Server-Zeit, letzte ~60 s). */
+    private Map<String, Double> typLast() {
+        long sumN = 0;
+        Map<String, Integer> sumT = new HashMap<>();
+        for (Sampler.Fenster w : letzteFenster) {
+            sumN += w.n;
+            w.typen.forEach((k, v) -> sumT.merge(k, v, Integer::sum));
+        }
+        Map<String, Double> out = new HashMap<>();
+        if (sumN > 0) sumT.forEach((k, v) -> out.put(k, v * 100.0 / sumN));
+        return out;
+    }
+
     private static Map<String, Integer> top(Map<String, Integer> m, int n) {
         Map<String, Integer> out = new java.util.LinkedHashMap<>();
         m.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(n).forEach(e -> out.put(e.getKey(), e.getValue()));
@@ -306,6 +322,10 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
     private final Map<String, double[]> scanPos = new HashMap<>();                  // Chunk -> {Anzahl, Summe X, Summe Y, Summe Z, min Y, max Y} (Block-Koordinaten der Entities)
     private final Map<String, Integer> scanItems = new HashMap<>();                 // Material der herumliegenden Items -> Anzahl
     private long scanStart, scanNs;
+    private record SP(UUID id, String name, String welt, int cx, int cz) {}
+    private record Perle(UUID owner, String welt, int cx, int cz, double x, double y, double z) {}
+    private final List<SP> scanSp = new ArrayList<>();
+    private final List<Perle> scanPerlen = new ArrayList<>();
 
     private void scanStarten(long jetzt) {
         letzteHotspots = jetzt;
@@ -317,8 +337,102 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         scanPos.clear();
         scanItems.clear();
         scanChunks.clear();
+        scanSp.clear();
+        scanPerlen.clear();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            var l = p.getLocation();
+            scanSp.add(new SP(p.getUniqueId(), p.getName(), p.getWorld().getName(), l.getBlockX() >> 4, l.getBlockZ() >> 4));
+        }
         for (World w : Bukkit.getWorlds()) scanChunks.addAll(Arrays.asList(w.getLoadedChunks()));
         scanTask = Bukkit.getScheduler().runTaskTimer(this, this::scanSchritt, 1L, 1L);
+    }
+
+    private static final class Acc {
+        String name; boolean online; double l; double e;
+        final Map<String, Double> typen = new HashMap<>();
+        final List<double[]> perlen = new ArrayList<>();   // {x, y, z, Last, Entities}
+        final List<String> perlenWelt = new ArrayList<>();
+    }
+
+    /** Verteilt die gemessene Typ-Last auf die Chunks und ordnet sie Enderperlen-Besitzern bzw. Spielern in Reichweite zu (Schaetzung). */
+    private String spielerLastBauen(long jetzt) {
+        Map<String, Double> tl = typLast();
+        int sim = Math.max(2, Bukkit.getSimulationDistance());
+        Map<String, Integer> perleVonChunk = new HashMap<>();
+        for (int i = 0; i < scanPerlen.size(); i++) {
+            Perle pe = scanPerlen.get(i);
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+                perleVonChunk.putIfAbsent(pe.welt() + " " + ((pe.cx() + dx) * 16) + " " + ((pe.cz() + dz) * 16), i);
+        }
+        Map<UUID, Acc> accs = new HashMap<>();
+        Map<UUID, String> online = new HashMap<>();
+        for (SP s : scanSp) online.put(s.id(), s.name());
+        double[][] perleAcc = new double[scanPerlen.size()][2];
+        Acc ohne = new Acc();
+        for (var en : scanOrtTyp.entrySet()) {
+            String ort = en.getKey();
+            double l = 0, n = 0;
+            for (var t : en.getValue().entrySet()) {
+                Integer tot = scanTypen.get(t.getKey());
+                Double tlast = tl.get(t.getKey());
+                n += t.getValue();
+                if (tot != null && tot > 0 && tlast != null) l += tlast * t.getValue() / tot;
+            }
+            Integer pi = perleVonChunk.get(ort);
+            if (pi != null) {
+                Perle pe = scanPerlen.get(pi);
+                Acc a = accs.computeIfAbsent(pe.owner(), k -> new Acc());
+                a.l += l; a.e += n;
+                perleAcc[pi][0] += l; perleAcc[pi][1] += n;
+                for (var t : en.getValue().entrySet()) a.typen.merge(t.getKey(), (double) t.getValue(), Double::sum);
+                continue;
+            }
+            String[] q = ort.split(" ");
+            String welt = ort.substring(0, ort.length() - q[q.length - 1].length() - q[q.length - 2].length() - 2);
+            int cx = Integer.parseInt(q[q.length - 2]) >> 4, cz = Integer.parseInt(q[q.length - 1]) >> 4;
+            List<SP> nah = new ArrayList<>();
+            for (SP s : scanSp) if (s.welt().equals(welt) && Math.max(Math.abs(s.cx() - cx), Math.abs(s.cz() - cz)) <= sim) nah.add(s);
+            if (nah.isEmpty()) {
+                ohne.l += l; ohne.e += n;
+                continue;
+            }
+            for (SP s : nah) {
+                Acc a = accs.computeIfAbsent(s.id(), k -> new Acc());
+                a.l += l / nah.size(); a.e += n / nah.size();
+                for (var t : en.getValue().entrySet()) a.typen.merge(t.getKey(), (double) t.getValue() / nah.size(), Double::sum);
+            }
+        }
+        for (int i = 0; i < scanPerlen.size(); i++) {
+            Perle pe = scanPerlen.get(i);
+            Acc a = accs.get(pe.owner());
+            a.perlen.add(new double[]{Math.round(pe.x()), Math.round(pe.y()), Math.round(pe.z()), perleAcc[i][0], perleAcc[i][1]});
+            a.perlenWelt.add(pe.welt());
+        }
+        for (SP s : scanSp) accs.computeIfAbsent(s.id(), k -> new Acc());
+        List<Map.Entry<UUID, Acc>> liste = new ArrayList<>(accs.entrySet());
+        liste.sort((x, y) -> Double.compare(y.getValue().l, x.getValue().l));
+        Json j = new Json().obj().kv("t", jetzt).kv("sim", sim);
+        j.key("liste").arr();
+        int cnt = 0;
+        for (var en : liste) {
+            if (cnt++ >= 40) break;
+            Acc a = en.getValue();
+            String name = online.get(en.getKey());
+            boolean on = name != null;
+            if (name == null) { name = Bukkit.getOfflinePlayer(en.getKey()).getName(); if (name == null) name = en.getKey().toString().substring(0, 8); }
+            Map<String, Double> tp = new java.util.LinkedHashMap<>();
+            a.typen.entrySet().stream().sorted((x, y) -> Double.compare(y.getValue(), x.getValue())).limit(4).forEach(x -> tp.put(x.getKey(), (double) Math.round(x.getValue())));
+            j.obj().kv("n", name).kv("on", on).kv("l", Math.round(a.l * 10.0) / 10.0).kv("e", Math.round(a.e)).numMap("tp", tp);
+            j.key("perlen").arr();
+            for (int i = 0; i < a.perlen.size() && i < 6; i++) {
+                double[] p = a.perlen.get(i);
+                j.obj().kv("w", a.perlenWelt.get(i)).kv("x", p[0]).kv("y", p[1]).kv("z", p[2]).kv("l", Math.round(p[3] * 10.0) / 10.0).kv("e", Math.round(p[4])).endObj();
+            }
+            j.endArr().endObj();
+        }
+        j.endArr();
+        j.key("ohne").obj().kv("l", Math.round(ohne.l * 10.0) / 10.0).kv("e", Math.round(ohne.e)).endObj();
+        return j.endObj().toString();
     }
 
     private void scanSchritt() {
@@ -342,6 +456,10 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                     String typ = e.getType().name().toLowerCase();
                     scanTypen.merge(typ, 1, Integer::sum);
                     hier.merge(typ, 1, Integer::sum);
+                    if (e instanceof org.bukkit.entity.EnderPearl ep && scanPerlen.size() < 100) {
+                        UUID o = ep.getOwnerUniqueId();
+                        if (o != null) scanPerlen.add(new Perle(o, c.getWorld().getName(), c.getX(), c.getZ(), e.getX(), e.getY(), e.getZ()));
+                    }
                     if (e instanceof org.bukkit.entity.Item it) scanItems.merge(it.getItemStack().getType().name().toLowerCase(), 1, Integer::sum);
                 }
                 scanOrte.merge(ort, es.length, Integer::sum);
@@ -375,6 +493,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 for (String ort : top(scanOrte, 10).keySet()) j.numMap(ort, top(scanOrtTyp.get(ort), 6));
                 j.endObj();
                 hotspotsJson = j.endObj().toString();
+                try { spielerLastJson = spielerLastBauen(scanStart); } catch (Exception ex) { spielerLastJson = "null"; }
                 hotspotsMs = scanNs / 1_000_000;
                 scanTask.cancel();
                 scanTask = null;
