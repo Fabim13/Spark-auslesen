@@ -57,6 +57,9 @@ def lauf(name, paper, plugins, port, root, messdauer=70, props=()):
     senden("execute in minecraft:overworld run summon minecraft:ender_pearl 32.5 100 32.5 {Owner:[I;1,2,3,4],owner:[I;1,2,3,4],NoGravity:1b}")   # Enderperle mit Besitzer (Chunk-Loader)
     time.sleep(20)                                   # Einschwingen
     time.sleep(messdauer)
+    senden("sparkagent chunk world 2 2")              # bereits geladener Chunk -> sofort neu erfasst
+    senden("sparkagent chunk world 900 900")          # nie erzeugter Chunk -> wird nicht erzeugt
+    time.sleep(5)
     senden("spark tps")
     time.sleep(4)
     senden("spark tps")
@@ -128,6 +131,7 @@ def main(paper, agent, burn, root):
         cj = json.load(open(os.path.join(root, "B", "plugins", "SparkAuslesenAgent", "chunks.json"), encoding="utf-8"))
         cz_ = cj.get("chunks") or {}
         pruefe(len(cz_) >= 3 and all(isinstance(v, list) and len(v) == 5 and v[3] >= 0 for v in cz_.values()), f"chunks.json: Last je Chunk ({len(cz_)} Chunks, Beispiel {list(cz_.items())[:2]})")
+        pruefe("world 2 2" in cz_ and cz_.get("world 900 900", [0, 0, 0, 0, ""])[4] == "nicht erzeugt", f"Chunk gezielt laden: bekannter Chunk erfasst, nicht erzeugter nicht erzeugt: {cz_.get('world 2 2')} / {cz_.get('world 900 900')}")
         pruefe(sum(v[0] for v in cz_.values()) >= 200 and sum(v[2] for v in cz_.values()) >= 5, "chunks.json enthält Entities und Trichter")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
         anteil = s["plugins"].get("BurnTest", 0) / max(1, s["aktiv"])

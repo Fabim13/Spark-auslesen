@@ -88,6 +88,13 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             sperreSchreiben(jetzt);
             return true;
         }
+        if (a.length >= 4 && a[0].equalsIgnoreCase("chunk")) {
+            try {
+                int cz = Integer.parseInt(a[a.length - 1]), cx = Integer.parseInt(a[a.length - 2]);
+                chunkAnfrage(String.join(" ", Arrays.copyOfRange(a, 1, a.length - 2)), cx, cz);
+            } catch (NumberFormatException ignored) { }
+            return true;
+        }
         if (a.length >= 2 && a[0].equalsIgnoreCase("unlock")) {
             if (a[1].equals("*") || a[1].equals(sperreId)) {
                 if (!sperreId.isEmpty()) getLogger().info("Profil-Sperre freigegeben (" + sperreName + ")");
@@ -166,6 +173,8 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if (task != null) task.cancel();
         if (scanTask != null) scanTask.cancel();
+        if (ladeTask != null) ladeTask.cancel();
+        for (World w : Bukkit.getWorlds()) { try { w.removePluginChunkTickets(this); } catch (Throwable ignored) { } }
         if (sampler != null) sampler.stop();
         if (samplerThread != null) samplerThread.interrupt();
         if (schreiber != null) schreiber.shutdown();
@@ -357,35 +366,58 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         scanTask = Bukkit.getScheduler().runTaskTimer(this, this::scanSchritt, 1L, 1L);
     }
 
-    /** Last aller Chunks mit Entities/Block-Entities (fuer die Chunk-Auswertung der App): "welt cx cz" -> [Entities, Block-Entities, Trichter, Last %, Haupttypen]. */
+    private record Z(String key, double l, int e, int t, int h, String typen) {}
+    private final Map<String, Z> chunkZeilen = new HashMap<>();        // Chunk-Last fuer chunks.json (nur Haupt-Thread)
+    private final Map<String, Long> sofortAlter = new HashMap<>();     // auf Anfrage geladene Chunks -> Zeitpunkt
+    private double fTileLast, fHopLast, fTileSum, fHopSum;             // Verteilungsfaktoren der letzten Zaehlung
+    private Map<String, Double> fTypLast = new HashMap<>();
+    private Map<String, Integer> fTypGesamt = new HashMap<>();
+
+    private Z zeile(String key, Map<String, Integer> et, int tiles, int hops) {
+        double l = 0;
+        int e = 0;
+        if (fTileSum > 0) l += fTileLast * tiles / fTileSum;
+        if (fHopSum > 0) l += fHopLast * hops / fHopSum;
+        for (var t : et.entrySet()) {
+            e += t.getValue();
+            Integer tot = fTypGesamt.get(t.getKey());
+            Double tlast = fTypLast.get(t.getKey());
+            if (tot != null && tot > 0 && tlast != null) l += tlast * t.getValue() / tot;
+        }
+        String typen = et.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(3).map(x -> x.getKey() + " " + x.getValue()).collect(java.util.stream.Collectors.joining(", "));
+        return new Z(key, l, e, tiles, hops, typen);
+    }
+
+    /** Last aller Chunks mit Entities/Block-Entities nach einer Zaehlung (fuer die Chunk-Auswertung der App): "welt cx cz" -> [Entities, Block-Entities, Trichter, Last %, Haupttypen]. */
     private String chunksJsonBauen(long jetzt) {
-        Map<String, Double> tl = typLast();
-        double tileLast = bereichLast("Block-Entities"), hopLast = bereichLast("Trichter");
-        long tileSum = 0, hopSum = 0;
-        for (int[] tc : scanTiles.values()) { tileSum += tc[0]; hopSum += tc[1]; }
+        fTypLast = typLast();
+        fTypGesamt = new HashMap<>(scanTypen);
+        fTileLast = bereichLast("Block-Entities");
+        fHopLast = bereichLast("Trichter");
+        fTileSum = 0;
+        fHopSum = 0;
+        for (int[] tc : scanTiles.values()) { fTileSum += tc[0]; fHopSum += tc[1]; }
         java.util.Set<String> alle = new java.util.HashSet<>(scanOrtTyp.keySet());
         alle.addAll(scanTiles.keySet());
-        record Z(String key, double l, int e, int t, int h, String typen) {}
-        List<Z> zeilen = new ArrayList<>();
+        Map<String, Z> neu = new HashMap<>();
         for (String ort : alle) {
-            Map<String, Integer> et = scanOrtTyp.getOrDefault(ort, Map.of());
             int[] tc = scanTiles.getOrDefault(ort, new int[2]);
-            double l = 0;
-            int e = 0;
-            if (tileSum > 0) l += tileLast * tc[0] / tileSum;
-            if (hopSum > 0) l += hopLast * tc[1] / hopSum;
-            for (var t : et.entrySet()) {
-                e += t.getValue();
-                Integer tot = scanTypen.get(t.getKey());
-                Double tlast = tl.get(t.getKey());
-                if (tot != null && tot > 0 && tlast != null) l += tlast * t.getValue() / tot;
-            }
-            String typen = et.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(3).map(x -> x.getKey() + " " + x.getValue()).collect(java.util.stream.Collectors.joining(", "));
             String[] q = ort.split(" ");
             String welt = ort.substring(0, ort.length() - q[q.length - 1].length() - q[q.length - 2].length() - 2);
             int cx = Integer.parseInt(q[q.length - 2]) >> 4, cz = Integer.parseInt(q[q.length - 1]) >> 4;
-            zeilen.add(new Z(welt + " " + cx + " " + cz, l, e, tc[0], tc[1], typen));
+            String key = welt + " " + cx + " " + cz;
+            neu.put(key, zeile(key, scanOrtTyp.getOrDefault(ort, Map.of()), tc[0], tc[1]));
         }
+        long halten = getConfig().getLong("chunk_laden.halten_sek", 300) * 1000L;
+        sofortAlter.values().removeIf(t -> jetzt - t > halten);
+        for (String k : sofortAlter.keySet()) if (!neu.containsKey(k) && chunkZeilen.containsKey(k)) neu.put(k, chunkZeilen.get(k));
+        chunkZeilen.clear();
+        chunkZeilen.putAll(neu);
+        return chunksText(jetzt);
+    }
+
+    private String chunksText(long jetzt) {
+        List<Z> zeilen = new ArrayList<>(chunkZeilen.values());
         zeilen.sort((a, b) -> Double.compare(b.l(), a.l()));
         Json j = new Json().obj().kv("t", jetzt).kv("gesamt", zeilen.size());
         j.key("chunks").obj();
@@ -394,6 +426,61 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             j.key(z.key()).arr().num(z.e()).num(z.t()).num(z.h()).num(Math.round(z.l() * 100.0) / 100.0).str(z.typen()).endArr();
         }
         return j.endObj().endObj().toString();
+    }
+
+    // ---- Chunks auf Anfrage der App laden: hintereinander (kein Lag-Spike), nur bei gesundem Tick
+    private final ArrayDeque<String[]> ladeQueue = new ArrayDeque<>();
+    private BukkitTask ladeTask;
+
+    private void chunkAnfrage(String welt, int cx, int cz) {
+        if (!getConfig().getBoolean("chunk_laden.aktiv", true)) return;
+        if (ladeQueue.size() >= getConfig().getInt("chunk_laden.max_warteschlange", 200)) return;
+        for (String[] q : ladeQueue) if (q[0].equals(welt) && q[1].equals("" + cx) && q[2].equals("" + cz)) return;
+        ladeQueue.add(new String[]{welt, "" + cx, "" + cz});
+        if (ladeTask == null) {
+            long abstand = Math.max(2, getConfig().getLong("chunk_laden.abstand_ticks", 10));
+            ladeTask = Bukkit.getScheduler().runTaskTimer(this, this::ladeSchritt, abstand, abstand);
+        }
+    }
+
+    private void ladeSchritt() {
+        if (ladeQueue.isEmpty()) {
+            if (ladeTask != null) ladeTask.cancel();
+            ladeTask = null;
+            return;
+        }
+        if (Bukkit.getAverageTickTime() > getConfig().getDouble("chunk_laden.max_tick_ms", 40)) return;   // Server gerade ausgelastet: warten
+        String[] q = ladeQueue.poll();
+        World w = Bukkit.getWorld(q[0]);
+        if (w == null) return;
+        final int cx = Integer.parseInt(q[1]), cz = Integer.parseInt(q[2]);
+        w.getChunkAtAsync(cx, cz, false).thenAccept(c -> Bukkit.getScheduler().runTask(this, () -> chunkGeladen(w, cx, cz, c)));
+    }
+
+    private void chunkGeladen(World w, int cx, int cz, Chunk c) {
+        long jetzt = System.currentTimeMillis();
+        String key = w.getName() + " " + cx + " " + cz;
+        if (c == null) {
+            chunkZeilen.put(key, new Z(key, 0, 0, 0, 0, "nicht erzeugt"));
+            sofortAlter.put(key, jetzt);
+        } else {
+            try {
+                c.addPluginChunkTicket(this);
+                long halten = getConfig().getLong("chunk_laden.halten_sek", 300) * 20L;
+                Bukkit.getScheduler().runTaskLater(this, () -> { if (c.isLoaded()) c.removePluginChunkTicket(this); }, halten);
+                Map<String, Integer> et = new HashMap<>();
+                for (Entity e : c.getEntities()) et.merge(e.getType().name().toLowerCase(), 1, Integer::sum);
+                int tiles = 0, hops = 0;
+                for (var bs : c.getTileEntities(false)) { if (bs instanceof org.bukkit.block.Hopper) hops++; else tiles++; }
+                chunkZeilen.put(key, zeile(key, et, tiles, hops));
+                sofortAlter.put(key, jetzt);
+            } catch (Throwable t) {
+                getLogger().warning("Chunk laden fehlgeschlagen: " + t);
+                return;
+            }
+        }
+        final String text = chunksText(jetzt);
+        schreiber.execute(() -> schreiben(datei.resolveSibling("chunks.json"), text));
     }
 
     private static final class Acc {

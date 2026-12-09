@@ -825,7 +825,7 @@ function liveAgent(st){
     bars.querySelectorAll('div[style*="grid"]').forEach((w,i)=>{const e=rows[i][2];w.addEventListener('click',()=>{copyText(e.ohne?alle[alle.length-1]:txt(e));toast('Kopiert')})});
     pc.appendChild(bars);box.appendChild(pc)}
 }
-let ckSp=[],ckG=null,ckN=0,ckSort=false,ckBusy=false;
+let ckSp=[],ckG=null,ckN=0,ckSort=false,ckBusy=false,ckStop=false,ckSt='';
 async function chunksInit(){if(!ckSp.length)await ckLaden()}
 async function ckLaden(){
   const li=$('ck-liste');li.innerHTML='';$('ck-info').textContent='Lade Claims über Crafty …';
@@ -842,8 +842,14 @@ async function ckWaehlen(uuid){
   const box=$('ck-gebiet');box.style.display='block';box.innerHTML='';box.appendChild(el('div','meta','Lade Chunk-Last …'));
   let g;try{g=await pywebview.api.chunks_gebiet(uuid)}catch(e){g={fehler:String(e)}}
   if(g.fehler){box.innerHTML='';box.appendChild(el('div','fix',g.fehler));return}
-  const neu=!ckG||ckG.uuid!==uuid;ckG=g;if(neu)ckN=Math.min(10,g.chunks.length);else ckN=Math.min(Math.max(ckN,1),g.chunks.length);
-  ckFilter();ckDraw()}
+  const neu=!ckG||ckG.uuid!==uuid;ckG=g;if(neu)ckN=0;else ckN=Math.min(ckN,g.chunks.length);
+  ckFilter();ckDraw();if(neu)ckWeiter(10)}
+async function ckWeiter(n){
+  if(ckBusy||!ckG)return;ckBusy=true;ckStop=false;const uuid=ckG.uuid,ziel=Math.min(ckG.chunks.length,ckN+n);let neuGem=0,versucht=0;
+  while(ckN<ziel&&!ckStop&&ckG&&ckG.uuid===uuid){const c=ckG.chunks[ckN];ckSt='Lade Chunk '+(ckN+1)+' von '+ziel+' (einer nach dem anderen, damit der Server nicht laggt) …';ckDraw();
+    if(!c.gemessen){versucht++;try{const g=await pywebview.api.chunks_laden(uuid,c.welt,c.x,c.z);if(g&&!g.fehler&&g.uuid===uuid){ckG=g;if(g.chunks[ckN]&&g.chunks[ckN].gemessen)neuGem++}}catch(e){}}
+    ckN++}
+  ckBusy=false;ckSt=ckStop?'Angehalten.':(versucht&&!neuGem?'Hinweis: Es kam keine neue Messung zurück – Plugin SparkAuslesenAgent ab Version 1.0.101 nötig (Chunks gezielt laden), oder die Chunks sind noch nicht erzeugt.':'');ckDraw()}
 function ckDraw(){
   const g=ckG,box=$('ck-gebiet');if(!g)return;box.innerHTML='';
   const lf=x=>x>=0.005?'≈ '+(+x).toFixed(2)+' %':'< 0,01 %';
@@ -852,12 +858,14 @@ function ckDraw(){
   if(!g.plugin)box.appendChild(Object.assign(el('div','fix','Keine Chunk-Last gefunden: das Plugin SparkAuslesenAgent (Version ab 1.0.100) liefert die Datei chunks.json – bitte aktualisieren und den Server neu starten. Die Chunks werden trotzdem aufgelistet.'),{}));
   else if(g.alter_s!=null)box.appendChild(el('div','meta','Letzte Messung vor '+(g.alter_s<120?g.alter_s+' s':Math.round(g.alter_s/60)+' min')+' (das Plugin misst etwa jede Minute neu). Nur geladene Chunks werden gemessen: leere oder nicht geladene zeigen 0.'));
   const bar=el('div','row');bar.style.margin='10px 0';
-  const b1=el('button','b p','Nächste 10 laden');b1.disabled=ckN>=g.chunks.length;b1.onclick=()=>{ckN=Math.min(g.chunks.length,ckN+10);ckDraw()};
-  const b2=el('button','b','Alle laden');b2.disabled=ckN>=g.chunks.length;b2.onclick=()=>{ckN=g.chunks.length;ckDraw()};
-  const b3=el('button','b sm','Neu messen');b3.onclick=()=>ckWaehlen(g.uuid);
+  const b1=el('button','b p','Nächste 10 laden');b1.disabled=ckBusy||ckN>=g.chunks.length;b1.onclick=()=>ckWeiter(10);
+  const b2=el('button','b','Alle laden (nacheinander)');b2.disabled=ckBusy||ckN>=g.chunks.length;b2.onclick=()=>ckWeiter(g.chunks.length);
+  const b3=el('button','b sm','Neu messen');b3.disabled=ckBusy;b3.onclick=()=>ckWaehlen(g.uuid);
+  const bs=el('button','b sm','Anhalten');bs.style.display=ckBusy?'':'none';bs.onclick=()=>{ckStop=true};
   const lb=el('label');lb.style.cssText='font-size:12.5px;display:flex;gap:6px;align-items:center';const cbx=el('input');cbx.type='checkbox';cbx.checked=ckSort;cbx.onchange=()=>{ckSort=cbx.checked;ckDraw()};lb.appendChild(cbx);lb.appendChild(document.createTextNode('nach Last sortieren'));
   const b4=el('button','b sm cp','Geladene kopieren');
-  bar.appendChild(b1);bar.appendChild(b2);bar.appendChild(b3);bar.appendChild(lb);bar.appendChild(b4);bar.appendChild(el('span','meta',ckN+' von '+g.chunks.length+' geladen'));box.appendChild(bar);
+  bar.appendChild(b1);bar.appendChild(b2);bar.appendChild(bs);bar.appendChild(b3);bar.appendChild(lb);bar.appendChild(b4);bar.appendChild(el('span','meta',ckN+' von '+g.chunks.length+' geladen'));box.appendChild(bar);
+  if(ckSt){const st=el('div','meta',ckSt);st.style.margin='0 0 6px';box.appendChild(st)}
   const sm=el('div');sm.style.cssText='display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px';
   [['Auslastung des Gebiets (geladene Chunks)',lf(summe)+' der Server-Zeit'],['Entities',String(ents)],['Trichter',String(hop)],['Block-Entities',String(tiles)]].forEach(([k,v])=>{const c=el('div');c.style.cssText='padding:6px 12px;border:1px solid var(--line);border-radius:8px';const a=el('div','meta',k);const b=el('b',null,v);b.style.fontSize='16px';c.appendChild(a);c.appendChild(b);sm.appendChild(c)});box.appendChild(sm);
   const zs={};gel.forEach(c=>{zs[c.zone]=zs[c.zone]||{n:0,l:0};zs[c.zone].n++;zs[c.zone].l+=c.l});

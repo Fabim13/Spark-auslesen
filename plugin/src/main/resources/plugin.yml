@@ -8,7 +8,7 @@ website: https://github.com/Fabim13/Spark-auslesen
 commands:
   sparkagent:
     description: Interne Abstimmung der Spark-Auslesen-Programme (Profil-Sperre). Nicht fuer Spieler gedacht.
-    usage: /sparkagent lock <id> <sekunden> [name] | unlock <id>
+    usage: /sparkagent lock <id> <sekunden> [name] | unlock <id> | chunk <welt> <x> <z>
     permission: sparkauslesen.admin
 permissions:
   sparkauslesen.admin:

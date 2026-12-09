@@ -832,6 +832,28 @@ class Api:
         g["plugin"] = last is not None
         return g
 
+    def chunks_laden(self, uuid, welt, x, z):
+        """Einen Chunk vom Plugin laden lassen (Befehl /sparkagent chunk, serverseitig hintereinander und nur bei gesundem Tick) und das Gebiet neu lesen."""
+        import spark_chunks
+        sp = (getattr(self, "_claims", None) or {}).get(uuid)
+        if not sp:
+            return {"fehler": "Spieler nicht gefunden – bitte die Spielerliste neu laden."}
+        try:
+            cl = self._chunks_client()
+            key = f"{welt} {int(x)} {int(z)}"
+            cl.command(f"sparkagent chunk {welt} {int(x)} {int(z)}")
+            last = None
+            for _ in range(4):
+                time.sleep(1.3)
+                last = spark_chunks.last_parsen(cl.read_file(spark_chunks.CHUNKS_PFAD))
+                if last and key in last["chunks"]:
+                    break
+        except Exception as e:
+            return {"fehler": str(e)}
+        g = spark_chunks.gebiet(sp, last)
+        g["plugin"] = last is not None
+        return g
+
     def live_dauer(self):
         """Verlauf der Zeitfenster (je ca. 1 Minute) aus dem Spark-Hintergrund-Profiler."""
         return {"v": self._live.dauer.version, "fenster": self._live.dauer.kurve()[-720:]}
