@@ -84,12 +84,12 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.fill('#ck-q', 'ale'); await pg.waitForTimeout(100);
     check(await pg.locator('#ck-liste button').count() === 1 && await pg.locator('#ck-liste button').innerText().then(x => /Alex · 12 Chunks/.test(x)), `${tag}: Spielersuche filtert nach Namen`);
     await pg.locator('#ck-liste button').click();
-    await pg.waitForFunction(() => /10 von 12 geladen/.test($('ck-gebiet').innerText), null, { timeout: 8000 });
-    check(await pg.evaluate(() => (window.__geladen || []).length === 1 && window.__geladen[0] === 0 && window.__schuebe === 1), `${tag}: Chunks werden in Schüben vom Plugin geladen (nur noch nicht gemessene)`);
-    check(await pg.locator('#ck-gebiet').innerText().then(x => /10 von 12 geladen/.test(x) && /Auslastung des Gebiets/.test(x) && /Letzte Messung vor 42 s/.test(x)), `${tag}: Gebiet zeigt zuerst 10 von 12 Chunks`);
-    await pg.locator('#ck-gebiet button', { hasText: 'Nächste 10 laden' }).click();
-    await pg.waitForFunction(() => /12 von 12 geladen/.test($('ck-gebiet').innerText), null, { timeout: 8000 });
-    check(await pg.locator('#ck-gebiet').innerText().then(x => /12 von 12 geladen/.test(x) && /Farm/.test(x) && /Nach Zone: Basis \(8 Chunks/.test(x)) && await pg.locator('#ck-gebiet button', { hasText: 'Nächste 10 laden' }).isDisabled(), `${tag}: Weitere Chunks nachladen, Zonen-Summe`);
+    await pg.waitForFunction(() => /0 von 12 geladen/.test($('ck-gebiet').innerText), null, { timeout: 5000 });
+    check(await pg.evaluate(() => !window.__geladen) && await pg.locator('#ck-gebiet button', { hasText: 'Stopp' }).isDisabled() && await pg.locator('#ck-gebiet button', { hasText: 'Nächste' }).count() === 0, `${tag}: Nach Spielerwahl wird nichts geladen, nur Start/Stopp`);
+    await pg.locator('#ck-gebiet button', { hasText: 'Start' }).click();
+    await pg.waitForFunction(() => /12 von 12 geladen/.test($('ck-gebiet').innerText) && /Fertig: alle 12/.test($('ck-gebiet').innerText), null, { timeout: 10000 });
+    check(await pg.evaluate(() => (window.__geladen || []).length === 12 && window.__schuebe === 3), `${tag}: Start lädt alle Chunks des Spielers in Schüben (5+5+2)`);
+    check(await pg.locator('#ck-gebiet').innerText().then(x => /Auslastung des Gebiets/.test(x) && /Letzte Messung vor 42 s/.test(x) && /Farm/.test(x) && /Nach Zone: Basis \(8 Chunks/.test(x)), `${tag}: Gebiet zeigt Auslastung und Zonen-Summe`);
     await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
     await pg.locator('#ck-gebiet button', { hasText: 'Geladene kopieren' }).click();
     check(await pg.evaluate(() => (window.__cp || '').split('\n').length === 12 && /execute in minecraft:overworld run tp @s/.test(window.__cp)), `${tag}: Geladene Chunks kopieren`);

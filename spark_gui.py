@@ -840,6 +840,8 @@ class Api:
             return {"fehler": "Spieler nicht gefunden – bitte die Spielerliste neu laden."}
         try:
             cl = self._chunks_client()
+            vor = spark_chunks.last_parsen(cl.read_file(spark_chunks.CHUNKS_PFAD))
+            t_vor = (vor or {}).get("t", 0)
             keys = []
             for welt, x, z in liste[:60]:
                 cl.command(f"sparkagent chunk {welt} {int(x)} {int(z)}")
@@ -848,7 +850,7 @@ class Api:
             for _ in range(8):
                 time.sleep(1.0)
                 last = spark_chunks.last_parsen(cl.read_file(spark_chunks.CHUNKS_PFAD))
-                if last and all(k in last["chunks"] for k in keys):
+                if last and last.get("t", 0) > t_vor and all(k in last["chunks"] for k in keys):
                     break
         except Exception as e:
             return {"fehler": str(e)}
