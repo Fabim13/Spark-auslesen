@@ -79,6 +79,18 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.locator('#lv-ag button', { hasText: 'Alle kopieren' }).last().click();
     check(await pg.evaluate(() => /^1\. Alex · ≈ 6\.2 % Last \(geschätzt\) · 340 Entities · Zombie 200/.test(window.__cp || '') && /tp @s 500 70 -300/.test(window.__cp) && /Notch \(offline\)/.test(window.__cp)), `${tag}: Spielerliste Alle kopieren`);
     await pg.mouse.move(2, 2);
+    await pg.evaluate(() => nav('chunks')); await pg.waitForTimeout(300);
+    check(await pg.locator('#n-chunks').textContent().then(x => /Chunks auswerten/.test(x)) && await pg.locator('#ck-liste button').count() === 2, `${tag}: Menüpunkt Chunks auswerten zeigt alle Spieler mit Claims`);
+    await pg.fill('#ck-q', 'ale'); await pg.waitForTimeout(100);
+    check(await pg.locator('#ck-liste button').count() === 1 && await pg.locator('#ck-liste button').innerText().then(x => /Alex · 12 Chunks/.test(x)), `${tag}: Spielersuche filtert nach Namen`);
+    await pg.locator('#ck-liste button').click(); await pg.waitForTimeout(300);
+    check(await pg.locator('#ck-gebiet').innerText().then(x => /10 von 12 geladen/.test(x) && /Auslastung des Gebiets/.test(x) && /Letzte Messung vor 42 s/.test(x)), `${tag}: Gebiet zeigt zuerst 10 von 12 Chunks`);
+    await pg.locator('#ck-gebiet button', { hasText: 'Nächste 10 laden' }).click(); await pg.waitForTimeout(200);
+    check(await pg.locator('#ck-gebiet').innerText().then(x => /12 von 12 geladen/.test(x) && /Farm/.test(x) && /Nach Zone: Basis \(8 Chunks/.test(x)) && await pg.locator('#ck-gebiet button', { hasText: 'Nächste 10 laden' }).isDisabled(), `${tag}: Weitere Chunks nachladen, Zonen-Summe`);
+    await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
+    await pg.locator('#ck-gebiet button', { hasText: 'Geladene kopieren' }).click();
+    check(await pg.evaluate(() => (window.__cp || '').split('\n').length === 12 && /execute in minecraft:overworld run tp @s/.test(window.__cp)), `${tag}: Geladene Chunks kopieren`);
+    await pg.evaluate(() => nav('live')); await pg.waitForTimeout(200);
     check(await pg.locator('#lv-ev .it').count() >= 2, `${tag}: Live-Ereignisse`);
     check(await pg.locator('#alarm.on').count() === 1, `${tag}: Live-Alarm-Banner`);
     check(await pg.locator('#lv-last').innerText().then(x => /GravesX/.test(x) && /Entities/.test(x)), `${tag}: Last-Analyse zeigt Verbraucher`);

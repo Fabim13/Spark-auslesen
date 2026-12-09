@@ -154,6 +154,7 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
   <button id="n-auswerten" class="on" onclick="nav('auswerten')"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="t">Auswerten</span></button>
   <button class="xp" id="n-vergleichen" onclick="nav('vergleichen')"><span class="i"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M7 7l-4 8a4 4 0 0 0 8 0zM17 7l-4 8a4 4 0 0 0 8 0zM7 7h10"/></svg></span><span class="t">Vergleichen</span></button>
   <button id="n-live" onclick="nav('live')"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span><span class="t">Live</span><span class="dot" id="n-live-dot" style="display:none"></span></button>
+  <button id="n-chunks" onclick="nav('chunks')"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></span><span class="t">Chunks auswerten</span></button>
   <button id="n-verlauf" onclick="nav('verlauf')"><span class="i"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="t">Verlauf</span></button>
   <button class="xp" id="n-wissen" onclick="nav('wissen')"><span class="i"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M9 7h6"/></svg></span><span class="t">Wissen</span></button>
   <button id="n-konfigs" onclick="nav('konfigs')"><span class="i"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="t">Server-Configs</span></button>
@@ -213,6 +214,16 @@ details.sec>summary .n{margin-left:auto;display:flex;gap:6px}
    <label>Nachher</label><input type="text" id="in2" placeholder="Link, Code oder Datei"><button class="b" onclick="pick('in2')">Datei …</button>
   </div><div class="actions"><button class="b p" onclick="cmp()">Vergleichen</button></div></div>
   <div class="out-wrap" id="ow-vergleichen"></div>
+ </section>
+
+<!-- Chunks auswerten -->
+ <section class="page" id="p-chunks">
+  <div><h1>Chunks auswerten</h1><div class="sub">Zeigt alle Spieler, die mit dem Plugin ChunkClaim Chunks geclaimt haben. Spieler wählen, dann die geclaimten Chunks nach und nach laden und die Auslastung des Gebiets ansehen (Last aus dem Plugin SparkAuslesenAgent, geschätzt). Beides wird über das Crafty-Panel gelesen.</div></div>
+  <div class="card">
+   <div class="row"><input type="text" id="ck-q" placeholder="Spielername eingeben …" autocomplete="off" oninput="ckFilter()" style="max-width:280px"><button class="b sm" onclick="ckLaden()">Spielerliste neu laden</button><span class="meta" id="ck-info"></span></div>
+   <div id="ck-liste" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"></div>
+  </div>
+  <div class="card" id="ck-gebiet" style="display:none"></div>
  </section>
 
  <!-- Live -->
@@ -404,6 +415,7 @@ function nav(v){
   if(v==='einstellungen'){loadSettings();return}
   if(v==='konfigs'){loadConfigs();return}
   if(v==='live'){liveInit();return}
+  if(v==='chunks'){chunksInit();return}
   document.querySelectorAll('[id^="ow-"]').forEach(w=>{if(w.id!=='ow-'+v)w.innerHTML=''});   // nur ein Ausgabe-Block (#out) gleichzeitig, sonst schreiben Funktionen in den unsichtbaren
   $('ow-'+v).innerHTML=BAR.replace('@X@',v==='auswerten'?BAR_X:'');
   if(v==='auswerten'){lastRun?showResult(lastRun.lines,lastRun.d,lastRun.title):emptyOut()}
@@ -813,6 +825,51 @@ function liveAgent(st){
     bars.querySelectorAll('div[style*="grid"]').forEach((w,i)=>{const e=rows[i][2];w.addEventListener('click',()=>{copyText(e.ohne?alle[alle.length-1]:txt(e));toast('Kopiert')})});
     pc.appendChild(bars);box.appendChild(pc)}
 }
+let ckSp=[],ckG=null,ckN=0,ckSort=false,ckBusy=false;
+async function chunksInit(){if(!ckSp.length)await ckLaden()}
+async function ckLaden(){
+  const li=$('ck-liste');li.innerHTML='';$('ck-info').textContent='Lade Claims über Crafty …';
+  let r;try{r=await pywebview.api.chunks_spieler()}catch(e){r={fehler:String(e)}}
+  if(r.fehler){$('ck-info').textContent='';const f=el('div','fix',r.fehler);li.appendChild(f);ckSp=[];return}
+  ckSp=r.spieler||[];$('ck-info').textContent=ckSp.length+' Spieler mit Claims';ckFilter()}
+function ckFilter(){
+  const q=($('ck-q').value||'').trim().toLowerCase(),li=$('ck-liste');li.innerHTML='';
+  const t=ckSp.filter(s=>!q||s.name.toLowerCase().includes(q));
+  if(!t.length){li.appendChild(el('div','meta',ckSp.length?'Kein Spieler mit diesem Namen hat Chunks geclaimt.':'Keine Claims gefunden.'));return}
+  t.forEach(s=>{const b=el('button','b sm',s.name+' · '+s.chunks+' Chunk'+(s.chunks===1?'':'s'));b.title=s.zonen.map(z=>z[0]+': '+z[1]).join('\n');b.onclick=()=>ckWaehlen(s.uuid);
+    if(ckG&&ckG.uuid===s.uuid)b.classList.add('p');li.appendChild(b)})}
+async function ckWaehlen(uuid){
+  const box=$('ck-gebiet');box.style.display='block';box.innerHTML='';box.appendChild(el('div','meta','Lade Chunk-Last …'));
+  let g;try{g=await pywebview.api.chunks_gebiet(uuid)}catch(e){g={fehler:String(e)}}
+  if(g.fehler){box.innerHTML='';box.appendChild(el('div','fix',g.fehler));return}
+  const neu=!ckG||ckG.uuid!==uuid;ckG=g;if(neu)ckN=Math.min(10,g.chunks.length);else ckN=Math.min(Math.max(ckN,1),g.chunks.length);
+  ckFilter();ckDraw()}
+function ckDraw(){
+  const g=ckG,box=$('ck-gebiet');if(!g)return;box.innerHTML='';
+  const lf=x=>x>=0.005?'≈ '+(+x).toFixed(2)+' %':'< 0,01 %';
+  const gel=g.chunks.slice(0,ckN),summe=gel.reduce((a,c)=>a+c.l,0),ents=gel.reduce((a,c)=>a+c.e,0),tiles=gel.reduce((a,c)=>a+c.t,0),hop=gel.reduce((a,c)=>a+c.h,0);
+  const h=el('h2',null,g.name+' – '+g.chunks.length+' geclaimte Chunks');box.appendChild(h);
+  if(!g.plugin)box.appendChild(Object.assign(el('div','fix','Keine Chunk-Last gefunden: das Plugin SparkAuslesenAgent (Version ab 1.0.100) liefert die Datei chunks.json – bitte aktualisieren und den Server neu starten. Die Chunks werden trotzdem aufgelistet.'),{}));
+  else if(g.alter_s!=null)box.appendChild(el('div','meta','Letzte Messung vor '+(g.alter_s<120?g.alter_s+' s':Math.round(g.alter_s/60)+' min')+' (das Plugin misst etwa jede Minute neu). Nur geladene Chunks werden gemessen: leere oder nicht geladene zeigen 0.'));
+  const bar=el('div','row');bar.style.margin='10px 0';
+  const b1=el('button','b p','Nächste 10 laden');b1.disabled=ckN>=g.chunks.length;b1.onclick=()=>{ckN=Math.min(g.chunks.length,ckN+10);ckDraw()};
+  const b2=el('button','b','Alle laden');b2.disabled=ckN>=g.chunks.length;b2.onclick=()=>{ckN=g.chunks.length;ckDraw()};
+  const b3=el('button','b sm','Neu messen');b3.onclick=()=>ckWaehlen(g.uuid);
+  const lb=el('label');lb.style.cssText='font-size:12.5px;display:flex;gap:6px;align-items:center';const cbx=el('input');cbx.type='checkbox';cbx.checked=ckSort;cbx.onchange=()=>{ckSort=cbx.checked;ckDraw()};lb.appendChild(cbx);lb.appendChild(document.createTextNode('nach Last sortieren'));
+  const b4=el('button','b sm cp','Geladene kopieren');
+  bar.appendChild(b1);bar.appendChild(b2);bar.appendChild(b3);bar.appendChild(lb);bar.appendChild(b4);bar.appendChild(el('span','meta',ckN+' von '+g.chunks.length+' geladen'));box.appendChild(bar);
+  const sm=el('div');sm.style.cssText='display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px';
+  [['Auslastung des Gebiets (geladene Chunks)',lf(summe)+' der Server-Zeit'],['Entities',String(ents)],['Trichter',String(hop)],['Block-Entities',String(tiles)]].forEach(([k,v])=>{const c=el('div');c.style.cssText='padding:6px 12px;border:1px solid var(--line);border-radius:8px';const a=el('div','meta',k);const b=el('b',null,v);b.style.fontSize='16px';c.appendChild(a);c.appendChild(b);sm.appendChild(c)});box.appendChild(sm);
+  const zs={};gel.forEach(c=>{zs[c.zone]=zs[c.zone]||{n:0,l:0};zs[c.zone].n++;zs[c.zone].l+=c.l});
+  if(Object.keys(zs).length>1){const zl=el('div','meta','Nach Zone: '+Object.entries(zs).map(([k,v])=>k+' ('+v.n+' Chunks, '+lf(v.l)+')').join(' · '));zl.style.marginBottom='8px';box.appendChild(zl)}
+  const sorted=gel.slice();if(ckSort)sorted.sort((a,c)=>c.l-a.l);
+  const info=c=>{const o=ortPos(c.welt+' '+c.x*16+' '+c.z*16,{});return{o,text:c.zone+' – '+o.text+' · Chunk '+c.x+'/'+c.z+(c.gemessen?' · '+c.e+' Entities, '+c.h+' Trichter, '+c.t+' Block-Entities · '+lf(c.l)+' Last (geschätzt)':' · keine Last gemessen')+' · '+o.cmd}};
+  b4.onclick=()=>{copyText(sorted.map(c=>info(c).text).join('\n'));toast(sorted.length+' Chunks kopiert')};
+  const rows=sorted.map(c=>{const o=info(c).o;return[c.zone+' · '+o.text.replace(' (Chunk-Mitte)',''),c.l,c,o.cmd]});
+  const bars=liveBars('',rows,' %',2,r=>{const c=r[2],o=info(c).o;const l=[c.gemessen?'Geschätzte Last: '+lf(c.l)+' der Server-Zeit':'Keine Entities oder Block-Entities gemessen (leer oder gerade nicht geladen)','Zone: '+c.zone+' · Chunk '+c.x+' / '+c.z+' · Welt '+c.welt];
+    if(c.gemessen){l.push(c.e+' Entities · '+c.h+' Trichter · '+c.t+' Block-Entities');if(c.typen)l.push('Meiste Entities: '+c.typen.split(', ').map(x=>{const m=x.match(/^(.*) (\d+)$/);return m?deName(m[1])+' '+m[2]:x}).join(', '))}
+    return l.concat(o.lines,['Ingame hinteleportieren (Klick kopiert den Befehl):',o.cmd])});
+  bars.style.minWidth='0';box.appendChild(bars)}
 let dauerV=-1,dauerRows=[];
 async function liveBc(){
   try{const b=await pywebview.api.live_broadcast();const c=$('lv-bc');c.style.display='block';c.innerHTML='';

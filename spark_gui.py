@@ -796,6 +796,42 @@ class Api:
         url = bool(lv.cfg.get("discord_url"))
         return classify(("[OK] " if ok else "[WARNUNG] ") + (("Per Discord gesendet." if senden and url else "Bericht (kein Discord gesetzt oder nur Anzeige):") if ok else "") + ("\n" + txt if ok else txt))
 
+    def _chunks_client(self):
+        import spark_crafty, spark_github
+        cfg = spark_github.load_settings()
+        if not spark_crafty.use_crafty(cfg):
+            raise RuntimeError("Die Chunk-Auswertung liest die Claims über das Crafty-Panel – bitte zuerst unter Einstellungen einrichten.")
+        return spark_crafty.from_settings(cfg)
+
+    def chunks_spieler(self):
+        """Alle Spieler mit Claims aus plugins/ChunkClaim/claims.yml (ueber Crafty)."""
+        import spark_chunks
+        try:
+            cl = self._chunks_client()
+            text = cl.read_file(spark_chunks.CLAIMS_PFAD)
+        except Exception as e:
+            return {"fehler": str(e)}
+        if not text.strip():
+            return {"fehler": "plugins/ChunkClaim/claims.yml nicht gefunden oder leer – ist das Plugin ChunkClaim installiert und wurden schon Chunks geclaimt?"}
+        sp = spark_chunks.claims_parsen(text)
+        self._claims = {s["uuid"]: s for s in sp}
+        return {"spieler": [{"uuid": s["uuid"], "name": s["name"], "chunks": s["chunks"], "zonen": [[z["name"], len(z["chunks"])] for z in s["zonen"]]} for s in sp]}
+
+    def chunks_gebiet(self, uuid):
+        """Geclaimte Chunks eines Spielers mit der aktuellen Last je Chunk (chunks.json des Plugins SparkAuslesenAgent)."""
+        import spark_chunks
+        sp = (getattr(self, "_claims", None) or {}).get(uuid)
+        if not sp:
+            return {"fehler": "Spieler nicht gefunden – bitte die Spielerliste neu laden."}
+        try:
+            text = self._chunks_client().read_file(spark_chunks.CHUNKS_PFAD)
+        except Exception as e:
+            return {"fehler": str(e)}
+        last = spark_chunks.last_parsen(text)
+        g = spark_chunks.gebiet(sp, last)
+        g["plugin"] = last is not None
+        return g
+
     def live_dauer(self):
         """Verlauf der Zeitfenster (je ca. 1 Minute) aus dem Spark-Hintergrund-Profiler."""
         return {"v": self._live.dauer.version, "fenster": self._live.dauer.kurve()[-720:]}

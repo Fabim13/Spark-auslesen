@@ -357,6 +357,45 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         scanTask = Bukkit.getScheduler().runTaskTimer(this, this::scanSchritt, 1L, 1L);
     }
 
+    /** Last aller Chunks mit Entities/Block-Entities (fuer die Chunk-Auswertung der App): "welt cx cz" -> [Entities, Block-Entities, Trichter, Last %, Haupttypen]. */
+    private String chunksJsonBauen(long jetzt) {
+        Map<String, Double> tl = typLast();
+        double tileLast = bereichLast("Block-Entities"), hopLast = bereichLast("Trichter");
+        long tileSum = 0, hopSum = 0;
+        for (int[] tc : scanTiles.values()) { tileSum += tc[0]; hopSum += tc[1]; }
+        java.util.Set<String> alle = new java.util.HashSet<>(scanOrtTyp.keySet());
+        alle.addAll(scanTiles.keySet());
+        record Z(String key, double l, int e, int t, int h, String typen) {}
+        List<Z> zeilen = new ArrayList<>();
+        for (String ort : alle) {
+            Map<String, Integer> et = scanOrtTyp.getOrDefault(ort, Map.of());
+            int[] tc = scanTiles.getOrDefault(ort, new int[2]);
+            double l = 0;
+            int e = 0;
+            if (tileSum > 0) l += tileLast * tc[0] / tileSum;
+            if (hopSum > 0) l += hopLast * tc[1] / hopSum;
+            for (var t : et.entrySet()) {
+                e += t.getValue();
+                Integer tot = scanTypen.get(t.getKey());
+                Double tlast = tl.get(t.getKey());
+                if (tot != null && tot > 0 && tlast != null) l += tlast * t.getValue() / tot;
+            }
+            String typen = et.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(3).map(x -> x.getKey() + " " + x.getValue()).collect(java.util.stream.Collectors.joining(", "));
+            String[] q = ort.split(" ");
+            String welt = ort.substring(0, ort.length() - q[q.length - 1].length() - q[q.length - 2].length() - 2);
+            int cx = Integer.parseInt(q[q.length - 2]) >> 4, cz = Integer.parseInt(q[q.length - 1]) >> 4;
+            zeilen.add(new Z(welt + " " + cx + " " + cz, l, e, tc[0], tc[1], typen));
+        }
+        zeilen.sort((a, b) -> Double.compare(b.l(), a.l()));
+        Json j = new Json().obj().kv("t", jetzt).kv("gesamt", zeilen.size());
+        j.key("chunks").obj();
+        for (int i = 0; i < zeilen.size() && i < 8000; i++) {
+            Z z = zeilen.get(i);
+            j.key(z.key()).arr().num(z.e()).num(z.t()).num(z.h()).num(Math.round(z.l() * 100.0) / 100.0).str(z.typen()).endArr();
+        }
+        return j.endObj().endObj().toString();
+    }
+
     private static final class Acc {
         String name; boolean online; double l; double e;
         final Map<String, Double> typen = new HashMap<>();
@@ -523,6 +562,10 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 j.endObj();
                 hotspotsJson = j.endObj().toString();
                 try { spielerLastJson = spielerLastBauen(scanStart); } catch (Exception ex) { spielerLastJson = "null"; }
+                try {
+                    final String cj = chunksJsonBauen(scanStart);
+                    schreiber.execute(() -> schreiben(datei.resolveSibling("chunks.json"), cj));
+                } catch (Exception ex) { getLogger().warning("chunks.json: " + ex); }
                 hotspotsMs = scanNs / 1_000_000;
                 scanTask.cancel();
                 scanTask = null;

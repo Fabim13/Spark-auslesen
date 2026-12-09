@@ -1232,6 +1232,51 @@ _lt = _sa.last(dict(_doc, sampler={"n": 100, "aktiv": 50, "plugins": {}, "einsti
 assert _lt and _lt["bereiche"][0] == ["Entities", 75.0] and _lt["bereiche"][1] == ["Plugins", 25.0], _lt
 assert _sa.last(dict(_doc, sampler={"n": 100, "aktiv": 50, "plugins": {}, "einstiege": {}, "heiss": {}}))["bereiche"] == []
 print("8r Plugin-Anbindung OK")
+import spark_chunks as _ck
+_cy = """profiles:
+  11111111-1111-1111-1111-111111111111:
+    zones:
+      aaaaaaaa-0000-0000-0000-000000000001:
+        name: Basis
+        alias: Alex
+        pvp-enabled: false
+        trusted:
+          22222222-2222-2222-2222-222222222222:
+          - BUILD
+        chunks:
+          world_1_-2:
+            world: world
+            x: 1
+            z: -2
+            claimedAt: 5
+          world_nether_0_0:
+            world: world_nether
+            x: 0
+            z: 0
+      aaaaaaaa-0000-0000-0000-000000000002:
+        name: 'Farm ''Nord'''
+        alias: Alex
+        chunks:
+          world_5_5:
+            world: world
+            x: 5
+            z: 5
+  33333333-3333-3333-3333-333333333333:
+    alias: Alt
+    chunks:
+      world_9_9:
+        world: world
+        x: 9
+        z: 9
+"""
+_cp = _ck.claims_parsen(_cy)
+assert [p["name"] for p in _cp] == ["Alex", "Alt"] and _cp[0]["chunks"] == 3 and _cp[0]["zonen"][1]["name"] == "Farm 'Nord'" and _cp[1]["zonen"][0]["chunks"] == [("world", 9, 9)], _cp
+_cl = _ck.last_parsen('{"t": 1000, "gesamt": 2, "chunks": {"world 1 -2": [10, 2, 1, 1.5, "zombie 8, item 2"], "world 9 9": [0, 3, 0, 0.2, ""]}}')
+_cg = _ck.gebiet(_cp[0], _cl)
+assert len(_cg["chunks"]) == 3 and _cg["chunks"][0]["l"] == 1.5 and _cg["chunks"][0]["gemessen"] and not _cg["chunks"][1]["gemessen"] and _cg["summe"] == 1.5 and _cg["chunks"][0]["bx"] == 24 and _cg["chunks"][0]["bz"] == -24, _cg
+assert _ck.last_parsen("kaputt") is None and _ck.gebiet(_cp[1], None)["chunks"][0]["gemessen"] is False
+print("8s Chunk-Auswertung OK")
+
 
 # ---- 8s Gleichzeitiger Zugriff (mehrere Threads/Fenster)
 import spark_io as _io

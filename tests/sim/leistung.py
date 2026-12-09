@@ -125,6 +125,10 @@ def main(paper, agent, burn, root):
         pruefe(tpa.get("hopper", 0) >= 5 and tpa.get("block_entity", 0) >= 5, f"Trichter/Block-Entities in der Spieler-Zuordnung (Anzahl): {tpa}")
         print("   Enderperlen-Zuordnung (Info):", [(x["n"], x.get("perlen")) for x in sl_.get("liste", []) if x.get("perlen")] or "keine Perle mit Besitzer erkannt")
         pruefe(0 <= (sl_.get("ohne") or {}).get("l", 0) <= 100, "Last ohne Zuordnung im gültigen Bereich")
+        cj = json.load(open(os.path.join(root, "B", "plugins", "SparkAuslesenAgent", "chunks.json"), encoding="utf-8"))
+        cz_ = cj.get("chunks") or {}
+        pruefe(len(cz_) >= 3 and all(isinstance(v, list) and len(v) == 5 and v[3] >= 0 for v in cz_.values()), f"chunks.json: Last je Chunk ({len(cz_)} Chunks, Beispiel {list(cz_.items())[:2]})")
+        pruefe(sum(v[0] for v in cz_.values()) >= 200 and sum(v[2] for v in cz_.values()) >= 5, "chunks.json enthält Entities und Trichter")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")
         anteil = s["plugins"].get("BurnTest", 0) / max(1, s["aktiv"])
         pruefe(s["n"] > 100 and 0.05 <= s["aktiv"] / s["n"] <= 0.6, f"Stichproben {s['n']}, davon aktiv {s['aktiv']} ({100 * s['aktiv'] / max(1, s['n']):.0f} %)")
