@@ -866,8 +866,22 @@ function ckDraw(){
   const b4=el('button','b sm cp','Geladene kopieren');
   bar.appendChild(b1);bar.appendChild(bs);bar.appendChild(lb);bar.appendChild(b4);bar.appendChild(el('span','meta',ckN+' von '+g.chunks.length+' geladen'+(ckN===0&&!ckBusy?' – mit „Start“ werden alle Chunks nacheinander geladen, ausgewertet und wieder entladen':'')));box.appendChild(bar);
   if(ckSt){const st=el('div','meta',ckSt);st.style.margin='0 0 6px';box.appendChild(st)}
-  const sm=el('div');sm.style.cssText='display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 10px';
-  [['Auslastung des Gebiets (geladene Chunks)',lf(summe)+' der Server-Zeit'],['Entities',String(ents)],['Trichter',String(hop)],['Block-Entities',String(tiles)]].forEach(([k,v])=>{const c=el('div');c.style.cssText='padding:6px 12px;border:1px solid var(--line);border-radius:8px';const a=el('div','meta',k);const b=el('b',null,v);b.style.fontSize='16px';c.appendChild(a);c.appendChild(b);sm.appendChild(c)});box.appendChild(sm);
+  const ty={};gel.forEach(c=>{if(c.typen)c.typen.split(', ').forEach(x=>{const m=x.match(/^(.*) (\d+)$/);if(m)ty[m[1]]=(ty[m[1]]||0)+ +m[2]})});
+  const tyL=Object.entries(ty).sort((x,y)=>y[1]-x[1]).slice(0,8),tyS=tyL.reduce((q,x)=>q+x[1],0);
+  const gemN=gel.filter(c=>c.gemessen).length;
+  const struktur=[
+    {k:'Auslastung des Gebiets',v:lf(summe)+' der Server-Zeit',d:'Geschätzte Last aller bisher geladenen Chunks zusammen (100 % = ein Tick ist komplett ausgelastet).'},
+    {k:'Entities',v:String(ents),d:'Lebewesen und Objekte, die sich bewegen: Mobs, Tiere, Dorfbewohner, herumliegende Items, Rüstungsständer, Loren …',sub:tyL.map(x=>[deName(x[0]),String(x[1])]),subNote:ents>tyS&&tyL.length?'(je Chunk sind nur die 3 häufigsten Typen bekannt; weitere: '+(ents-tyS)+')':''},
+    {k:'Trichter',v:String(hop),d:'Trichter: bewegen und prüfen laufend Items und sind deshalb besonders teuer.'},
+    {k:'Block-Entities',v:String(tiles),d:'Blöcke mit eigenen Daten: Truhen, Öfen, Spawner, Schilder, Fässer … (ohne Trichter).'}];
+  const md='## Auswertung '+g.name+' ('+ckN+' von '+g.chunks.length+' Chunks, davon '+gemN+' mit Messung)\n'+struktur.map(e=>'- **'+e.k+':** '+e.v+(e.sub&&e.sub.length?'\n'+e.sub.map(x=>'  - '+x[0]+': '+x[1]).join('\n'):'')).join('\n');
+  const det0=document.createElement('details');det0.open=true;det0.style.cssText='margin:8px 0 12px;border:1px solid var(--line);border-radius:8px;padding:8px 12px';
+  const sm0=document.createElement('summary');sm0.textContent='Aufschlüsselung: was ist wie viel? (geladene Chunks)';sm0.style.cssText='cursor:pointer;font-weight:700;font-size:13px';det0.appendChild(sm0);
+  const ul=el('ul');ul.style.cssText='margin:8px 0 4px;padding-left:20px;line-height:1.6;font-size:13px';
+  struktur.forEach(e=>{const li=el('li');const b=el('b',null,e.k+': ');li.appendChild(b);li.appendChild(document.createTextNode(e.v));const d=el('div','meta',e.d);d.style.margin='0 0 2px';li.appendChild(d);
+    if(e.sub&&e.sub.length){const u2=el('ul');u2.style.cssText='margin:2px 0 4px;padding-left:18px';e.sub.forEach(x=>{const l2=el('li',null,x[0]+': '+x[1]);u2.appendChild(l2)});if(e.subNote)u2.appendChild(el('li','meta',e.subNote));li.appendChild(u2)}
+    ul.appendChild(li)});det0.appendChild(ul);
+  const mb=el('button','b sm cp','Als Markdown kopieren');mb.onclick=()=>{copyText(md);toast('Aufschlüsselung kopiert')};det0.appendChild(mb);box.appendChild(det0);
   const zs={};gel.forEach(c=>{zs[c.zone]=zs[c.zone]||{n:0,l:0};zs[c.zone].n++;zs[c.zone].l+=c.l});
   if(Object.keys(zs).length>1){const zl=el('div','meta','Nach Zone: '+Object.entries(zs).map(([k,v])=>k+' ('+v.n+' Chunks, '+lf(v.l)+')').join(' · '));zl.style.marginBottom='8px';box.appendChild(zl)}
   const sorted=gel.slice();if(ckSort)sorted.sort((a,c)=>c.l-a.l);

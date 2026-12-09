@@ -89,6 +89,10 @@ const check = (c, m) => { if (!c) { fails.push(m); console.log('FEHLER:', m); } 
     await pg.locator('#ck-gebiet button', { hasText: 'Start' }).click();
     await pg.waitForFunction(() => /12 von 12 geladen/.test($('ck-gebiet').innerText) && /Fertig: alle 12/.test($('ck-gebiet').innerText), null, { timeout: 10000 });
     check(await pg.evaluate(() => (window.__geladen || []).length === 12 && window.__schuebe === 3), `${tag}: Start lädt alle Chunks des Spielers in Schüben (5+5+2)`);
+    check(await pg.locator('#ck-gebiet details').first().evaluate(d => d.open && /Aufschlüsselung/.test(d.innerText) && /Entities: \d+/.test(d.innerText) && /Zombie: \d+/.test(d.innerText) && /Trichter: \d+/.test(d.innerText) && /Block-Entities: \d+/.test(d.innerText) && /Truhen, Öfen/.test(d.innerText)), `${tag}: Aufschlüsselung Entities/Trichter/Block-Entities mit Erklärung und Typen`);
+    await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
+    await pg.locator('#ck-gebiet button', { hasText: 'Als Markdown kopieren' }).click();
+    check(await pg.evaluate(() => /^## Auswertung Alex \(12 von 12 Chunks/.test(window.__cp || '') && /\n- \*\*Entities:\*\* \d+\n  - Zombie: \d+/.test(window.__cp) && /- \*\*Trichter:\*\* \d+/.test(window.__cp) && /- \*\*Block-Entities:\*\* \d+/.test(window.__cp)), `${tag}: Aufschlüsselung als Markdown kopieren`);
     check(await pg.locator('#ck-gebiet').innerText().then(x => /Auslastung des Gebiets/.test(x) && /Letzte Messung vor 42 s/.test(x) && /Farm/.test(x) && /Nach Zone: Basis \(8 Chunks/.test(x)), `${tag}: Gebiet zeigt Auslastung und Zonen-Summe`);
     await pg.evaluate(() => { window.__cp = null; window.copyText = t => { window.__cp = t; }; });
     await pg.locator('#ck-gebiet button', { hasText: 'Geladene kopieren' }).click();
