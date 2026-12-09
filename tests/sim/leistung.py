@@ -51,6 +51,9 @@ def lauf(name, paper, plugins, port, root, messdauer=70, props=()):
         for z in range(0, 66, 6):
             for _ in range(2):
                 senden(f"execute in minecraft:overworld run summon minecraft:armor_stand {x}.5 100 {z}.5")
+    for x in range(0, 40, 8):
+        senden(f"execute in minecraft:overworld run setblock {x} 100 40 minecraft:hopper")
+        senden(f"execute in minecraft:overworld run setblock {x} 100 44 minecraft:chest")
     senden("execute in minecraft:overworld run summon minecraft:ender_pearl 32.5 100 32.5 {Owner:[I;1,2,3,4],owner:[I;1,2,3,4],NoGravity:1b}")   # Enderperle mit Besitzer (Chunk-Loader)
     time.sleep(20)                                   # Einschwingen
     time.sleep(messdauer)
@@ -116,6 +119,10 @@ def main(paper, agent, burn, root):
         sl_ = live.get("spieler_last") or {}
         pruefe(isinstance(sl_.get("liste"), list) and (sl_.get("ohne") or {}).get("e", 0) + sum(x.get("e", 0) for x in sl_["liste"]) >= 200,
                f"Last pro Spieler: Entities ohne Spieler zuordenbar {sl_.get('ohne')}, Liste {sl_.get('liste')}")
+        tpa = {}
+        for x in sl_.get("liste", []):
+            for k, v in (x.get("tp") or {}).items(): tpa[k] = tpa.get(k, 0) + v
+        pruefe(tpa.get("hopper", 0) >= 5 and tpa.get("block_entity", 0) >= 5, f"Trichter/Block-Entities in der Spieler-Zuordnung (Anzahl): {tpa}")
         print("   Enderperlen-Zuordnung (Info):", [(x["n"], x.get("perlen")) for x in sl_.get("liste", []) if x.get("perlen")] or "keine Perle mit Besitzer erkannt")
         pruefe(0 <= (sl_.get("ohne") or {}).get("l", 0) <= 100, "Last ohne Zuordnung im gültigen Bereich")
         pruefe(len(h.get("chunks") or {}) >= 3, f"Entity-Hotspots nach Chunk: {h.get('chunks')}")

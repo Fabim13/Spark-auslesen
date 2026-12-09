@@ -5,7 +5,7 @@ Windows-Programm, das Minecraft-Spark-Profile (Paper/Spigot) auswertet und **Ist
 **Installation:** `SparkAuslesen-Setup.exe` unter „Assets“ herunterladen und ausführen. Optional: Hintergrund-Prüfung der GitHub-Repos alle 6 Stunden.
 
 ### Funktionen
-- Live (Plugin): Liste „Last pro Spieler und Umgebung“ (geschätzt) inkl. Enderperlen-Chunk-Loader mit Besitzer (auch offline) und Teleport-Befehl; Entities ohne Spieler in Reichweite stehen in „Keinem Spieler zuordenbar“
+- Live (Plugin): Liste „Last pro Spieler und Umgebung“ (geschätzt, inkl. Trichter und Block-Entities) inkl. Enderperlen-Chunk-Loader mit Besitzer (auch offline) und Teleport-Befehl; Entities ohne Spieler in Reichweite stehen in „Keinem Spieler zuordenbar“
 - Live (Plugin): Entity-Chunks als Dropdown mit den Top 10, „Alle kopieren“ (Koordinaten, Anzahl, Last, Teleport-Befehl) und Lastanzeige: gemessene Server-Last pro Entity-Typ, geschätzte Last pro Chunk; Einstiegspunkte ebenfalls Top 10 (Plugin-Update nötig)
 - Live: Lag-Alarme (auch per Discord) nennen die mögliche Ursache (größte Plugins, Entity-Menge, dichtester Chunk); Tagesbericht per Discord zur gewählten Uhrzeit (oder per Knopf); der Live-Verlauf wird gespeichert und überlebt einen Programmneustart
 - Update-Prüfung direkt beim Start: gibt es eine neue Version, erscheint ein kleines Fenster mit „Jetzt aktualisieren“ / „Später“; in der Live-Anzeige wird die Plugin-Version mit dem neuesten Release auf GitHub verglichen

@@ -293,6 +293,13 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /** Gemessene Last eines Server-Bereichs (% der Server-Zeit, letzte ~60 s). */
+    private double bereichLast(String name) {
+        long sumN = 0, sumB = 0;
+        for (Sampler.Fenster w : letzteFenster) { sumN += w.n; sumB += w.bereiche.getOrDefault(name, 0); }
+        return sumN > 0 ? sumB * 100.0 / sumN : 0;
+    }
+
     /** Gemessene Last pro Entity-Typ (% der Server-Zeit, letzte ~60 s). */
     private Map<String, Double> typLast() {
         long sumN = 0;
@@ -325,6 +332,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
     private long scanStart, scanNs;
     private record SP(UUID id, String name, String welt, int cx, int cz) {}
     private record Perle(UUID owner, String welt, int cx, int cz, double x, double y, double z) {}
+    private final Map<String, int[]> scanTiles = new HashMap<>();                    // Chunk -> {Block-Entities ohne Trichter, Trichter}
     private final List<SP> scanSp = new ArrayList<>();
     private final List<Perle> scanPerlen = new ArrayList<>();
 
@@ -340,6 +348,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         scanChunks.clear();
         scanSp.clear();
         scanPerlen.clear();
+        scanTiles.clear();
         for (Player p : Bukkit.getOnlinePlayers()) {
             var l = p.getLocation();
             scanSp.add(new SP(p.getUniqueId(), p.getName(), p.getWorld().getName(), l.getBlockX() >> 4, l.getBlockZ() >> 4));
@@ -370,10 +379,23 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
         for (SP s : scanSp) online.put(s.id(), s.name());
         double[][] perleAcc = new double[scanPerlen.size()][2];
         Acc ohne = new Acc();
-        for (var en : scanOrtTyp.entrySet()) {
-            String ort = en.getKey();
+        double tileLast = bereichLast("Block-Entities"), hopLast = bereichLast("Trichter");
+        long tileSum = 0, hopSum = 0;
+        for (int[] tc : scanTiles.values()) { tileSum += tc[0]; hopSum += tc[1]; }
+        java.util.Set<String> alleOrte = new java.util.HashSet<>(scanOrtTyp.keySet());
+        alleOrte.addAll(scanTiles.keySet());
+        for (String ort : alleOrte) {
+            Map<String, Integer> entTyp = new HashMap<>(scanOrtTyp.getOrDefault(ort, Map.of()));
+            int[] tc = scanTiles.get(ort);
             double l = 0, n = 0;
-            for (var t : en.getValue().entrySet()) {
+            if (tc != null) {
+                if (tileSum > 0) l += tileLast * tc[0] / tileSum;
+                if (hopSum > 0) l += hopLast * tc[1] / hopSum;
+                if (tc[0] > 0) entTyp.put("block_entity", tc[0]);
+                if (tc[1] > 0) entTyp.put("hopper", tc[1]);
+            }
+            for (var t : entTyp.entrySet()) {
+                if (t.getKey().equals("block_entity") || t.getKey().equals("hopper")) continue;
                 Integer tot = scanTypen.get(t.getKey());
                 Double tlast = tl.get(t.getKey());
                 n += t.getValue();
@@ -385,7 +407,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
                 Acc a = accs.computeIfAbsent(pe.owner(), k -> new Acc());
                 a.l += l; a.e += n;
                 perleAcc[pi][0] += l; perleAcc[pi][1] += n;
-                for (var t : en.getValue().entrySet()) a.typen.merge(t.getKey(), (double) t.getValue(), Double::sum);
+                for (var t : entTyp.entrySet()) a.typen.merge(t.getKey(), (double) t.getValue(), Double::sum);
                 continue;
             }
             String[] q = ort.split(" ");
@@ -400,7 +422,7 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             for (SP s : nah) {
                 Acc a = accs.computeIfAbsent(s.id(), k -> new Acc());
                 a.l += l / nah.size(); a.e += n / nah.size();
-                for (var t : en.getValue().entrySet()) a.typen.merge(t.getKey(), (double) t.getValue() / nah.size(), Double::sum);
+                for (var t : entTyp.entrySet()) a.typen.merge(t.getKey(), (double) t.getValue() / nah.size(), Double::sum);
             }
         }
         for (int i = 0; i < scanPerlen.size(); i++) {
@@ -442,9 +464,15 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             while (!scanChunks.isEmpty() && System.nanoTime() - t0 < BUDGET_NS) {
                 Chunk c = scanChunks.poll();
                 if (!c.isLoaded()) continue;
+                String ort = c.getWorld().getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16);
+                var tiles = c.getTileEntities(false);
+                if (tiles.length > 0) {
+                    int[] tc = new int[2];
+                    for (var bs : tiles) { if (bs instanceof org.bukkit.block.Hopper) tc[1]++; else tc[0]++; }
+                    scanTiles.put(ort, tc);
+                }
                 Entity[] es = c.getEntities();
                 if (es.length == 0) continue;
-                String ort = c.getWorld().getName() + " " + (c.getX() * 16) + " " + (c.getZ() * 16);
                 Map<String, Integer> hier = scanOrtTyp.computeIfAbsent(ort, k -> new HashMap<>());
                 double[] pos = scanPos.computeIfAbsent(ort, k -> new double[]{0, 0, 0, 0, 1e9, -1e9});
                 for (Entity e : es) {
