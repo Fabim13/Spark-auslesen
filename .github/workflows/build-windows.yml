@@ -86,6 +86,9 @@ jobs:
           # Leistung + Vollstaendigkeit: zwei Laeufe mit gleicher Last (ohne/mit Agent) und Pruefung der live.json
           python3 ../tests/sim/leistung.py paper.jar "$AGENT_JAR" ../plugin/burn/target/BurnTest.jar leistung > ../leistung.log 2>&1 || { echo "Leistungstest fehlgeschlagen"; ok=0; }
           cat ../leistung.log
+          # Lag-Spitzen beim gezielten Chunk-Laden (Chunk-Auswertung) im Vergleich zum Laden auf einen Schlag
+          python3 ../tests/sim/chunklast.py paper.jar "$AGENT_JAR" ../plugin/burn/target/BurnTest.jar leistung > ../chunklast.log 2>&1 || { echo "Chunk-Lade-Test fehlgeschlagen"; ok=0; }
+          cat ../chunklast.log
           [ "$ok" = 1 ] || { echo "live.json fehlt"; exit 1; }
           python3 - <<'PY'
           import json
@@ -107,6 +110,7 @@ jobs:
             srv/server.log
             sim_real.log
             leistung.log
+            chunklast.log
             srv/plugins/SparkAuslesenAgent/live.json
   build:
     needs: [ui-tests, plugin]
