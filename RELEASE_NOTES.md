@@ -5,7 +5,7 @@ Windows-Programm, das Minecraft-Spark-Profile (Paper/Spigot) auswertet und **Ist
 **Installation:** `SparkAuslesen-Setup.exe` unter „Assets“ herunterladen und ausführen. Optional: Hintergrund-Prüfung der GitHub-Repos alle 6 Stunden.
 
 ### Funktionen
-- Neuer Menüpunkt „Chunks auswerten“: Suche nach Spielern mit Claims aus dem Plugin ChunkClaim, deren geclaimte Chunks strikt nacheinander im Spiel laden lassen (je 10, ohne Lag-Spitzen) und die Auslastung des Gebiets sehen (Last je Chunk aus dem Plugin SparkAuslesenAgent, geschätzt; Teleport-Befehl pro Chunk)
+- Neuer Menüpunkt „Chunks auswerten“: Suche nach Spielern mit Claims aus dem Plugin ChunkClaim, deren geclaimte Chunks strikt nacheinander laden, auswerten und sofort wieder entladen (je 10, ohne Lag-Spitzen) und die Auslastung des Gebiets sehen (Last je Chunk aus dem Plugin SparkAuslesenAgent, geschätzt; Teleport-Befehl pro Chunk)
 - Live (Plugin): Liste „Last pro Spieler und Umgebung“ (geschätzt, inkl. Trichter und Block-Entities) inkl. Enderperlen-Chunk-Loader mit Besitzer (auch offline) und Teleport-Befehl; Entities ohne Spieler in Reichweite stehen in „Keinem Spieler zuordenbar“
 - Live (Plugin): Entity-Chunks als Dropdown mit den Top 10, „Alle kopieren“ (Koordinaten, Anzahl, Last, Teleport-Befehl) und Lastanzeige: gemessene Server-Last pro Entity-Typ, geschätzte Last pro Chunk; Einstiegspunkte ebenfalls Top 10 (Plugin-Update nötig)
 - Live: Lag-Alarme (auch per Discord) nennen die mögliche Ursache (größte Plugins, Entity-Menge, dichtester Chunk); Tagesbericht per Discord zur gewählten Uhrzeit (oder per Knopf); der Live-Verlauf wird gespeichert und überlebt einen Programmneustart

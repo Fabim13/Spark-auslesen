@@ -30,12 +30,13 @@ langsame_ticks:
 
 chunk_laden:
   # Die App kann geclaimte Chunks gezielt laden lassen, um ihre Last zu messen (Befehl: /sparkagent chunk <welt> <x> <z>).
-  # Die Chunks werden strikt hintereinander geladen (kein Lag-Spike) und nur, solange der Server nicht ausgelastet ist.
+  # Jeder Chunk wird geladen, gezaehlt und sofort wieder freigegeben; strikt hintereinander (kein Lag-Spike) und nur, solange der Server nicht ausgelastet ist.
   aktiv: true
   # Abstand zwischen zwei Chunks in Ticks (10 = ein Chunk alle 0,5 s)
   abstand_ticks: 10
   # Ist die durchschnittliche Tick-Dauer hoeher (ms), wird pausiert
   max_tick_ms: 40
-  # So lange bleibt ein geladener Chunk geladen, danach gibt das Plugin ihn wieder frei (Sekunden)
+  # Der Chunk wird geladen, gezaehlt und sofort wieder freigegeben (der Server entlaedt ihn dann selbst).
+  # So lange bleibt das Messergebnis in chunks.json stehen (Sekunden)
   halten_sek: 300
   max_warteschlange: 200

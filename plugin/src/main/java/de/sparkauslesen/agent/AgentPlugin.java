@@ -465,16 +465,16 @@ public final class AgentPlugin extends JavaPlugin implements Listener {
             sofortAlter.put(key, jetzt);
         } else {
             try {
-                c.addPluginChunkTicket(this);
-                long halten = getConfig().getLong("chunk_laden.halten_sek", 300) * 20L;
-                Bukkit.getScheduler().runTaskLater(this, () -> { if (c.isLoaded()) c.removePluginChunkTicket(this); }, halten);
+                c.addPluginChunkTicket(this);   // nur solange wir zaehlen; direkt danach wieder freigeben, der Server entlaedt den Chunk von selbst
                 Map<String, Integer> et = new HashMap<>();
                 for (Entity e : c.getEntities()) et.merge(e.getType().name().toLowerCase(), 1, Integer::sum);
                 int tiles = 0, hops = 0;
                 for (var bs : c.getTileEntities(false)) { if (bs instanceof org.bukkit.block.Hopper) hops++; else tiles++; }
                 chunkZeilen.put(key, zeile(key, et, tiles, hops));
                 sofortAlter.put(key, jetzt);
+                c.removePluginChunkTicket(this);
             } catch (Throwable t) {
+                try { c.removePluginChunkTicket(this); } catch (Throwable ignored) { }
                 getLogger().warning("Chunk laden fehlgeschlagen: " + t);
                 return;
             }
