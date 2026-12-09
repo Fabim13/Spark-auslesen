@@ -76,6 +76,7 @@ def main(paper, agent, burn, root):
     a = ms(); time.sleep(40); phasen["Ruhe (Vergleich)"] = (a, ms())
     # Phase 2: Plugin laedt alle 256 Chunks in Schueben (wie die App: Befehle kurz hintereinander)
     a = ms()
+    tstart = time.time()
     ziele = [(x, z) for x in range(16) for z in range(16)]
     for x, z in ziele:
         senden(f"sparkagent chunk world {x} {z}")
@@ -88,7 +89,7 @@ def main(paper, agent, burn, root):
             fertig = True
             break
         time.sleep(1)
-    dauer = time.time() - t1
+    dauer = time.time() - tstart
     phasen["Plugin laedt 256 Chunks"] = (a, ms())
     time.sleep(40)                                   # entladen lassen
     nachher = geladen()
