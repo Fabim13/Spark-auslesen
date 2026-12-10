@@ -807,21 +807,23 @@ function liveAgent(st){
     g.appendChild(det);box.appendChild(g)}
   const slst=a.spieler_last;
   if(slst&&(slst.liste||[]).length){const pc=el('div');pc.style.cssText='margin:14px 0 0';
-    const hatL=!!(a.last&&a.last.n>0),lf=x=>x>=0.05?'≈ '+(+x).toFixed(1)+' %':'< 0,1 %';
-    const hd=el('div',null,'Last pro Spieler und Umgebung (geschätzt: Entities, Trichter und Block-Entities im Umkreis von '+slst.sim+' Chunks + Enderperlen-Chunk-Loader)');hd.style.cssText='font-size:13px;font-weight:700;margin-bottom:4px';pc.appendChild(hd);
-    const L=slst.liste.slice(0,15);
+    const hatL=!!(a.last&&a.last.n>0),lf=x=>x>=0.05?'≈ '+(+x).toFixed(1)+' %':'< 0,1 %',MS=x=>x*0.5,mf=x=>MS(x)>=0.05?'≈ '+MS(x).toFixed(1)+' ms':'< 0,1 ms';
+    const hd=el('div',null,'Spieler online und ihre geschätzte Last (ms pro Tick; Entities, Trichter und Block-Entities im Umkreis von '+slst.sim+' Chunks + Enderperlen-Chunk-Loader)');hd.style.cssText='font-size:13px;font-weight:700;margin-bottom:4px';pc.appendChild(hd);
+    const L=slst.liste.slice().sort((x,y)=>(y.on?1:0)-(x.on?1:0)||y.l-x.l).slice(0,20),pingv={};(a.spieler_liste||[]).forEach(x=>pingv[x.n]=x);
+    const onl=L.filter(e=>e.on),ssum=onl.reduce((q,e)=>q+MS(e.l),0),mm=st.letzte&&st.letzte.mspt_med;
+    const sumz=el('div','meta',onl.length+' Spieler online · zusammen '+(ssum>=0.05?'≈ '+ssum.toFixed(1)+' ms':'< 0,1 ms')+' pro Tick'+(slst.ohne&&slst.ohne.l>0?' · ohne Spielerbezug '+mf(slst.ohne.l):'')+(mm!=null?' · Server insgesamt im Mittel '+(+mm).toFixed(1)+' ms pro Tick (50 ms sind das Maximum für 20 TPS)':''));sumz.style.marginBottom='6px';pc.appendChild(sumz);
     const cmd=(w,x,y,z)=>{const dim=/_nether$/.test(w)?'minecraft:the_nether':/_the_end$/.test(w)?'minecraft:the_end':w==='world'?'minecraft:overworld':'';return (dim?'/execute in '+dim+' run ':'/')+'tp @s '+x+' '+y+' '+z};
-    const txt=e=>e.n+(e.on?'':' (offline)')+' · '+lf(e.l)+' Last (geschätzt) · '+Math.round(e.e)+' Entities'+(Object.keys(e.tp||{}).length?' · '+Object.entries(e.tp).map(([t,n])=>deName(t)+' '+Math.round(n)).join(', '):'')+(e.perlen&&e.perlen.length?' · Chunk-Loader: '+e.perlen.map(p=>cmd(p.w,p.x,p.y,p.z)).join(' ; '):'');
+    const txt=e=>e.n+(e.on?'':' (offline)')+' · '+mf(e.l)+' pro Tick ('+lf(e.l)+' der Server-Zeit, geschätzt) · '+Math.round(e.e)+' Entities'+(Object.keys(e.tp||{}).length?' · '+Object.entries(e.tp).map(([t,n])=>deName(t)+' '+Math.round(n)).join(', '):'')+(e.perlen&&e.perlen.length?' · Chunk-Loader: '+e.perlen.map(p=>cmd(p.w,p.x,p.y,p.z)).join(' ; '):'');
     const cb=el('button','b sm cp','Alle kopieren');cb.style.margin='2px 0 6px';
-    const alle=L.map((e,i)=>(i+1)+'. '+txt(e)).concat(slst.ohne&&slst.ohne.e>0?['Keinem Spieler zuordenbar: '+lf(slst.ohne.l)+' · '+Math.round(slst.ohne.e)+' Entities']:[]);
+    const alle=L.map((e,i)=>(i+1)+'. '+txt(e)).concat(slst.ohne&&slst.ohne.e>0?['Keinem Spieler zuordenbar: '+mf(slst.ohne.l)+' pro Tick · '+Math.round(slst.ohne.e)+' Entities']:[]);
     cb.onclick=()=>{copyText(alle.join('\n'));toast('Spielerliste kopiert')};pc.appendChild(cb);
-    const rows=L.map(e=>[e.n+(e.on?'':' (offline)')+(e.perlen&&e.perlen.length?' · '+e.perlen.length+' Enderperle'+(e.perlen.length>1?'n':''):'')+(hatL?' · '+lf(e.l)+' Last':''),e.l,e]);
-    if(slst.ohne&&slst.ohne.e>0)rows.push(['Keinem Spieler zuordenbar'+(hatL?' · '+lf(slst.ohne.l)+' Last':''),slst.ohne.l,{ohne:1,e:slst.ohne.e}]);
-    const bars=liveBars('',rows,' %',15,r=>{const e=r[2];if(e.ohne)return[Math.round(e.e)+' Entities/Trichter/Block-Entities weiter als '+slst.sim+' Chunks von jedem Spieler und nicht von einer Enderperle gehalten (Spawn-Chunks, Portale, Farmen ohne Spieler …)'];
-      const o=[hatL?'Geschätzte Last: '+lf(e.l)+' der Server-Zeit (100 % = Tick-Budget voll)':'Last: Plugin aktualisieren',Math.round(e.e)+' Entities in seiner Umgebung'+(e.on?'':' (nur seine Enderperlen, Spieler ist offline)')];
+    const rows=L.map(e=>[e.n+(e.on?'':' (offline)')+(e.perlen&&e.perlen.length?' · '+e.perlen.length+' Enderperle'+(e.perlen.length>1?'n':''):'')+(hatL?' · '+mf(e.l)+' pro Tick':''),MS(e.l),e]);
+    if(slst.ohne&&slst.ohne.e>0)rows.push(['Keinem Spieler zuordenbar'+(hatL?' · '+mf(slst.ohne.l)+' pro Tick':''),MS(slst.ohne.l),{ohne:1,e:slst.ohne.e}]);
+    const bars=liveBars('',rows,' ms',8,r=>{const e=r[2];if(e.ohne)return[Math.round(e.e)+' Entities/Trichter/Block-Entities weiter als '+slst.sim+' Chunks von jedem Spieler und nicht von einer Enderperle gehalten (Spawn-Chunks, Portale, Farmen ohne Spieler …)'];
+      const pg_=pingv[e.n],o=[hatL?'Geschätzte Last: '+mf(e.l)+' pro Tick = '+lf(e.l)+' der Server-Zeit (ein Tick darf höchstens 50 ms dauern)':'Last: Plugin aktualisieren'].concat(pg_?['Online · Welt '+pg_.w+' · Ping '+pg_.p+' ms']:[]).concat([Math.round(e.e)+' Entities in seiner Umgebung'+(e.on?'':' (nur seine Enderperlen, Spieler ist offline)')]);
       if(Object.keys(e.tp||{}).length){o.push('Hauptverursacher:');Object.entries(e.tp).forEach(([t,n])=>o.push('• '+deName(t)+': '+Math.round(n)))}
       if(e.perlen&&e.perlen.length){o.push('Chunk-Loader (Enderperle) – Klick auf den Spieler kopiert alles:');e.perlen.forEach(p=>o.push('• '+p.w+' · X '+p.x+' · Y '+p.y+' · Z '+p.z+' · '+lf(p.l)+' · '+Math.round(p.e)+' Entities → '+cmd(p.w,p.x,p.y,p.z)))}
-      o.push('Gemeinsame Chunks mehrerer Spieler werden geteilt. Trichter und Block-Entities sind anteilig nach Anzahl eingerechnet (gemessene Bereichs-Last).');return o});
+      o.push('Das ist eine Schätzung, keine exakte Messung pro Spieler: gemessene Last je Entity-Typ, verteilt auf die Chunks in seiner Nähe. Gemeinsame Chunks mehrerer Spieler werden geteilt. Trichter und Block-Entities sind anteilig nach Anzahl eingerechnet (gemessene Bereichs-Last).');return o});
     bars.querySelectorAll('div[style*="grid"]').forEach((w,i)=>{const e=rows[i][2];w.addEventListener('click',()=>{copyText(e.ohne?alle[alle.length-1]:txt(e));toast('Kopiert')})});
     pc.appendChild(bars);box.appendChild(pc)}
 }

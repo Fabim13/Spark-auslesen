@@ -6,7 +6,7 @@ Windows-Programm, das Minecraft-Spark-Profile (Paper/Spigot) auswertet und **Ist
 
 ### Funktionen
 - Neuer Menüpunkt „Chunks auswerten“: Suche nach Spielern mit Claims aus dem Plugin ChunkClaim, deren geclaimte Chunks mit „Start“ alle auf einmal in kleinen Schüben laden, auswerten und sofort wieder entladen („Stopp“ bricht ab; Tempo passt sich dem Server an, ohne Lag-Spitzen) und die Auslastung des Gebiets sehen (Last je Chunk aus dem Plugin SparkAuslesenAgent, geschätzt; Teleport-Befehl pro Chunk)
-- Live (Plugin): Liste „Last pro Spieler und Umgebung“ (geschätzt, inkl. Trichter und Block-Entities) inkl. Enderperlen-Chunk-Loader mit Besitzer (auch offline) und Teleport-Befehl; Entities ohne Spieler in Reichweite stehen in „Keinem Spieler zuordenbar“
+- Live (Plugin): Liste „Spieler online und ihre geschätzte Last“ in ms pro Tick (inkl. Trichter und Block-Entities) inkl. Enderperlen-Chunk-Loader mit Besitzer (auch offline) und Teleport-Befehl; Entities ohne Spieler in Reichweite stehen in „Keinem Spieler zuordenbar“
 - Live (Plugin): Entity-Chunks als Dropdown mit den Top 10, „Alle kopieren“ (Koordinaten, Anzahl, Last, Teleport-Befehl) und Lastanzeige: gemessene Server-Last pro Entity-Typ, geschätzte Last pro Chunk; Einstiegspunkte ebenfalls Top 10 (Plugin-Update nötig)
 - Live: Lag-Alarme (auch per Discord) nennen die mögliche Ursache (größte Plugins, Entity-Menge, dichtester Chunk); Tagesbericht per Discord zur gewählten Uhrzeit (oder per Knopf); der Live-Verlauf wird gespeichert und überlebt einen Programmneustart
 - Update-Prüfung direkt beim Start: gibt es eine neue Version, erscheint ein kleines Fenster mit „Jetzt aktualisieren“ / „Später“; in der Live-Anzeige wird die Plugin-Version mit dem neuesten Release auf GitHub verglichen
