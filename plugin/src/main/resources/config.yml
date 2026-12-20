@@ -11,8 +11,9 @@ verlauf_punkte: 180
 sampler:
   # Misst, welches Plugin den Haupt-Thread gerade beschaeftigt ("was verbraucht Last").
   aktiv: true
-  # Abstand der Stichproben in Millisekunden (10-100). Kleiner = genauer, aber etwas mehr Aufwand.
-  intervall_ms: 20
+  # Abstand der Stichproben in Millisekunden (50-100). Jede Stichprobe haelt den Haupt-Thread kurz an,
+  # daher nicht kleiner als 50.
+  intervall_ms: 50
 
 hotspots:
   # Zaehlt in grossen Abstaenden Entities nach Typ und Chunk (findet Mob-Farmen & Item-Haufen).
