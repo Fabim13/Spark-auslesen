@@ -100,7 +100,11 @@ final class Sampler implements Runnable {
     private final Map<String, String> klasseZuPlugin = new ConcurrentHashMap<>();
     private static final String KEIN = "";
 
-    Sampler(long intervallMs) { this.intervallMs = Math.max(10, Math.min(100, intervallMs)); }
+    /**
+     * Jede Stichprobe haelt den Haupt-Thread kurz an (Safepoint fuer getStackTrace). Unter 50 ms
+     * wird das zur spuerbaren Dauerlast, daher mindestens 50 ms (auch wenn eine alte Config 20 enthaelt).
+     */
+    Sampler(long intervallMs) { this.intervallMs = Math.max(50, Math.min(100, intervallMs)); }
 
     void setHaupt(Thread t) { this.haupt = t; }
 
